@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>RepoScope</title>
+  <link rel="stylesheet" href="popup.css">
+  <script type="module" src="popup.mjs"></script>
+</head>
+<body>
+  <header><img alt="" src="mark.svg" width="28" height="28">RepoScope</header>
+  <h1 id="name">Проверка репозитория</h1>
+  <p role="status" id="status">Получаем данные GitHub…</p>
+  <section id="report" hidden>
+    <div class="summary"><strong id="score"></strong><span>Health Score<br><span id="coverage"></span></span></div>
+    <p id="warning"></p>
+    <dl id="details"></dl>
+    <p id="commit"></p>
+  </section>
+  <button id="retry" hidden>Повторить проверку</button>
+  <a id="open" target="_blank" rel="noopener noreferrer">Открыть RepoScope</a>
+</body>
+</html>

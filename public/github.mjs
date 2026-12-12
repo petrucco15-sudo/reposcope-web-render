@@ -32,7 +32,7 @@ class GitHubError extends Error {
   }
 }
 
-async function github(path, signal, proxy = "/api/github") {
+async function github(path, signal, proxy = globalThis.location?.protocol === "file:" ? null : "/api/github") {
   const headers = { Accept: "application/vnd.github+json" };
   let response;
   try {
@@ -150,8 +150,9 @@ export function healthScore(report, now = Date.now()) {
     releaseCount == null ? undefined : releaseCount ? "Есть опубликованные релизы." : "Релизы на GitHub не найдены.");
   add("README", hasReadme == null ? null : hasReadme ? 10 : 0, 10,
     hasReadme == null ? undefined : hasReadme ? "README найден." : "README не найден.");
-  add("Лицензия", repository.license === undefined ? null : repository.license ? 10 : 0, 10,
-    repository.license === undefined ? undefined : repository.license?.name || "GitHub не определил лицензию.");
+  const unknownLicense = repository.license?.spdx_id === "NOASSERTION";
+  add("Лицензия", unknownLicense || repository.license === undefined ? null : repository.license ? 10 : 0, 10,
+    unknownLicense ? "GitHub не распознал тип лицензии." : repository.license === undefined ? undefined : repository.license?.name || "GitHub не определил лицензию.");
   add("Файлы тестов", hasTests == null ? null : hasTests ? 15 : 0, 15,
     hasTests == null ? undefined : hasTests ? "Найдены признаки тестов по именам файлов." : "Привычные пути и имена файлов тестов не найдены.");
   add("GitHub Actions", ci?.checked ? Math.round(20 * ci.passed / ci.checked) : null, 20,
@@ -168,7 +169,7 @@ export function healthScore(report, now = Date.now()) {
   return { version: "web-2", total, coverage, preliminary: coverage < 100, breakdown, warnings };
 }
 
-export async function analyze(target, signal, proxy = "/api/github") {
+export async function analyze(target, signal, proxy = globalThis.location?.protocol === "file:" ? null : "/api/github") {
   const get = path => github(path, signal, proxy);
   const { body: repository } = await get("/repos/" + target.owner + "/" + target.repo);
   const canonical = parseTarget(repository.full_name);

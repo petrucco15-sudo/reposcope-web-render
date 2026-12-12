@@ -71,7 +71,7 @@ await request("/does-not-exist", 404);
 console.log("OK — ресурсы, API, обработка неизвестных адресов");
 
 const archives = [...paths].filter(path => /^\/downloads\/.+\.(zip|tar\.gz)$/.test(path));
-for (const platform of ["Windows", "Ubuntu", "Arch"]) {
+for (const platform of ["Windows", "Ubuntu", "Arch", "extension"]) {
   assert.ok(archives.some(path => path.includes(platform)), `Нет ссылки на сборку ${platform}`);
 }
 const sums = await (await request("/downloads/SHA256SUMS")).text();

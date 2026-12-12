@@ -352,7 +352,9 @@ async function search(value) {
     }
     result.scrollIntoView({ block: "start" });
     status("status", "Готово. Отчёт по " + report.repository.full_name + " ниже.");
-    void loadAiStatus();
+    if (location.protocol === "file:") {
+      status("ai-status", "Для разбора с ИИ нужна серверная версия RepoScope.");
+    } else void loadAiStatus();
   } catch (error) {
     if (controller.signal.aborted) return;
     pick.hidden = true;

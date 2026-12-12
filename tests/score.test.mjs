@@ -114,3 +114,9 @@ test("oversized tree or broken README does not hide the rest of the report", asy
   assert.equal(result.readme, "");
   assert.equal(result.commitSha, "abc");
 });
+
+test('unclassified license is reported as unknown', () => {
+  const unknown=score({repository:{license:{spdx_id:'NOASSERTION'}}});
+  assert.equal(unknown.coverage,90);
+  assert.equal(unknown.breakdown.find(row=>row[0]==='Лицензия')[1],null);
+});

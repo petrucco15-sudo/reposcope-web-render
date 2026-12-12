@@ -23,8 +23,8 @@
   <main class="shell">
     <section id="analysis" class="intro" aria-labelledby="heading">
       <div class="intro-copy">
-        <h1 id="heading">Анализ репозиториев <em>GitHub</em></h1>
-        <p class="lead">Узнайте, как часто обновляется проект, проходят ли проверки и что влияет на его Health Score.</p>
+        <h1 id="heading">Анализ проектов<br>на <em>GitHub</em></h1>
+        <p class="lead">Проверьте активность репозитория, результаты GitHub Actions и узнайте, из чего складывается Health Score.</p>
       <form id="lookup" class="lookup">
         <label class="sr" for="repository">Ссылка на GitHub или имя репозитория</label>
         <div class="lookup-row">
@@ -132,8 +132,14 @@
     </section>
     <section class="product extension" id="extension" aria-labelledby="ext-title">
       <div><h2 id="ext-title">Расширение для браузера</h2>
-      <p class="muted">Проверяйте репозиторий прямо со страницы GitHub без копирования ссылки.</p></div>
-      <span class="soon">В разработке</span>
+      <p class="muted">Откройте проект на GitHub и нажмите значок RepoScope. Во всплывающем окне появятся оценка, результаты GitHub Actions и признаки тестов.</p>
+      <details class="instructions"><summary>Установка в Chrome и Edge</summary>
+      <ol><li>Скачайте ZIP и распакуйте в отдельную папку.</li>
+      <li>Откройте <code>chrome://extensions</code> или <code>edge://extensions</code>.</li>
+      <li>Включите режим разработчика, выберите «Загрузить распакованное расширение» и укажите папку с manifest.json.</li></ol>
+      <p>Бета-версия 0.1.0. Расширение читает адрес активной вкладки по нажатию и запрашивает данные напрямую у GitHub. Оно не работает в фоне.</p>
+      </details></div>
+      <a class="get" download href="/downloads/RepoScope-extension.zip">Скачать ZIP · Бета</a>
     </section>
   </main>
   <footer class="shell footer">RepoScope · Данные из GitHub REST API<a href="#analysis">Наверх ↑</a></footer>

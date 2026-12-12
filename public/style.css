@@ -166,3 +166,10 @@ em {font-style:normal;color:var(--accent)}
  .example {font-size:.76rem}
  .guide {flex-wrap:wrap}
 }
+.extension .get {white-space:nowrap;align-self:center}
+.extension>div {max-width:45rem}
+.instructions {margin-top:1rem;color:#c4cfd3;font-size:.94rem;overflow-wrap:anywhere}
+.instructions summary {font-weight:500}
+.instructions ol {padding-left:1.25rem}
+.instructions li+li {margin-top:.45rem}
+@media(max-width:48rem){.extension .get {align-self:flex-start}}

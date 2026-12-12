@@ -38,3 +38,15 @@ for (const [file, type, content] of [
 assets["/"] = assets["/index.html"];
 const worker = await readFile("server/worker.mjs", "utf8");
 await writeFile("dist/server/index.js", "const assets = " + JSON.stringify(assets) + ";\n\n" + worker);
+
+// A portable preview in the distribution archive, alongside the downloads folder.
+// Embed modules so that opening a local HTML file does not require an HTTP server.
+const inline = (file) => assets["/" + file][1];
+const embedded = inline("github.mjs") + "\n" + inline("app.mjs").replace(/^import .*?;\s*/, "");
+const preview = inline("index.html")
+  .replace(/<link rel="stylesheet" href="\/(.*?)">/g, (_, file) => "<style>" + inline(file) + "</style>")
+  .replace(/\/(mark|layers)\.svg/g, (_, name) => "data:image/svg+xml;base64," + Buffer.from(inline(name+".svg")).toString("base64"))
+  .replaceAll('href="/downloads/', 'href="downloads/')
+  .replace('href="/"', 'href="#analysis"')
+  .replace('<script type="module" src="/app.mjs"></script>', () => '<script type="module">' + embedded + '</script>');
+await writeFile("dist/RepoScope.html", preview);
