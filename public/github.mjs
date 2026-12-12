@@ -32,7 +32,7 @@ class GitHubError extends Error {
   }
 }
 
-async function github(path, signal) {
+async function github(path, signal, proxy = "/api/github") {
   const headers = { Accept: "application/vnd.github+json" };
   let response;
   try {
@@ -44,18 +44,36 @@ async function github(path, signal) {
     if (signal.aborted) throw error;
   }
 
-  if (!response || response.status === 451 || response.status >= 500 ||
-      !response.headers.get("content-type")?.includes("json")) {
+  const retry = !response || [429, 451].includes(response.status) || response.status >= 500 ||
+    (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0") ||
+    (response.status !== 204 && !response.headers.get("content-type")?.includes("json"));
+  if (retry && proxy) {
     try {
-      response = await fetch("/api/github" + path, { headers, signal });
-      if (!response.headers.get("content-type")?.includes("json")) throw new Error();
+      response = await fetch(proxy + path, {
+        headers, signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+      });
+      if (response.status !== 204 && !response.headers.get("content-type")?.includes("json")) throw new Error();
     } catch (error) {
       if (signal.aborted) throw error;
       throw new Error("Не удалось связаться с GitHub. Повторите запрос позже.");
     }
   }
 
+  if (!response) throw new Error("Не удалось связаться с GitHub.");
   if (!response.ok) throw new GitHubError(response);
+  if (response.status === 204) return { body: [], link: "" };
+  if (path.endsWith("/git/trees/HEAD?recursive=1")) {
+    // Limit decompressed bytes, even if the upstream does not send Content-Length.
+    let bytes = 0;
+    const stream = response.body.pipeThrough(new TransformStream({
+      transform(chunk, controller) {
+        bytes += chunk.byteLength;
+        if (bytes > 5 * 1024 * 1024) throw new Error("Слишком большое дерево файлов.");
+        controller.enqueue(chunk);
+      },
+    }));
+    return { body: await new Response(stream).json(), link: "" };
+  }
   return { body: await response.json(), link: response.headers.get("link") ?? "" };
 }
 
@@ -73,66 +91,119 @@ async function optional(promise, missing = {}) {
 }
 
 function decodeReadme(contents) {
-  if (!contents?.content || contents.encoding !== "base64") return "";
-  const base64 = contents.content.replace(/\s/g, "");
-  const bytes = Uint8Array.from(atob(base64.slice(0, 64000)), char => char.charCodeAt(0));
-  return new TextDecoder().decode(bytes).slice(0, 16000);
+  if (typeof contents?.content !== "string" || contents.encoding !== "base64") return "";
+  try {
+    const base64 = contents.content.replace(/\s/g, "");
+    const bytes = Uint8Array.from(atob(base64.slice(0, 64000)), char => char.charCodeAt(0));
+    return new TextDecoder().decode(bytes).slice(0, 16000);
+  } catch {
+    return "";
+  }
 }
 
 function searchCount(result) {
-  return result?.body?.incomplete_results === false ? result.body.total_count : null;
+  return result?.body?.incomplete_results === false && Number.isSafeInteger(result.body.total_count) ? result.body.total_count : null;
 }
 
-function healthScore(report, now = Date.now()) {
-  const { lastCommit, contributorCount, issueCount, releaseCount, hasReadme } = report;
-  if ([lastCommit, contributorCount, issueCount, releaseCount, hasReadme].includes(undefined) || issueCount === null) {
-    return null;
+function testEvidence(tree) {
+  // A filename is evidence of test files, not proof the tests pass.
+  if (!Array.isArray(tree?.tree)) return { hasTests: null, testPath: null };
+  const path = tree.tree.find(file => file.type === "blob" &&
+    !/(^|\/)(vendor|node_modules|dist|build|\.venv)\//i.test(file.path) &&
+    /\.(?:[cm]?[jt]sx?|py|go|rs|rb|php|java|kt|cs|cpp|swift|scala)$/i.test(file.path) &&
+    (/(^|\/)(tests?|__tests__|spec)\//i.test(file.path) ||
+     /(?:^|\/)test_|[._](?:test|spec)\.|Tests?\.(?:java|kt|cs|php|swift|scala)$/.test(file.path)))?.path;
+  return { hasTests: path ? true : tree.truncated ? null : false, testPath: path ?? null };
+}
+
+function summarizeRuns(data, fullName) {
+  const runs = data?.workflow_runs;
+  if (!Array.isArray(runs)) return null;
+  const completed = runs.filter(run => run.status === "completed" &&
+    ["success", "failure", "timed_out", "action_required", "startup_failure"].includes(run.conclusion));
+  const latest = runs[0];
+  return {
+    checked: completed.length,
+    passed: completed.filter(run => run.conclusion === "success").length,
+    latest: latest?.conclusion ?? latest?.status ?? null,
+    url: Number.isSafeInteger(latest?.id) ? "https://github.com/" + fullName + "/actions/runs/" + latest.id : null,
+  };
+}
+
+export function healthScore(report, now = Date.now()) {
+  const { repository, lastCommit, contributorCount, releaseCount, hasReadme, hasTests, ci } = report;
+  const breakdown = [];
+  const warnings = [];
+  function add(label, points, max, explanation) {
+    breakdown.push([label, points, max, explanation ?? "Нет данных для проверки."]);
   }
-  // Weights and thresholds match src/source/utils/health_score.py.
-  const day = 86_400_000;
-  const age = lastCommit ? Math.max(0, Math.floor((now - Date.parse(lastCommit)) / day)) : Infinity;
-  const activity = lastCommit ? (age <= 30 ? 35 : age <= 90 ? 25 : age <= 365 ? 15 : 5) : 0;
-  const community = contributorCount >= 10 ? 20 : contributorCount >= 3 ? 15 : contributorCount >= 1 ? 8 : 0;
-  const issues = issueCount === 0 ? 8 : issueCount <= 100 ? 15 : issueCount <= 500 ? 10 : 5;
-  const releases = releaseCount >= 5 ? 15 : releaseCount >= 1 ? 10 : 0;
-  const breakdown = [
-    ["Активность", activity, 35],
-    ["Сообщество", community, 20],
-    ["Работа с issues", issues, 15],
-    ["Релизы", releases, 15],
-    ["Документация", hasReadme ? 15 : 0, 15],
-  ];
-  return { total: breakdown.reduce((total, [, points]) => total + points, 0), breakdown };
+  // An empty repository (409) and an unavailable date have different meanings.
+  const days = Math.max(0, Math.floor((now - Date.parse(lastCommit)) / 86_400_000));
+  if (lastCommit === null) add("Активность", 0, 25, "В репозитории нет коммитов.");
+  else if (!Number.isFinite(days)) add("Активность", null, 25);
+  else add("Активность", days <= 30 ? 25 : days <= 90 ? 20 : days <= 365 ? 12 : 4, 25,
+    `Дней с последнего коммита: ${days}. До 30 дней — максимум.`);
+
+  add("Участники", contributorCount == null ? null : contributorCount >= 3 ? 10 : contributorCount * 4, 10,
+    contributorCount == null ? undefined : "Максимум за вклад трёх и более участников.");
+  add("Релизы", releaseCount == null ? null : releaseCount > 0 ? 10 : 0, 10,
+    releaseCount == null ? undefined : releaseCount ? "Есть опубликованные релизы." : "Релизы на GitHub не найдены.");
+  add("README", hasReadme == null ? null : hasReadme ? 10 : 0, 10,
+    hasReadme == null ? undefined : hasReadme ? "README найден." : "README не найден.");
+  add("Лицензия", repository.license === undefined ? null : repository.license ? 10 : 0, 10,
+    repository.license === undefined ? undefined : repository.license?.name || "GitHub не определил лицензию.");
+  add("Файлы тестов", hasTests == null ? null : hasTests ? 15 : 0, 15,
+    hasTests == null ? undefined : hasTests ? "Найдены признаки тестов по именам файлов." : "Привычные пути и имена файлов тестов не найдены.");
+  add("GitHub Actions", ci?.checked ? Math.round(20 * ci.passed / ci.checked) : null, 20,
+    ci?.checked ? `Успешных запусков при push в основную ветку: ${ci.passed} из ${ci.checked}. Выборка до 5 запусков.` :
+      ci ? "Нет запусков с известным результатом для основной ветки." : undefined);
+
+  if (repository.archived) warnings.push("Репозиторий в архиве. Оценка сопровождения не рассчитывается.");
+  if (ci && ci.passed < ci.checked) warnings.push("Среди последних запусков GitHub Actions есть ошибки.");
+  // Issue volume alone says nothing about maintenance; incomplete metrics do not earn points.
+  const coverage = breakdown.reduce((sum, [, points, weight]) => sum + (points == null ? 0 : weight), 0);
+  const earned = breakdown.reduce((sum, [, points]) => sum + (points ?? 0), 0);
+  if (coverage < 60) warnings.push("Для оценки нужны данные как минимум по 60% веса критериев.");
+  const total = repository.archived || coverage < 60 ? null : Math.round(earned * 100 / coverage);
+  return { version: "web-2", total, coverage, preliminary: coverage < 100, breakdown, warnings };
 }
 
-export async function analyze(target, signal) {
-  const { body: repository } = await github("/repos/" + target.owner + "/" + target.repo, signal);
+export async function analyze(target, signal, proxy = "/api/github") {
+  const get = path => github(path, signal, proxy);
+  const { body: repository } = await get("/repos/" + target.owner + "/" + target.repo);
   const canonical = parseTarget(repository.full_name);
   const base = "/repos/" + canonical.owner + "/" + canonical.repo;
   const search = type => "/search/issues?per_page=1&q=" +
     encodeURIComponent("repo:" + repository.full_name + " is:open is:" + type);
-  const [commits, languages, contributors, releases, readme, issues, pulls] = await Promise.all([
-    optional(github(base + "/commits?per_page=1", signal), {409: []}),
-    optional(github(base + "/languages", signal)),
-    optional(github(base + "/contributors?anon=1&per_page=10", signal)),
-    optional(github(base + "/releases?per_page=5", signal)),
-    optional(github(base + "/readme", signal), {404: null}),
-    repository.has_issues ? optional(github(search("issue"), signal)) : Promise.resolve(null),
-    optional(github(search("pr"), signal)),
+  const branch = repository.default_branch;
+  const [commits, languages, contributors, releases, readme, issues, pulls, runs, tree] = await Promise.all([
+    optional(get(base + "/commits?per_page=1"), {409: []}),
+    optional(get(base + "/languages")),
+    optional(get(base + "/contributors?anon=1&per_page=10")),
+    optional(get(base + "/releases?per_page=5")),
+    optional(get(base + "/readme"), {404: null}),
+    repository.has_issues ? optional(get(search("issue"))) : null,
+    optional(get(search("pr"))),
+    branch ? optional(get(base + "/actions/runs?branch=" + encodeURIComponent(branch) + "&event=push&per_page=5")) : null,
+    optional(get(base + "/git/trees/HEAD?recursive=1")),
   ]);
   if (signal.aborted) throw signal.reason;
+  const head = commits?.body?.[0];
   const report = {
     repository,
     languages: languages?.body,
-    lastCommit: commits ? commits.body?.[0]?.commit?.author?.date ?? null : undefined,
-    contributorCount: contributors ? contributors.body?.length ?? 0 : undefined,
-    contributors: contributors ? contributors.body ?? [] : undefined,
-    releaseCount: releases?.body.length,
+    lastCommit: commits?.body?.length === 0 ? null : head?.commit?.committer?.date ?? head?.commit?.author?.date,
+    commitSha: head?.sha ?? null,
+    contributorCount: contributors?.body?.length,
+    contributors: contributors?.body,
+    releaseCount: releases?.body?.length,
     releases: releases?.body,
-    issueCount: repository.has_issues ? searchCount(issues) : 0,
+    issueCount: searchCount(issues),
     pullCount: searchCount(pulls),
     hasReadme: readme ? Boolean(readme.body) : undefined,
     readme: decodeReadme(readme?.body),
+    ci: summarizeRuns(runs?.body, repository.full_name),
+    ...testEvidence(tree?.body),
   };
   report.score = healthScore(report);
   return report;

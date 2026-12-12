@@ -54,6 +54,168 @@ function formatDate(value) {
   return Number.isFinite(time) ? date.format(time) : "—";
 }
 
+const historyKey = "reposcope.history.web2";
+const dateTime = new Intl.DateTimeFormat("ru", { dateStyle: "short", timeStyle: "medium" });
+const formatNumber = value => Number.isFinite(value) ? number.format(value) : "—";
+
+function snapshot(report) {
+  const { repository, score, ci, hasTests, testPath, lastCommit, commitSha, issueCount, pullCount } = report;
+  return {
+    name: repository.full_name, branch: repository.default_branch, checkedAt: report.checkedAt,
+    commitSha, lastCommit, score, ci, hasTests, testPath, issueCount, pullCount,
+    archived: repository.archived, issuesEnabled: repository.has_issues,
+    license: repository.license?.spdx_id, stars: repository.stargazers_count, forks: repository.forks_count,
+  };
+}
+
+function button(label, listener) {
+  const node = textNode("button", label);
+  node.type = "button";
+  node.addEventListener("click", listener);
+  return node;
+}
+
+const historyPanel = document.createElement("details");
+historyPanel.id = "history";
+historyPanel.className = "panel";
+result.before(historyPanel);
+let persistent = true;
+let records = [];
+try {
+  const saved = JSON.parse(localStorage.getItem(historyKey) || "[]");
+  if (Array.isArray(saved)) records = saved.filter(row =>
+    typeof row?.name === "string" && Number.isFinite(Date.parse(row.checkedAt)) &&
+    row.score?.version && Array.isArray(row.score.warnings)).slice(0, 20);
+} catch { persistent = false; }
+
+function saveHistory(items) {
+  records = items.slice(0, 20);
+  try {
+    localStorage.setItem(historyKey, JSON.stringify(records));
+    persistent = true;
+  } catch { persistent = false; }
+  renderHistory();
+}
+
+function ciLabel(ci) {
+  if (!ci) return "Нет данных";
+  const states = {
+    success: "Успех", failure: "Ошибка", timed_out: "Тайм-аут", cancelled: "Отменён",
+    in_progress: "В работе", queued: "В очереди", skipped: "Пропущен", action_required: "Нужно действие",
+  };
+  return ci.latest ? states[ci.latest] ?? ci.latest : "Нет запусков";
+}
+function testLabel(value) {
+  return value == null ? "Нет данных" : value ? "Найдены" : "Не найдены";
+}
+
+function renderHistory() {
+  historyPanel.hidden = !records.length;
+  if (!records.length) {
+    historyPanel.replaceChildren();
+    historyPanel.open = false;
+    return;
+  }
+  const summary = textNode("summary", "История и сравнение · " + records.length);
+  const note = textNode("p", persistent ? "До 20 последних проверок в этом браузере." : "История доступна только до закрытия страницы.");
+  note.className = "muted";
+  const selectors = document.createElement("div");
+  selectors.className = "report-actions";
+  const table = document.createElement("table");
+  const hint = textNode("p", "");
+  hint.className = "muted";
+  const selects = Array.from({ length: Math.min(2, records.length) }, (_, index) => {
+    const select = document.createElement("select");
+    select.setAttribute("aria-label", "Проверка " + (index + 1));
+    records.forEach((item, i) => select.add(new Option(item.name + " · " + dateTime.format(Date.parse(item.checkedAt)), i)));
+    select.selectedIndex = index;
+    select.addEventListener("change", compare);
+    selectors.append(select);
+    return select;
+  });
+  function compare() {
+    const items = [...new Set(selects.map(select => records[select.selectedIndex]))];
+    const rows = [
+      ["Репозиторий", r => r.name],
+      ["Проверка", r => dateTime.format(Date.parse(r.checkedAt))],
+      ["Ветка", r => r.branch],
+      ["Коммит", r => String(r.commitSha ?? "—").slice(0, 8)],
+      ["Health Score", r => r.score.total == null ? "—" : r.score.total + (r.score.preliminary ? " (предв.)" : "")],
+      ["Полнота", r => r.score.coverage + "%"],
+      ["Последний коммит", r => formatDate(r.lastCommit)],
+      ["Открытые issues", r => r.issuesEnabled === false ? "Отключены" : formatNumber(r.issueCount)],
+      ["Открытые PR", r => formatNumber(r.pullCount)],
+      ["Последний запуск CI", r => ciLabel(r.ci)],
+      ["Признаки тестов", r => testLabel(r.hasTests)],
+      ["Лицензия", r => r.license === "NOASSERTION" ? "Не определена" : r.license],
+      ["Предупреждения", r => r.score.warnings.join(" ") || "—"],
+    ];
+    table.replaceChildren();
+    for (const [label, read] of rows) {
+      const row = table.insertRow();
+      const title = textNode("th", label);
+      title.scope = "row";
+      row.append(title);
+      for (const item of items) row.insertCell().textContent = read(item) ?? "—";
+    }
+    hint.textContent = items.length === 1 ? "Для сравнения выберите две разные проверки."
+      : items[0].score.version !== items[1].score.version || items.some(r => r.score.coverage < 100 || r.score.total == null)
+        ? "Методика различается или данных недостаточно для прямого сравнения баллов." : "";
+  }
+  const clear = button("Очистить историю", () => {
+    if (confirm("Удалить все сохранённые проверки из этого браузера?")) {
+      saveHistory([]);
+      compareButton.hidden = true;
+    }
+  });
+  historyPanel.replaceChildren(summary, note, selectors, hint, table, clear);
+  compare();
+}
+renderHistory();
+
+const compareButton = button("История и сравнение", () => {
+  historyPanel.open = true;
+  historyPanel.scrollIntoView({ block: "start" });
+  historyPanel.querySelector("summary").focus({preventScroll: true});
+});
+compareButton.setAttribute("aria-controls", "history");
+const actions = document.createElement("div");
+actions.className = "report-actions";
+const originalLink = element("github-link");
+originalLink.replaceWith(actions);
+const exportButton = button("Скачать JSON", () => {
+  if (!currentReport) return;
+  const report = currentReport;
+  const data = { ...snapshot(report), languages: report.languages, releases: report.releases?.map(r => r.tag_name),
+    contributors: report.contributors?.map(r => ({ login: r.login, contributions: r.contributions })), hasReadme: report.hasReadme };
+  const link = document.createElement("a");
+  link.download = data.name.replace("/", "-") + "-reposcope.json";
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+});
+exportButton.id = "export-report";
+actions.append(originalLink, exportButton, compareButton);
+const checks = document.createElement("section");
+checks.id = "checks";
+checks.className = "panel";
+element("metrics").after(checks);
+
+function renderChecks(report) {
+  const { score, ci, testPath, hasTests } = report;
+  const ciText = "Последний запуск GitHub Actions в основной ветке — " + ciLabel(ci).toLowerCase() +
+    (ci?.checked ? ". Успешных среди завершённых — " + ci.passed + " из " + ci.checked : "") + ".";
+  const runStatus = textNode("p", ciText);
+  if (ci?.url?.startsWith("https://github.com/")) runStatus.append(" ", githubLink("Открыть запуск", ci.url));
+  const tests = textNode("p", "Признаки тестов — " + testLabel(hasTests).toLowerCase() + ". ");
+  if (testPath && report.commitSha) {
+    tests.append(githubLink(testPath, "https://github.com/" + report.repository.full_name + "/blob/" +
+      report.commitSha + "/" + testPath.split("/").map(encodeURIComponent).join("/")), " ");
+  }
+  tests.append("RepoScope не запускает код.");
+  checks.replaceChildren(...score.warnings.map(text => textNode("strong", text)), runStatus, tests);
+}
+
 function renderReport(report) {
   const repo = report.repository;
   element("repo-title").textContent = repo.full_name;
@@ -68,8 +230,8 @@ function renderReport(report) {
   const metrics = [
     ["Звёзды", number.format(repo.stargazers_count)],
     ["Форки", number.format(repo.forks_count)],
-    ["Открытые issues", report.issueCount === null ? "—" : number.format(report.issueCount)],
-    ["Открытые PR", report.pullCount === null ? "—" : number.format(report.pullCount)],
+    ["Открытые issues", repo.has_issues === false ? "Отключены" : formatNumber(report.issueCount)],
+    ["Открытые PR", formatNumber(report.pullCount)],
     ["Последний коммит", formatDate(report.lastCommit)],
   ];
   element("metrics").replaceChildren(...metrics.map(([label, value]) => {
@@ -81,11 +243,16 @@ function renderReport(report) {
   const { score } = report;
   element("score-number").textContent = score?.total ?? "—";
   element("score-ring").style.setProperty("--score", (score?.total ?? 0) + "%");
-  element("score-caption").textContent = score
-    ? score.total + " из 100 по пяти критериям RepoScope"
-    : "GitHub не предоставил все данные для расчёта.";
-  renderRows("score-breakdown", (score?.breakdown ?? []).map(([label, points, max]) =>
-    [textNode("span", label), textNode("span", points + " / " + max)]), "Баллы по критериям недоступны.");
+  const rating = score.total == null ? "Без оценки" :
+    (score.preliminary ? "Предварительно " : "") + score.total + " из 100";
+  element("score-caption").textContent = rating + ". Полнота анализа " + score.coverage +
+    "%. Методика " + score.version + ".";
+  renderRows("score-breakdown", score.breakdown.map(([label, points, max, explanation]) => {
+    const title = textNode("span", label);
+    if (explanation) title.append(textNode("small", explanation));
+    return [title, textNode("span", points == null ? "—" : points + " / " + max)];
+  }), "Баллы по критериям недоступны.");
+  renderChecks(report);
   renderLanguages(report.languages);
   renderRows("contributors", (report.contributors ?? []).slice(0, 5).map(user => [
     user.login ? githubLink(user.login, "https://github.com/" + encodeURIComponent(user.login)) : textNode("span", user.name ?? "Без имени"),
@@ -126,13 +293,22 @@ function renderLanguages(languages) {
 async function loadProfilePage(signal) {
   const activeProfile = profile;
   const page = await listRepos(activeProfile.owner, activeProfile.page, signal);
-  if (signal.aborted) throw signal.reason;
+  signal.throwIfAborted();
+  if (activeProfile !== profile) return;
   for (const repo of page.repositories) options.add(new Option(repo, repo));
   pick.hidden = options.length === 0;
   more.hidden = !page.hasNext;
   activeProfile.page += 1;
   status("status", options.length ? "" : "Публичных репозиториев не найдено.");
 }
+
+const cancel = button("Отменить", () => {
+  analysisRequest?.abort();
+  status("status", "Анализ отменён.");
+});
+cancel.id = "cancel-analysis";
+cancel.hidden = true;
+element("status").after(cancel);
 
 async function search(value) {
   analysisRequest?.abort();
@@ -145,6 +321,11 @@ async function search(value) {
   pick.hidden = true;
   options.replaceChildren();
   more.hidden = true;
+  more.disabled = false;
+  cancel.hidden = false;
+  profile = null;
+  element("question").value = "";
+  answer.textContent = "";
   run.disabled = true;
   status("status", "Загружаем данные из GitHub…");
   try {
@@ -156,8 +337,20 @@ async function search(value) {
       return;
     }
     const report = await analyze(target, signal);
-    currentReport = report;
+    signal.throwIfAborted();
+    if (analysisRequest !== controller) return;
+    report.checkedAt = new Date().toISOString();
     renderReport(report);
+    currentReport = report;
+    saveHistory([snapshot(report), ...records]);
+    compareButton.hidden = false;
+    historyPanel.open = false;
+    const url = new URL(location.href);
+    if (url.searchParams.has("repo")) {
+      url.searchParams.set("repo", report.repository.full_name);
+      history.replaceState(null, "", url);
+    }
+    result.scrollIntoView({ block: "start" });
     status("status", "Готово. Отчёт по " + report.repository.full_name + " ниже.");
     void loadAiStatus();
   } catch (error) {
@@ -165,7 +358,10 @@ async function search(value) {
     pick.hidden = true;
     status("status", signal.aborted ? "GitHub не ответил вовремя. Повторите запрос." : error.message, true);
   } finally {
-    if (analysisRequest === controller) run.disabled = false;
+    if (analysisRequest === controller) {
+      run.disabled = false;
+      cancel.hidden = true;
+    }
   }
 }
 
@@ -191,7 +387,7 @@ more.addEventListener("click", async () => {
   } catch (error) {
     if (!active.signal.aborted) status("status", error.message, true);
   } finally {
-    more.disabled = false;
+    if (analysisRequest === active) more.disabled = false;
   }
 });
 
@@ -239,6 +435,10 @@ aiForm.addEventListener("submit", async event => {
           stars: report.repository.stargazers_count,
           languages: Object.keys(report.languages ?? {}).slice(0, 15),
           score: report.score,
+          ci: report.ci,
+          hasTests: report.hasTests,
+          archived: report.repository.archived,
+          issuesEnabled: report.repository.has_issues,
           issues: report.issueCount,
           pullRequests: report.pullCount,
           lastCommit: report.lastCommit,
@@ -258,3 +458,9 @@ aiForm.addEventListener("submit", async event => {
     if (aiRequest === controller) button.disabled = false;
   }
 });
+
+const requestedRepo = new URLSearchParams(location.search).get("repo");
+if (requestedRepo && requestedRepo.length <= input.maxLength) {
+  input.value = requestedRepo;
+  void search(requestedRepo);
+}

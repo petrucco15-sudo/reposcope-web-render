@@ -1,6 +1,9 @@
+import { layers } from "./layers.mjs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
 const files = [
+  ["mark.svg", "image/svg+xml"],
+  ["report.css", "text/css; charset=utf-8"],
   ["index.html", "text/html; charset=utf-8"],
   ["style.css", "text/css; charset=utf-8"],
   ["app.mjs", "text/javascript; charset=utf-8"],
@@ -25,6 +28,7 @@ const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n' +
   siteRoot + '</loc></url></urlset>\n';
 const robots = "User-agent: *\nDisallow: /api/\nSitemap: " + siteRoot + "sitemap.xml\n";
 for (const [file, type, content] of [
+  ["layers.svg", "image/svg+xml", layers()],
   ["robots.txt", "text/plain; charset=utf-8", robots],
   ["sitemap.xml", "application/xml; charset=utf-8", sitemap],
 ]) {

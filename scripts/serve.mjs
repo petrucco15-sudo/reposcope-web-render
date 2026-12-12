@@ -1,3 +1,4 @@
+import { serveDownload } from "./downloads.mjs";
 import { createServer } from "node:http";
 import worker from "../dist/server/index.js";
 
@@ -6,7 +7,12 @@ const host = process.argv.includes("--public") ? "0.0.0.0" : "127.0.0.1";
 createServer(async (req, res) => {
   try {
     const method = req.method;
-    const request = new Request(new URL(req.url, "http://127.0.0.1:" + port), {
+    const url = new URL(req.url, "http://127.0.0.1:" + port);
+    if (url.pathname.startsWith("/downloads/")) {
+      await serveDownload(req, res, url.pathname);
+      return;
+    }
+    const request = new Request(url, {
       method,
       headers: req.headers,
       ...(method === "GET" || method === "HEAD" ? {} : { body: req, duplex: "half" }),
