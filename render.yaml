@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: reposcope
+    runtime: node
+    plan: free
+    buildCommand: npm run build
+    startCommand: npm start
+    healthCheckPath: /api/ai
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
