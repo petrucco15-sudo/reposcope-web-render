@@ -9,93 +9,53 @@
   <link rel="canonical" href="__SITE_ROOT__">
   <link rel="icon" href="/icon.png">
   <link rel="stylesheet" href="/style.css">
-  <script type="module" src="/app.mjs"></script>
+  <link rel="stylesheet" href="/home.css">
 </head>
 <body>
   <header class="masthead">
     <div class="shell masthead-inner">
-      <a class="brand" href="/" aria-label="RepoScope, главная"><img src="/icon.png" alt="" width="34" height="34">RepoScope</a>
-      <span class="masthead-note">GitHub · Публичные репозитории</span>
+      <a class="brand" href="/"><img src="/icon.png" alt="" width="34" height="34">RepoScope</a>
+      <nav aria-label="Разделы"><a href="#downloads">Приложение</a><a href="#extension">Расширение</a><a href="/analyzer">Анализатор →</a></nav>
     </div>
   </header>
   <main class="shell">
-    <section class="intro" aria-labelledby="heading">
-      <h1 id="heading">Анализатор репозиториев GitHub</h1>
-      <p class="lead">Вставьте ссылку на публичный репозиторий GitHub. RepoScope покажет последний коммит, участников, языки, релизы и рассчитает оценку состояния проекта.</p>
-      <form id="lookup" class="lookup">
-        <label for="repository">Ссылка на GitHub или имя репозитория</label>
-        <div class="lookup-row">
-          <input id="repository" name="repo" placeholder="владелец/репозиторий" maxlength="300" required autocapitalize="off" autocomplete="off" spellcheck="false">
-          <button type="submit" class="primary" id="run">Анализировать</button>
+    <section class="intro">
+      <div>
+        <h1>Анализатор репозиториев GitHub</h1>
+        <p class="lead">Вставьте ссылку на публичный репозиторий. RepoScope покажет, когда обновлялся код, кто участвует в разработке и как часто выходят релизы.</p>
+        <div class="actions">
+          <a class="outline primary" href="/analyzer">Открыть анализатор <span aria-hidden="true">→</span></a>
+          <a class="outline" href="#downloads">Скачать приложение</a>
         </div>
-        <div class="examples">
-          <span>Примеры</span>
-          <button type="button" class="example" data-repo="octocat/Hello-World">octocat/Hello-World</button>
-          <button type="button" class="example" data-repo="vitejs/vite">vitejs/vite</button>
-        </div>
-        <p id="status" role="status" aria-live="polite" class="status"></p>
-        <div id="pick" class="picker" hidden>
-          <label for="repo-select">Репозитории профиля</label>
-          <div class="lookup-row">
-            <select id="repo-select"></select>
-            <button type="button" id="pick-repo">Открыть</button>
-          </div>
-          <button type="button" id="more-repos" hidden>Ещё репозитории</button>
-        </div>
-      </form>
-      <noscript><p>Для обращения к GitHub включите JavaScript.</p></noscript>
-    </section>
-    <section id="result" class="result" aria-labelledby="repo-title" hidden>
-      <header class="repo-header">
-        <div>
-          <h2 id="repo-title"></h2>
-          <p id="description" class="muted"></p>
-          <p id="repo-info" class="repo-info"></p>
-        </div>
-        <a id="github-link" class="outline" target="_blank" rel="noopener noreferrer">Открыть на GitHub</a>
-      </header>
-      <dl id="metrics" class="metrics"></dl>
-      <div class="report-grid">
-        <section class="panel" aria-labelledby="health-heading">
-          <h3 id="health-heading">Health Score</h3>
-          <div class="score-main">
-            <div class="score-ring" id="score-ring" aria-hidden="true"><span id="score-number"></span></div>
-            <p id="score-caption"></p>
-          </div>
-          <ul id="score-breakdown" class="data-list"></ul>
-        </section>
-        <section class="panel" aria-labelledby="languages-heading">
-          <h3 id="languages-heading">Языки</h3>
-          <ul id="languages" class="language-list"></ul>
-        </section>
-        <section class="panel" aria-labelledby="contributors-heading">
-          <h3 id="contributors-heading">Участники</h3>
-          <ul id="contributors" class="data-list"></ul>
-        </section>
-        <section class="panel" aria-labelledby="releases-heading">
-          <h3 id="releases-heading">Последние релизы</h3>
-          <ul id="releases" class="data-list"></ul>
-        </section>
       </div>
-      <details class="panel readme">
-        <summary>README</summary>
-        <pre id="readme"></pre>
-      </details>
-      <section class="panel ai" aria-labelledby="ai-title">
-        <h3 id="ai-title">Разбор с ИИ</h3>
-        <p id="ai-status" role="status" aria-live="polite" class="muted">Проверяем подключение…</p>
-        <form id="ai-form" hidden>
-          <p class="muted">Модели передаются метрики и начало публичного README.</p>
-          <label for="question">Вопрос о проекте</label>
-          <textarea id="question" maxlength="600" rows="3" placeholder="Например, что улучшить в документации?"></textarea>
-          <label for="access-code">Код доступа к ИИ</label>
-          <input type="password" id="access-code" maxlength="256" required autocomplete="off">
-          <button type="submit" class="primary" id="ai-run">Спросить ИИ</button>
-        </form>
-        <p id="ai-answer" class="ai-answer" hidden></p>
-      </section>
+      <aside class="panel" aria-label="Пример оценки проекта">
+        <div class="caption"><h3>Health Score</h3><span class="muted">Пример отчёта</span></div>
+        <div class="score-main"><div class="score-ring"><span>85</span></div><p>Оценка состояния проекта из 100 баллов</p></div>
+        <ul class="data-list">
+          <li><span>Активность</span><span>35 / 35</span></li>
+          <li><span>Сообщество</span><span>15 / 20</span></li>
+          <li><span>Работа с issues</span><span>10 / 15</span></li>
+          <li><span>Релизы</span><span>10 / 15</span></li>
+          <li><span>Документация</span><span>15 / 15</span></li>
+        </ul>
+      </aside>
+    </section>
+    <section class="row" id="downloads">
+      <div><h2>RepoScope для компьютера</h2>
+        <p class="muted">Проверяйте проекты в отдельном окне. Для получения данных с GitHub нужен интернет.</p>
+        <a class="hash" href="/downloads/SHA256SUMS" download>Контрольные суммы SHA-256</a>
+      </div>
+      <div class="files">
+        <a href="/downloads/RepoScope-Windows-x64.zip" download><span>Windows x64<small>ZIP · 65 МБ</small></span>Скачать ↓</a>
+        <a href="/downloads/RepoScope-Ubuntu-26.04-x86_64.tar.gz" download><span>Ubuntu 26.04 x86_64<small>TAR.GZ · 72 МБ</small></span>Скачать ↓</a>
+        <a href="/downloads/RepoScope-Arch.tar.gz" download><span>Arch Linux<small>Исходники и PKGBUILD · 2,6 МБ</small></span>Скачать ↓</a>
+      </div>
+    </section>
+    <section class="row" id="extension">
+      <div><h2>Расширение для браузера</h2><p class="status">В разработке</p></div>
+      <p class="muted">Планируем добавить быстрый просмотр отчёта прямо на GitHub. Откроете репозиторий, нажмёте на значок RepoScope и увидите оценку проекта, не покидая вкладку.</p>
     </section>
   </main>
-  <footer class="shell footer">Источник данных — GitHub REST API.</footer>
+  <footer class="shell footer">RepoScope · Данные из GitHub REST API</footer>
 </body>
 </html>
