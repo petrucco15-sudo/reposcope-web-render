@@ -147,7 +147,7 @@
         <details>
           <summary>Как развивался проект?</summary>
           <p>Первой версией RepoScope было приложение для компьютера. В нём можно настроить критерии оценки и проверить зависимости. Затем появилась веб-версия, чтобы открывать отчёты без установки и сравнивать проекты в браузере.</p>
-          <p>Следующим шагом стало расширение для Chrome и Edge. Оно показывает краткую сводку прямо на GitHub. Сайт и расширение используют одну формулу оценки, а в настольных сборках она отличается.</p>
+          <p>Следующим шагом стало расширение для Chrome, Edge и Firefox. Оно показывает краткую сводку прямо на GitHub. Сайт и расширение используют одну формулу оценки, а в настольных сборках она отличается.</p>
         </details>
         <details>
           <summary>Откуда берутся данные и где хранится история?</summary>
@@ -193,14 +193,29 @@
     </section>
     <section class="product extension" id="extension" aria-labelledby="ext-title">
       <div><h2 id="ext-title">RepoScope для браузера</h2>
-      <p class="muted">Открывайте краткий отчёт прямо на странице репозитория в Chrome или Edge.</p>
+      <p class="muted">Откройте публичный репозиторий на GitHub и нажмите на значок RepoScope. В окне появятся Health Score, баллы по каждому критерию и ссылка на полный отчёт.</p>
       <details class="instructions"><summary>Установка в Chrome и Edge</summary>
-      <ol><li>Скачайте ZIP и распакуйте в отдельную папку.</li>
+      <ol><li>Скачайте общий ZIP для Chrome и Edge и распакуйте в отдельную папку. Сохраните её после установки.</li>
       <li>Откройте <code>chrome://extensions</code> или <code>edge://extensions</code>.</li>
-      <li>Включите режим разработчика, выберите «Загрузить распакованное расширение» и укажите папку с manifest.json.</li></ol>
-      <p>Бета-версия 0.1.0. Расширение читает адрес активной вкладки по нажатию и запрашивает данные напрямую у GitHub. Оно не работает в фоне.</p>
-      </details></div>
-      <a class="get" download href="/downloads/RepoScope-extension.zip">Скачать ZIP · Бета</a>
+      <li>Включите режим разработчика, нажмите «Загрузить распакованное расширение» и выберите папку с manifest.json.</li></ol></details>
+      <details class="instructions"><summary>Временная установка в Firefox</summary>
+      <ol><li>Скачайте ZIP для Firefox 140 или новее. Распаковывать его не нужно.</li>
+      <li>Откройте <code>about:debugging#/runtime/this-firefox</code>.</li>
+      <li>Нажмите «Загрузить временное дополнение» и выберите ZIP. После перезапуска Firefox загрузите его снова.</li></ol></details>
+      </div>
+      <div>
+        <div class="platforms">
+          <a class="platform" download href="/downloads/RepoScope-extension.zip">
+            <div><h3>Google Chrome и Microsoft Edge</h3><span>Общая сборка · Ручная установка</span></div>
+            <span>Скачать ZIP ↓</span>
+          </a>
+          <a class="platform" download href="/downloads/RepoScope-Firefox.zip">
+            <div><h3>Mozilla Firefox</h3><span>До перезапуска браузера</span></div>
+            <span>Скачать ZIP ↓</span>
+          </a>
+        </div>
+        <p class="muted privacy">Бета 0.2.0 · Расширение читает адрес вкладки только по нажатию. Имя владельца и репозитория отправляется в API GitHub. Фонового отслеживания нет.</p>
+      </div>
     </section>
   </main>
   <footer class="shell footer">RepoScope · Данные из GitHub REST API<a href="#top">Наверх ↑</a></footer>

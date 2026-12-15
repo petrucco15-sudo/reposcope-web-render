@@ -414,3 +414,8 @@ html { scrollbar-gutter:stable }
 @keyframes page-out { to { opacity:0 } }
 @keyframes page-in { from { opacity:0 } }
 @keyframes reveal { from { opacity:0; transform:translateY(4px) } }
+
+.extension .platform { grid-template-columns:minmax(0,1fr) auto; gap:1rem }
+.extension .platform > span { color:var(--blue); font-weight:700 }
+.extension .privacy { font-size:.86rem }
+@media(max-width:32rem){ .extension .platform { grid-template-columns:1fr; gap:.45rem } }

@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { writeFile } from "node:fs/promises";
-import { directory, desktopFiles, extensionFile } from "./downloads.mjs";
+import { directory, desktopFiles, extensionFile, firefoxFile } from "./downloads.mjs";
 
 const checksums = [];
-for (const name of [...desktopFiles, extensionFile]) {
+for (const name of [...desktopFiles, extensionFile, firefoxFile]) {
   const hash = createHash("sha256");
   try {
     for await (const chunk of createReadStream(new URL(name, directory))) hash.update(chunk);

@@ -7,7 +7,8 @@ export const desktopFiles = [
   "RepoScope-Arch.tar.gz",
 ];
 export const extensionFile = "RepoScope-extension.zip";
-const allowed = new Set([...desktopFiles, extensionFile, "SHA256SUMS"]);
+export const firefoxFile = "RepoScope-Firefox.zip";
+const allowed = new Set([...desktopFiles, extensionFile, firefoxFile, "SHA256SUMS"]);
 export const directory = new URL("../downloads/", import.meta.url);
 
 function byteRange(header, size) {

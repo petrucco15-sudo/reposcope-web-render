@@ -1,7 +1,7 @@
 import { parseTarget, analyze } from "./github.mjs";
 import { activeRepository } from "./target.mjs";
 const byId = id => document.getElementById(id);
-const site = new URL("https://reposcope-5z6p.onrender.com/");
+const site = new URL("https://reposcope-5z6p.onrender.com/analyzer");
 const status = byId("status");
 const retry = byId("retry");
 const open = byId("open");
@@ -11,7 +11,7 @@ async function check() {
   retry.hidden = byId("report").hidden = true;
   status.textContent = "Получаем данные GitHub…";
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const [tab] = await (globalThis.browser ?? globalThis.chrome).tabs.query({ active: true, currentWindow: true });
     const target = activeRepository(tab?.url, parseTarget);
     if (!target) {
       status.textContent = "Откройте публичный репозиторий на github.com и нажмите на значок RepoScope.";
@@ -24,10 +24,11 @@ async function check() {
     const link = new URL(site);
     link.searchParams.set("repo", repository.full_name);
     open.href = link.href;
-    open.textContent = "Проверить на сайте ↗";
+    open.textContent = "Полный отчёт на сайте ↗";
     byId("name").textContent = repository.full_name;
     byId("score").textContent = score.total == null ? "—" : score.total + "/100";
-    byId("coverage").textContent = "Полнота " + score.coverage + "%";
+    byId("score").style.setProperty("--score", (score.total ?? 0) + "%");
+    byId("coverage").textContent = "Доступно данных · " + score.coverage + "%";
     byId("warning").textContent = score.warnings.join(" ");
     byId("details").replaceChildren(...score.breakdown.map(([label, points, max, info]) => {
       const row = document.createElement("div");

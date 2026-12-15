@@ -28,6 +28,7 @@ test('popup requests GitHub only on a repository, handles missing data and retri
   assert.deepEqual(manifest.host_permissions,['https://api.github.com/*']);
   const els={};
   class Element {
+    style={setProperty:()=>{}}
     replaceChildren(...items){this.items=items}
     append(...items){this.items=items}
     addEventListener(_,fn){this.retry=fn}
@@ -61,5 +62,6 @@ test('popup requests GitHub only on a repository, handles missing data and retri
   assert.equal(els.report.hidden,false);
   assert.equal(els.details.items.length,7);
   assert.equal(els.score.textContent,'0/100');
+  assert.equal(new URL(els.open.href).pathname,"/analyzer");
   assert.equal(new URL(els.open.href).searchParams.get('repo'),'org/demo');
 });
