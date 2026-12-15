@@ -169,7 +169,7 @@ export function healthScore(report, now = Date.now()) {
   return { version: "web-2", total, coverage, preliminary: coverage < 100, breakdown, warnings };
 }
 
-export async function analyze(target, signal, proxy = globalThis.location?.protocol === "file:" ? null : "/api/github") {
+export async function analyze(target, signal, proxy = globalThis.location?.protocol === "file:" ? null : "/api/github", withActivity = false) {
   const get = path => github(path, signal, proxy);
   const { body: repository } = await get("/repos/" + target.owner + "/" + target.repo);
   const canonical = parseTarget(repository.full_name);
@@ -178,7 +178,10 @@ export async function analyze(target, signal, proxy = globalThis.location?.proto
     encodeURIComponent("repo:" + repository.full_name + " is:open is:" + type);
   const branch = repository.default_branch;
   const [commits, languages, contributors, releases, readme, issues, pulls, runs, tree] = await Promise.all([
-    optional(get(base + "/commits?per_page=1"), {409: []}),
+    withActivity
+      ? optional(get(base + "/commits?per_page=100"), {409: []})
+          .then(async page => page ?? { ...await optional(get(base + "/commits?per_page=1"), {409: []}), partial: true })
+      : optional(get(base + "/commits?per_page=1"), {409: []}),
     optional(get(base + "/languages")),
     optional(get(base + "/contributors?anon=1&per_page=10")),
     optional(get(base + "/releases?per_page=5")),
@@ -195,6 +198,8 @@ export async function analyze(target, signal, proxy = globalThis.location?.proto
     languages: languages?.body,
     lastCommit: commits?.body?.length === 0 ? null : head?.commit?.committer?.date ?? head?.commit?.author?.date,
     commitSha: head?.sha ?? null,
+    commitDates: withActivity && !commits?.partial ? commits?.body?.map(item =>
+      item.commit?.committer?.date ?? item.commit?.author?.date).filter(Boolean) : undefined,
     contributorCount: contributors?.body?.length,
     contributors: contributors?.body,
     releaseCount: releases?.body?.length,

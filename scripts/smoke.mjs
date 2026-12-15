@@ -32,17 +32,43 @@ async function request(path, status = 200, method = "GET") {
   return response;
 }
 
-const html = await (await request("/")).text();
+async function readPage(path) {
+  const response = await request(path);
+  const headers = response.headers;
+  assert.equal(headers.get("x-content-type-options"), "nosniff");
+  assert.equal(headers.get("referrer-policy"), "no-referrer");
+  assert.equal(headers.get("x-frame-options"), "SAMEORIGIN");
+  assert.equal(headers.get("cross-origin-resource-policy"), "same-origin");
+  assert.match(headers.get("permissions-policy"), /camera=\(\)/);
+  assert.match(headers.get("content-security-policy"), /frame-ancestors 'self'/);
+  return response.text();
+}
+const html = await readPage("/");
 assert.match(html, /<title>[^<]*RepoScope[^<]*<\/title>/i);
 assert.match(html, /<meta\b[^>]*name="description"[^>]*content="[^"]+"/i);
-assert.match(html, /id="lookup"/);
-assert.match(html, /id="repository"/);
-const ids = [...html.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
-assert.equal(new Set(ids).size, ids.length, "Повторяющийся HTML id");
-for (const [, anchor] of html.matchAll(/href="#([^"]+)"/g)) {
-  assert.ok(ids.includes(anchor), `Отсутствует раздел #${anchor}`);
+const analyzer = await readPage("/analyzer");
+assert.doesNotMatch(html, /id="lookup"|id="result"/);
+assert.match(html, /class="open-tool" href="\/analyzer"/);
+assert.match(analyzer, /id="lookup"/);
+assert.match(analyzer, /id="repository"/);
+assert.doesNotMatch(analyzer, /class="sample"|id="downloads"/);
+for (const page of [html, analyzer]) {
+  assert.match(page, /class="brand" href="\/"/);
+  assert.match(page, /aria-current="page"/);
+  const examples = [...page.matchAll(/href="([^"]+)" data-repo="([^"]+)"/g)];
+  assert.equal(examples.length, 3);
+  for (const [, href, repo] of examples) {
+    const target = new URL(href, base);
+    assert.equal(target.pathname, "/analyzer");
+    assert.equal(target.searchParams.get("repo"), repo);
+  }
+  const ids = [...page.matchAll(/\bid="([^"]+)"/g)].map(match => match[1]);
+  assert.equal(new Set(ids).size, ids.length, "Повторяющийся HTML id");
+  for (const [, anchor] of page.matchAll(/href="#([^"]+)"/g)) {
+    assert.ok(ids.includes(anchor), `Отсутствует раздел #${anchor}`);
+  }
+  assert.doesNotMatch(page, /__SITE_ROOT__/);
 }
-assert.doesNotMatch(html, /__SITE_ROOT__/);
 const canonical = html.match(/<link\b[^>]*rel="canonical"[^>]*href="([^"]+)"/i)?.[1];
 assert.ok(canonical, "Нет канонического URL");
 const root = new URL(canonical);
@@ -52,9 +78,11 @@ const robots = await (await request("/robots.txt")).text();
 const sitemap = await (await request("/sitemap.xml")).text();
 assert.ok(robots.includes(`Sitemap: ${root.href}sitemap.xml`));
 assert.ok(sitemap.includes(`<loc>${root.href}</loc>`));
-console.log("OK — главная, форма, canonical, robots.txt и sitemap.xml");
+assert.ok(sitemap.includes(`<loc>${root.href}analyzer</loc>`));
+console.log("OK — главная, анализатор, форма, canonical, robots.txt и sitemap.xml");
 
-const paths = new Set([...html.matchAll(/\b(?:href|src)="(\/[^"]*)"/g)].map(m => m[1]));
+const paths = new Set([...(html + analyzer).matchAll(/\b(?:href|src)="(\/[^"]*)"/g)].map(m => m[1]));
+paths.add("/chart.mjs");
 paths.add("/github.mjs"); // Imported by app.mjs, never linked directly from HTML.
 for (const path of paths) {
   if (path.startsWith("/downloads/") || path.startsWith("/#")) continue;

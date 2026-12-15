@@ -4,105 +4,166 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Бесплатный анализ публичных репозиториев GitHub. По ссылке на проект проверьте коммиты, открытые issues и PR, языки, релизы и Health Score.">
-  <meta name="theme-color" content="#090f12">
-  <title>Анализатор репозиториев GitHub онлайн — RepoScope</title>
+  <meta name="theme-color" content="#080c12">
+  <title>RepoScope — анализ проектов на GitHub</title>
   <link rel="canonical" href="__SITE_ROOT__">
-  <link rel="icon" href="/mark.svg">
+  <link rel="icon" href="/brand.svg">
   <link rel="stylesheet" href="/style.css">
-  <link rel="stylesheet" href="/report.css">
-  <script type="module" src="/app.mjs"></script>
+  <script type="module" src="/home.mjs"></script>
 </head>
-<body>
-  <header class="masthead">
-    <div class="shell masthead-inner">
-      <a class="brand" href="/" aria-label="RepoScope, главная"><img src="/mark.svg" alt="" width="34" height="34">RepoScope</a>
-      <nav aria-label="Разделы сайта"><a href="#analysis">Анализатор</a><a href="#downloads">Приложение</a><a href="#extension">Расширение</a></nav>
-      <a class="get" href="#downloads"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Скачать</a>
-    </div>
-  </header>
+<body id="top">
+  <!-- masthead -->
   <main class="shell">
     <section id="analysis" class="intro" aria-labelledby="heading">
       <div class="intro-copy">
-        <h1 id="heading">Анализ проектов<br>на <em>GitHub</em></h1>
-        <p class="lead">Проверьте активность репозитория, результаты GitHub Actions и узнайте, из чего складывается Health Score.</p>
-      <form id="lookup" class="lookup">
-        <label class="sr" for="repository">Ссылка на GitHub или имя репозитория</label>
-        <div class="lookup-row">
-          <input id="repository" name="repo" placeholder="Ссылка на GitHub или owner/repo" maxlength="300" required autocapitalize="off" autocomplete="off" spellcheck="false">
-          <button type="submit" class="primary" id="run">Проверить <span aria-hidden="true">→</span></button>
+        <h1 id="heading">Как выбрать проект <span>на <em>GitHub</em>?</span></h1>
+        <p class="lead">RepoScope — бесплатный сервис для анализа и сравнения открытых репозиториев GitHub. Он помогает понять, кто поддерживает проект, как часто выходят обновления и что стоит проверить перед установкой.</p>
+        <div class="hero-actions">
+          <a class="open-tool" href="/analyzer">Открыть анализатор <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+          <a href="#overview">Пример отчёта</a>
         </div>
-        <div class="examples">
-          <span>Примеры</span>
-          <button type="button" class="example" data-repo="octocat/Hello-World">octocat/Hello-World</button>
-          <button type="button" class="example" data-repo="vitejs/vite">vitejs/vite</button>
-        </div>
-        <p id="status" role="status" aria-live="polite" class="status"></p>
-        <div id="pick" class="picker" hidden>
-          <label for="repo-select">Репозитории профиля</label>
-          <div class="lookup-row">
-            <select id="repo-select"></select>
-            <button type="button" id="pick-repo">Открыть</button>
-          </div>
-          <button type="button" id="more-repos" hidden>Ещё репозитории</button>
-        </div>
-      </form>
+
       </div>
-      <img class="layers" width="600" height="480" src="/layers.svg" alt="">
-      <noscript><p>Для обращения к GitHub включите JavaScript.</p></noscript>
+      <div class="sky" aria-hidden="true">
+        <div class="stars"></div>
+        <div class="wave left">
+          <img width="432" height="570" src="/wave-left.svg" alt="">
+          <i></i><i></i>
+        </div>
+        <div class="wave right">
+          <img width="432" height="570" src="/wave-right.svg" alt="">
+          <i></i><i></i>
+        </div>
+      </div>
+      <button id="motion" type="button" aria-label="Приостановить анимацию" title="Приостановить анимацию" hidden>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="pause" d="M6 4v12M14 4v12"/><path class="play" d="M6 3l10 7-10 7z"/></svg>
+      </button>
     </section>
-    <section id="result" class="result" aria-labelledby="repo-title" hidden>
-      <header class="repo-header">
-        <div>
-          <h2 id="repo-title"></h2>
-          <p id="description" class="muted"></p>
-          <p id="repo-info" class="repo-info"></p>
-        </div>
-        <a id="github-link" class="outline" target="_blank" rel="noopener noreferrer">Открыть на GitHub</a>
-      </header>
-      <dl id="metrics" class="metrics"></dl>
-      <div class="report-grid">
-        <section class="panel" aria-labelledby="health-heading">
-          <h3 id="health-heading">Health Score</h3>
-          <div class="score-main">
-            <div class="score-ring" id="score-ring" aria-hidden="true"><span id="score-number"></span></div>
-            <p id="score-caption"></p>
-          </div>
-          <ul id="score-breakdown" class="data-list"></ul>
-        </section>
-        <section class="panel" aria-labelledby="languages-heading">
-          <h3 id="languages-heading">Языки</h3>
-          <ul id="languages" class="language-list"></ul>
-        </section>
-        <section class="panel" aria-labelledby="contributors-heading">
-          <h3 id="contributors-heading">Участники</h3>
-          <ul id="contributors" class="data-list"></ul>
-        </section>
-        <section class="panel" aria-labelledby="releases-heading">
-          <h3 id="releases-heading">Последние релизы</h3>
-          <ul id="releases" class="data-list"></ul>
-        </section>
+    <!-- projects -->
+    <section class="about" id="about" aria-labelledby="about-title">
+      <div>
+        <h2 id="about-title">Зачем нужен RepoScope</h2>
+        <p>Допустим, вы выбираете библиотеку для построения графиков. У одной больше звёзд на GitHub. У другой на прошлой неделе вышла новая версия, а последние пять проверок прошли без ошибок. Что важнее для вашего проекта?</p>
+        <p>RepoScope собирает эти сведения из разных разделов GitHub. Проверьте обе библиотеки, откройте «Историю и сравнение» и выберите два отчёта. Различия будут подсвечены в таблице.</p>
       </div>
-      <details class="panel readme">
-        <summary>README</summary>
-        <pre id="readme"></pre>
-      </details>
-      <section class="panel ai" aria-labelledby="ai-title">
-        <h3 id="ai-title">Разбор с ИИ</h3>
-        <p id="ai-status" role="status" aria-live="polite" class="muted">Проверяем подключение…</p>
-        <form id="ai-form" hidden>
-          <p class="muted">Модели передаются метрики и начало публичного README.</p>
-          <label for="question">Вопрос о проекте</label>
-          <textarea id="question" maxlength="600" rows="3" placeholder="Например, что улучшить в документации?"></textarea>
-          <label for="access-code">Код доступа к ИИ</label>
-          <input type="password" id="access-code" maxlength="256" required autocomplete="off">
-          <button type="submit" class="primary" id="ai-run">Спросить ИИ</button>
-        </form>
-        <p id="ai-answer" class="ai-answer" hidden></p>
+      <table class="comparison">
+        <caption>Пример сравнения <span>Условные данные</span></caption>
+        <thead><tr><th scope="col">Показатель</th><th scope="col">Библиотека A</th><th scope="col">Библиотека Б</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Звёзды</th><td>12 400</td><td>3 100</td></tr>
+          <tr><th scope="row">Последний релиз</th><td>Год назад</td><td>7 дней назад</td></tr>
+          <tr><th scope="row">Проверки GitHub Actions</th><td>3 из 5</td><td>5 из 5</td></tr>
+          <tr><th scope="row">Лицензия</th><td>MIT</td><td>Apache 2.0</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <div id="overview">
+      <div class="report-intro">
+        <h2>Что входит в отчёт</h2>
+        <p>На примере Vite можно посмотреть, в какие дни разработчики меняли код и на каких языках написан проект. Переключите период на графике или выберите «Проверить сейчас», чтобы получить свежие данные.</p>
+      </div>
+      <section class="sample" aria-labelledby="sample-title">
+        <header class="sample-head">
+          <h2 id="sample-title"><img src="/vite.svg" alt="" width="31" height="31"><span>vitejs /</span> vite</h2>
+          <span class="sample-date">Пример отчёта · 15 дек 2026</span>
+          <a class="example refresh" href="/analyzer?repo=vitejs%2Fvite">Проверить сейчас <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+        </header>
+        <div class="sample-body">
+          <div class="rating">
+            <div class="score-ring"><span>96</span></div>
+            <div><h3>Health Score</h3><p>из 100 баллов</p>
+            <button type="button" id="explain" aria-controls="formula" aria-expanded="false">Как рассчитан <span>↓</span></button></div>
+          </div>
+          <div class="activity">
+            <div class="chart-top"><h3>Коммиты</h3><div class="period" aria-label="Период графика" role="group">
+              <button type="button" data-days="7" aria-pressed="false">7 дней</button>
+              <button type="button" data-days="21" aria-pressed="true">21 день</button>
+            </div></div>
+            <div class="plot">
+            <svg viewBox="0 0 400 112" preserveAspectRatio="none" role="img" aria-label="Коммиты по дням">
+              <defs><linearGradient id="demo-fill" x2="0" y2="1"><stop stop-color="#4f8cff" stop-opacity=".45"/><stop offset="1" stop-color="#4f8cff" stop-opacity=".01"/></linearGradient></defs>
+              <path class="rule" d="M0 10H400M0 42H400M0 74H400M0 106H400"/>
+              <path class="area" fill="url(#demo-fill)"/><path class="line" fill="none" stroke="#639cff" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <input type="range" min="0" max="20" value="20" aria-label="Коммиты за выбранный день">
+            <output class="day-value" aria-hidden="true"></output>
+            </div>
+            <div class="axis"></div>
+          </div>
+          <div class="stack">
+            <h3>Языки</h3>
+            <div class="segments" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+            <ul><li>TypeScript <span>84,9%</span></li><li>JavaScript <span>8,3%</span></li><li>HTML <span>4,1%</span></li><li>Другие <span>2,7%</span></li></ul>
+          </div>
+        </div>
+        <div id="formula" hidden>
+          <p>У Vite успешно завершились 4 из 5 последних запусков GitHub Actions в основной ветке. За это проект получил 16 из 20 баллов. Остальные критерии дали максимум.</p>
+          <dl><div><dt>Активность</dt><dd>25 / 25</dd></div><div><dt>GitHub Actions</dt><dd>16 / 20</dd></div><div><dt>Файлы тестов</dt><dd>15 / 15</dd></div><div><dt>Участники, релизы, README и лицензия</dt><dd>40 / 40</dd></div></dl>
+        </div>
       </section>
+    </div>
+    <section class="reading" aria-labelledby="reading-title">
+      <div>
+        <h2 id="reading-title">Что значит 96 из 100?</h2>
+        <p>Health Score — оценка поддержки проекта. До 25 баллов даёт активность, до 20 — результаты GitHub Actions, до 15 — наличие файлов тестов. Ещё по 10 можно получить за участников, релизы, README и лицензию.</p>
+        <p>В примере с Vite четыре проверки из пяти прошли успешно. Одна завершилась ошибкой, поэтому проект потерял четыре балла.</p>
+      </div>
+      <figure class="runs">
+        <figcaption><span>GitHub Actions</span><span>vitejs/vite · 15 дек 2026</span></figcaption>
+        <svg viewBox="0 0 520 206" role="img" aria-labelledby="runs-title runs-desc">
+          <title id="runs-title">Пять запусков GitHub Actions для двух коммитов Vite</title>
+          <desc id="runs-desc">В коммите 82f8375 оба запуска успешны. В коммите 9a95c18 публикация пакета и предварительный релиз прошли успешно, CI завершился ошибкой.</desc>
+          <defs>
+            <g id="ok"><circle r="13"/><path d="m-5 0 3.5 3.5L5-4"/></g>
+          </defs>
+          <g class="run-links">
+            <path d="M28 66H490M28 164H490"/>
+            <path d="M110 66h35q15 0 15-15V36q0-12 12-12h31M110 164h35q15 0 15-15v-15q0-12 12-12h31"/>
+          </g>
+          <g class="run-labels"><text x="12" y="51">82f8375</text><text x="12" y="149">9a95c18</text></g>
+          <g class="commit-node"><circle cx="28" cy="66" r="6"/><circle cx="28" cy="164" r="6"/></g>
+          <g class="pass"><use href="#ok" x="202" y="24"/><use href="#ok" x="342" y="66"/>
+            <use href="#ok" x="202" y="122"/><use href="#ok" x="342" y="164"/></g>
+          <g class="fail" transform="translate(480 164)"><circle r="13"/><path d="m-4-4 8 8m0-8-8 8"/></g>
+          <g class="job-labels" text-anchor="middle">
+            <text x="202" y="53">Пакет</text><text x="342" y="95">Превью</text>
+            <text x="202" y="151">Пакет</text><text x="342" y="193">Превью</text><text x="480" y="193">CI</text>
+          </g>
+        </svg>
+      </figure>
+    </section>
+    <section class="product questions" aria-labelledby="more-title">
+      <h2 id="more-title">Как пользоваться RepoScope</h2>
+      <div>
+        <details open>
+          <summary>С чего начать?</summary>
+          <p>Скопируйте адрес публичного проекта и вставьте его в <a href="/analyzer">анализатор</a>. Подойдёт и короткое имя, например <code>vitejs/vite</code>. Если знаете только имя автора, введите его и выберите репозиторий из списка.</p>
+        </details>
+        <details>
+          <summary>Кому пригодится отчёт?</summary>
+          <p>Если вы только начинаете работать с библиотекой, откройте README и найдите инструкцию по установке. Если выбираете зависимость для команды, посмотрите на даты релизов, открытые задачи и результаты сборок.</p>
+          <p>Для собственного проекта можно сравнить две проверки до и после релиза. Так видно, изменился ли статус сборки и сколько задач осталось открыто.</p>
+        </details>
+        <details>
+          <summary>Как развивался проект?</summary>
+          <p>Первой версией RepoScope было приложение для компьютера. В нём можно настроить критерии оценки и проверить зависимости. Затем появилась веб-версия, чтобы открывать отчёты без установки и сравнивать проекты в браузере.</p>
+          <p>Следующим шагом стало расширение для Chrome и Edge. Оно показывает краткую сводку прямо на GitHub. Сайт и расширение используют одну формулу оценки, а в настольных сборках она отличается.</p>
+        </details>
+        <details>
+          <summary>Откуда берутся данные и где хранится история?</summary>
+          <p>Сервис запрашивает открытые данные через GitHub REST API. Для графика он берёт до 100 последних коммитов основной ветки. У активного проекта эта выборка может охватывать меньше 21 дня.</p>
+          <p>До 20 последних сводок сохраняются в этом браузере. В разделе «История и сравнение» их можно удалить. Чтобы сохранить отдельный отчёт на компьютере, нажмите «Скачать JSON».</p>
+        </details>
+        <details>
+          <summary>Можно ли доверять высокой оценке?</summary>
+          <p>Высокий балл говорит о признаках поддержки. Он не гарантирует безопасность кода или совместимость с вашим проектом. RepoScope ищет тесты по именам файлов и показывает результаты проверок с GitHub. Сам сервис код репозитория не запускает.</p>
+          <p>Если GitHub вернул не все сведения, рядом с оценкой указана полнота анализа. При полноте ниже 60% и для архивных проектов итоговый балл не выводится.</p>
+        </details>
+      </div>
     </section>
     <section class="product" id="downloads" aria-labelledby="download-title">
-      <h2 id="download-title">Скачать RepoScope</h2>
-      <p class="muted">В приложении можно настроить критерии оценки и проверить зависимости проекта.</p>
+      <div class="product-copy"><h2 id="download-title">RepoScope для компьютера</h2>
+      <p class="muted">Настройте критерии оценки под свой проект и проверьте его зависимости.</p></div>
       <div class="platforms">
         <a class="platform" href="/downloads/RepoScope-Windows-x64.zip" download aria-label="Скачать для Windows, 10 / 11 · x64, ZIP · 67,7 МБ">
           <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5 11 3.7v7.6H2zm10.4-1.5L23 2v9.3H12.4zM2 12.7h9v7.6L2 19zm10.4 0H23V22l-10.6-1.5z"/></svg>
@@ -131,8 +192,8 @@
       </details><a href="/downloads/SHA256SUMS" download>SHA-256</a></div>
     </section>
     <section class="product extension" id="extension" aria-labelledby="ext-title">
-      <div><h2 id="ext-title">Расширение для браузера</h2>
-      <p class="muted">Откройте проект на GitHub и нажмите значок RepoScope. Во всплывающем окне появятся оценка, результаты GitHub Actions и признаки тестов.</p>
+      <div><h2 id="ext-title">RepoScope для браузера</h2>
+      <p class="muted">Открывайте краткий отчёт прямо на странице репозитория в Chrome или Edge.</p>
       <details class="instructions"><summary>Установка в Chrome и Edge</summary>
       <ol><li>Скачайте ZIP и распакуйте в отдельную папку.</li>
       <li>Откройте <code>chrome://extensions</code> или <code>edge://extensions</code>.</li>
@@ -142,6 +203,6 @@
       <a class="get" download href="/downloads/RepoScope-extension.zip">Скачать ZIP · Бета</a>
     </section>
   </main>
-  <footer class="shell footer">RepoScope · Данные из GitHub REST API<a href="#analysis">Наверх ↑</a></footer>
+  <footer class="shell footer">RepoScope · Данные из GitHub REST API<a href="#top">Наверх ↑</a></footer>
 </body>
 </html>

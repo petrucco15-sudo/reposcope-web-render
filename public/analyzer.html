@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Бесплатный анализ публичных репозиториев GitHub. По ссылке на проект проверьте коммиты, открытые issues и PR, языки, релизы и Health Score.">
+  <meta name="theme-color" content="#080c12">
+  <title>Анализатор репозиториев GitHub онлайн — RepoScope</title>
+  <link rel="canonical" href="__SITE_ROOT__analyzer">
+  <link rel="icon" href="/brand.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/report.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body id="top" class="workspace">
+  <!-- masthead -->
+  <main class="shell">
+    <section id="analysis" class="intro" aria-labelledby="heading">
+      <h1 id="heading">Анализатор репозиториев</h1>
+      <p class="lead">Вставьте ссылку на публичный репозиторий GitHub или укажите профиль, чтобы выбрать проект из списка.</p>
+      <form id="lookup" class="lookup">
+        <label class="sr" for="repository">Ссылка на GitHub или имя репозитория</label>
+        <div class="lookup-row search">
+          <div class="search-field">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
+            <input id="repository" name="repo" placeholder="Ссылка на GitHub или owner/repo" maxlength="300" required autocapitalize="off" autocomplete="off" spellcheck="false">
+          </div>
+          <button type="submit" class="primary" id="run">Анализировать <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+        </div>
+        <p id="status" role="status" aria-live="polite" class="status"></p>
+        <div id="pick" class="picker" hidden>
+          <label for="repo-select">Репозитории профиля</label>
+          <div class="lookup-row">
+            <select id="repo-select"></select>
+            <button type="button" id="pick-repo">Открыть</button>
+          </div>
+          <button type="button" id="more-repos" hidden>Ещё репозитории</button>
+        </div>
+      </form>
+      <noscript>Для обращения к GitHub включите JavaScript.</noscript>
+    </section>
+    <!-- projects -->
+    <div id="overview">
+    <section id="result" class="result" aria-labelledby="repo-title" hidden>
+      <header class="repo-header">
+        <div>
+          <h2 id="repo-title"></h2>
+          <p id="description" class="muted"></p>
+          <p id="repo-info" class="repo-info"></p>
+        </div>
+        <a id="github-link" class="outline" target="_blank" rel="noopener noreferrer">Открыть на GitHub</a>
+      </header>
+      <dl id="metrics" class="metrics"></dl>
+      <div class="report-grid">
+        <section class="panel health" aria-labelledby="health-heading">
+          <h3 id="health-heading">Health Score</h3>
+          <div class="score-main">
+            <div class="score-ring" id="score-ring" aria-hidden="true"><span id="score-number"></span></div>
+            <p id="score-caption"></p>
+          </div>
+          <ul id="score-breakdown" class="data-list"></ul>
+        </section>
+        <div class="panel" id="live-chart"><div class="activity">
+            <div class="chart-top"><h3>Коммиты</h3><div class="period" aria-label="Период графика" role="group">
+              <button type="button" data-days="7" aria-pressed="false">7 дней</button>
+              <button type="button" data-days="21" aria-pressed="true">21 день</button>
+            </div></div>
+            <div class="plot">
+            <svg viewBox="0 0 400 112" preserveAspectRatio="none" role="img" aria-label="Коммиты по дням">
+              <defs><linearGradient id="live-fill" x2="0" y2="1"><stop stop-color="#4f8cff" stop-opacity=".45"/><stop offset="1" stop-color="#4f8cff" stop-opacity=".01"/></linearGradient></defs>
+              <path class="rule" d="M0 10H400M0 42H400M0 74H400M0 106H400"/>
+              <path class="area" fill="url(#live-fill)"/><path class="line" fill="none" stroke="#639cff" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
+            </svg>
+            <input type="range" min="0" max="20" value="20" aria-label="Коммиты за выбранный день">
+            <output class="day-value" aria-hidden="true"></output>
+            </div>
+            <div class="axis"></div>
+          </div><p class="chart-note"></p></div>
+        <section class="panel" aria-labelledby="languages-heading">
+          <h3 id="languages-heading">Языки</h3>
+          <ul id="languages" class="language-list"></ul>
+        </section>
+        <section class="panel" aria-labelledby="contributors-heading">
+          <h3 id="contributors-heading">Участники</h3>
+          <ul id="contributors" class="data-list"></ul>
+        </section>
+        <section class="panel" aria-labelledby="releases-heading">
+          <h3 id="releases-heading">Последние релизы</h3>
+          <ul id="releases" class="data-list"></ul>
+        </section>
+      </div>
+      <details class="panel readme">
+        <summary>README</summary>
+        <pre id="readme"></pre>
+      </details>
+      <section class="panel ai" aria-labelledby="ai-title">
+        <h3 id="ai-title">Разбор с ИИ</h3>
+        <p id="ai-status" role="status" aria-live="polite" class="muted">Проверяем подключение…</p>
+        <form id="ai-form" hidden>
+          <p class="muted">Модели передаются метрики и начало публичного README.</p>
+          <label for="question">Вопрос о проекте</label>
+          <textarea id="question" maxlength="600" rows="3" placeholder="Например, что улучшить в документации?"></textarea>
+          <label for="access-code">Код доступа к ИИ</label>
+          <input type="password" id="access-code" maxlength="256" required autocomplete="off">
+          <button type="submit" class="primary" id="ai-run">Спросить ИИ</button>
+        </form>
+        <p id="ai-answer" class="ai-answer" hidden></p>
+      </section>
+    </section>
+    </div>
+  </main>
+  <footer class="shell footer">RepoScope · Данные из GitHub REST API<a href="#top">Наверх ↑</a></footer>
+</body>
+</html>

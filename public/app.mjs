@@ -1,3 +1,4 @@
+import { plot, dayMs } from "./chart.mjs";
 import { analyze, listRepos, parseTarget } from "./github.mjs";
 
 const element = id => document.getElementById(id);
@@ -63,6 +64,7 @@ function snapshot(report) {
   return {
     name: repository.full_name, branch: repository.default_branch, checkedAt: report.checkedAt,
     commitSha, lastCommit, score, ci, hasTests, testPath, issueCount, pullCount,
+    lastRelease: report.releases?.[0]?.published_at,
     archived: repository.archived, issuesEnabled: repository.has_issues,
     license: repository.license?.spdx_id, stars: repository.stargazers_count, forks: repository.forks_count,
   };
@@ -81,11 +83,21 @@ historyPanel.className = "panel";
 result.before(historyPanel);
 let persistent = true;
 let records = [];
+// Stored reports can outlive a schema change. Skip broken records individually.
+function validSnapshot(row) {
+  if (typeof row?.name !== "string" || typeof row.checkedAt !== "string" ||
+      !Number.isFinite(Date.parse(row.checkedAt))) return false;
+  const { score, ci } = row;
+  if (typeof score?.version !== "string" || !Number.isFinite(score.coverage) ||
+      !(score.total === null || Number.isFinite(score.total)) ||
+      !Array.isArray(score.warnings) || !score.warnings.every(w => typeof w === "string")) return false;
+  const texts = [row.branch, row.commitSha, row.lastCommit, row.lastRelease, row.license, ci?.latest];
+  return texts.every(value => value == null || typeof value === "string") &&
+    [ci?.checked, ci?.passed].every(value => value == null || Number.isFinite(value));
+}
 try {
   const saved = JSON.parse(localStorage.getItem(historyKey) || "[]");
-  if (Array.isArray(saved)) records = saved.filter(row =>
-    typeof row?.name === "string" && Number.isFinite(Date.parse(row.checkedAt)) &&
-    row.score?.version && Array.isArray(row.score.warnings)).slice(0, 20);
+  if (Array.isArray(saved)) records = saved.filter(validSnapshot).slice(0, 20);
 } catch { persistent = false; }
 
 function saveHistory(items) {
@@ -142,7 +154,10 @@ function renderHistory() {
       ["Коммит", r => String(r.commitSha ?? "—").slice(0, 8)],
       ["Health Score", r => r.score.total == null ? "—" : r.score.total + (r.score.preliminary ? " (предв.)" : "")],
       ["Полнота", r => r.score.coverage + "%"],
+      ["Звёзды", r => formatNumber(r.stars)],
       ["Последний коммит", r => formatDate(r.lastCommit)],
+      ["Последний релиз", r => formatDate(r.lastRelease)],
+      ["Успешные проверки", r => r.ci?.checked ? r.ci.passed + " из " + r.ci.checked : "—"],
       ["Открытые issues", r => r.issuesEnabled === false ? "Отключены" : formatNumber(r.issueCount)],
       ["Открытые PR", r => formatNumber(r.pullCount)],
       ["Последний запуск CI", r => ciLabel(r.ci)],
@@ -156,7 +171,9 @@ function renderHistory() {
       const title = textNode("th", label);
       title.scope = "row";
       row.append(title);
-      for (const item of items) row.insertCell().textContent = read(item) ?? "—";
+      const values = items.map(item => read(item) ?? "—");
+      for (const value of values) row.insertCell().textContent = value;
+      if (items.length === 2 && values[0] !== values[1]) row.className = "changed";
     }
     hint.textContent = items.length === 1 ? "Для сравнения выберите две разные проверки."
       : items[0].score.version !== items[1].score.version || items.some(r => r.score.coverage < 100 || r.score.total == null)
@@ -253,6 +270,7 @@ function renderReport(report) {
     return [title, textNode("span", points == null ? "—" : points + " / " + max)];
   }), "Баллы по критериям недоступны.");
   renderChecks(report);
+  showActivity(report);
   renderLanguages(report.languages);
   renderRows("contributors", (report.contributors ?? []).slice(0, 5).map(user => [
     user.login ? githubLink(user.login, "https://github.com/" + encodeURIComponent(user.login)) : textNode("span", user.name ?? "Без имени"),
@@ -325,6 +343,7 @@ async function search(value) {
   cancel.hidden = false;
   profile = null;
   element("question").value = "";
+  element("access-code").value = "";
   answer.textContent = "";
   run.disabled = true;
   status("status", "Загружаем данные из GitHub…");
@@ -336,7 +355,7 @@ async function search(value) {
       if (!pick.hidden) options.focus();
       return;
     }
-    const report = await analyze(target, signal);
+    const report = await analyze(target, signal, undefined, true);
     signal.throwIfAborted();
     if (analysisRequest !== controller) return;
     report.checkedAt = new Date().toISOString();
@@ -348,9 +367,10 @@ async function search(value) {
     const url = new URL(location.href);
     if (url.searchParams.has("repo")) {
       url.searchParams.set("repo", report.repository.full_name);
-      history.replaceState(null, "", url);
+      // Some local-file browsers disallow changing the query string.
+      try { history.replaceState(null, "", url); } catch { /* The report is still usable. */ }
     }
-    result.scrollIntoView({ block: "start" });
+    element("analysis").scrollIntoView({ block: "start" });
     status("status", "Готово. Отчёт по " + report.repository.full_name + " ниже.");
     if (location.protocol === "file:") {
       status("ai-status", "Для разбора с ИИ нужна серверная версия RepoScope.");
@@ -371,9 +391,12 @@ form.addEventListener("submit", event => {
   event.preventDefault();
   void search(input.value);
 });
-for (const example of document.querySelectorAll(".example")) {
-  example.addEventListener("click", () => {
+for (const example of document.querySelectorAll(".projects [data-repo]")) {
+  example.addEventListener("click", event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
     input.value = example.dataset.repo;
+    element("analysis").scrollIntoView({ block: "start" });
     void search(input.value);
   });
 }
@@ -461,6 +484,21 @@ aiForm.addEventListener("submit", async event => {
   }
 });
 
+function showActivity(report) {
+  const panel = element("live-chart");
+  const dates = report.commitDates;
+  panel.hidden = !dates?.length;
+  if (panel.hidden) return;
+  const end = Date.parse(report.checkedAt.slice(0, 10));
+  const counts = Array(21).fill(0);
+  for (const date of dates) {
+    const index = 20 + Math.floor((Date.parse(date) - end) / dayMs);
+    if (index >= 0 && index < counts.length) counts[index]++;
+  }
+  plot(panel, counts, end);
+  panel.querySelector(".chart-note").textContent =
+    "Основная ветка · UTC · Размер выборки: " + dates.length + (dates.length === 100 ? " (последние 100)" : "");
+}
 const requestedRepo = new URLSearchParams(location.search).get("repo");
 if (requestedRepo && requestedRepo.length <= input.maxLength) {
   input.value = requestedRepo;

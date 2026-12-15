@@ -1,7 +1,17 @@
-import { layers } from "./layers.mjs";
+import { layers, lightPaths } from "./layers.mjs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
+const header = await readFile("public/header.html", "utf8");
+const projects = await readFile("public/projects.html", "utf8");
 const files = [
+  ["analyzer.html", "text/html; charset=utf-8"],
+  ["home.mjs", "text/javascript; charset=utf-8"],
+  ["chart.mjs", "text/javascript; charset=utf-8"],
+  ["vite.svg", "image/svg+xml"],
+  ["manrope-latin-wght-normal.woff2", "font/woff2", true],
+  ["manrope-cyrillic-wght-normal.woff2", "font/woff2", true],
+  ["Manrope-LICENSE.txt", "text/plain; charset=utf-8"],
+  ["brand.svg", "image/svg+xml"],
   ["mark.svg", "image/svg+xml"],
   ["report.css", "text/css; charset=utf-8"],
   ["index.html", "text/html; charset=utf-8"],
@@ -18,23 +28,31 @@ await mkdir("dist/server", { recursive: true });
 for (const [file, type, binary] of files) {
   const path = "public/" + file;
   const source = await readFile(path, binary ? "base64" : "utf8");
-  const content = file === "index.html" ? source.replace("__SITE_ROOT__", siteRoot) : source;
+  let content = file === "style.css" ? source + "\n" + lightPaths() : source;
+  if (file.endsWith(".html")) {
+    const active = file === "index.html" ? "/" : "/analyzer";
+    const navigation = header.replace(`<a href="${active}">`, `<a href="${active}" aria-current="page">`);
+    content = source.replace("__SITE_ROOT__", siteRoot).replace("  <!-- masthead -->", navigation.trimEnd())
+      .replace("    <!-- projects -->", projects.trimEnd());
+  }
   assets["/" + file] = [type, content, Boolean(binary)];
   if (binary) await cp(path, "dist/" + file);
   else await writeFile("dist/" + file, content);
 }
 const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n' +
   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' +
-  siteRoot + '</loc></url></urlset>\n';
+  siteRoot + '</loc></url><url><loc>' + siteRoot + 'analyzer</loc></url></urlset>\n';
 const robots = "User-agent: *\nDisallow: /api/\nSitemap: " + siteRoot + "sitemap.xml\n";
 for (const [file, type, content] of [
-  ["layers.svg", "image/svg+xml", layers()],
+  ["wave-left.svg", "image/svg+xml", layers("left")],
+  ["wave-right.svg", "image/svg+xml", layers("right")],
   ["robots.txt", "text/plain; charset=utf-8", robots],
   ["sitemap.xml", "application/xml; charset=utf-8", sitemap],
 ]) {
   assets["/" + file] = [type, content, false];
   await writeFile("dist/" + file, content);
 }
+assets["/analyzer"] = assets["/analyzer.html"];
 assets["/"] = assets["/index.html"];
 const worker = await readFile("server/worker.mjs", "utf8");
 await writeFile("dist/server/index.js", "const assets = " + JSON.stringify(assets) + ";\n\n" + worker);
@@ -42,11 +60,19 @@ await writeFile("dist/server/index.js", "const assets = " + JSON.stringify(asset
 // A portable preview in the distribution archive, alongside the downloads folder.
 // Embed modules so that opening a local HTML file does not require an HTTP server.
 const inline = (file) => assets["/" + file][1];
-const embedded = inline("github.mjs") + "\n" + inline("app.mjs").replace(/^import .*?;\s*/, "");
-const preview = inline("index.html")
-  .replace(/<link rel="stylesheet" href="\/(.*?)">/g, (_, file) => "<style>" + inline(file) + "</style>")
-  .replace(/\/(mark|layers)\.svg/g, (_, name) => "data:image/svg+xml;base64," + Buffer.from(inline(name+".svg")).toString("base64"))
-  .replaceAll('href="/downloads/', 'href="downloads/')
-  .replace('href="/"', 'href="#analysis"')
-  .replace('<script type="module" src="/app.mjs"></script>', () => '<script type="module">' + embedded + '</script>');
-await writeFile("dist/RepoScope.html", preview);
+for (const [page, output, modules] of [
+  ["index.html", "RepoScope.html", ["chart.mjs", "home.mjs"]],
+  ["analyzer.html", "Analyzer.html", ["github.mjs", "chart.mjs", "app.mjs"]],
+]) {
+  const embedded = modules.map(file => inline(file).replace(/^import .*?;\s*/gm, "")).join("\n");
+  const preview = inline(page)
+    .replace(/<link rel="stylesheet" href="\/(.*?)">/g, (_, file) => "<style>" + inline(file) + "</style>")
+    .replace(/\/(manrope-[a-z]+-wght-normal.woff2)/g, (_, file) => "data:font/woff2;base64," + inline(file))
+    .replace(/\/(brand|mark|wave-left|wave-right|vite)\.svg/g, (_, name) => "data:image/svg+xml;base64," + Buffer.from(inline(name+".svg")).toString("base64"))
+    .replaceAll('href="/downloads/', 'href="downloads/')
+    .replaceAll('href="/analyzer', 'href="Analyzer.html')
+    .replaceAll('href="/#', 'href="RepoScope.html#')
+    .replaceAll('href="/"', 'href="RepoScope.html"')
+    .replace(/<script type="module" src="\/(app|home)\.mjs"><\/script>/, () => '<script type="module">' + embedded + '</script>');
+  await writeFile("dist/" + output, preview);
+}

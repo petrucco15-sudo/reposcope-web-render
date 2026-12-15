@@ -5,7 +5,9 @@ const store=new Map();
 class Elem {
   constructor(tag) { this.tag=tag; this.listeners={};this.style={setProperty(){}};this.dataset={}; this.nodes=[]; this.maxLength=300; }
   set id(id){store.set(id,this)}
-  setAttribute(){}
+  setAttribute(name,value){this[name]=value}
+  querySelector(name){return this[name] ??= new Elem(name)}
+  querySelectorAll(){return []}
   append(...nodes){this.nodes.push(...nodes)}
   add(el){this.nodes.push(el)}
   replaceChildren(...nodes){this.nodes=nodes}
@@ -18,13 +20,16 @@ class Elem {
   scrollIntoView(){}
   click(){this.listeners.click?.()}
 }
-for (const [,id] of readFileSync('public/index.html','utf-8').matchAll(/id="([^"]+)"/g)) new Elem('div').id=id;
+for (const [,id] of readFileSync('public/analyzer.html','utf-8').matchAll(/id="([^"]+)"/g)) new Elem('div').id=id;
 const get=id=>store.get(id);
 global.document={createElement:t=>new Elem(t),getElementById:get,querySelectorAll:()=>[]}
-global.localStorage={getItem(){},setItem(k,v){this[k]=v}};
+global.localStorage={getItem(){return JSON.stringify([null, {
+  name:"broken/item", checkedAt:"2026-01-01", commitSha:{},
+  score:{version:"web-2",coverage:100,total:92,warnings:[{}]}
+}])},setItem(k,v){this[k]=v}};
 global.Option=Elem;
 global.location=new URL('https://localhost/?repo=a/b');
-global.history={replaceState(){}}
+global.history={replaceState(){throw new DOMException("Local file", "SecurityError")}}
 global.fetch=async (url,options)=>{
  if (url==="/api/ai")return Response.json({enabled:false});
  const name=url.split("/").slice(4,6).join("/");
@@ -37,20 +42,37 @@ global.fetch=async (url,options)=>{
  if(url.includes("/readme"))body={encoding:"base64",content:"QUJD"};
  if(url.includes("/languages"))body={Python:20};
  if(url.includes("/contributors?"))body=[];
- if(url.includes("/releases?"))body=[];
+ if(url.includes("/releases?"))body=[{tag_name:"v1",published_at:"2026-01-15T12:00:00Z"}];
  return Response.json(body);
 };
 await import('../public/app.mjs');
 await wait(100);
 assert.equal(get('repo-title').textContent,'a/b');
+assert.match(get('status').textContent,/Готово/);
+const slider = get('live-chart').querySelector('input');
+assert.match(slider['aria-valuetext'], /· 1$/);
+slider.value = 0;
+slider.oninput();
+assert.match(slider['aria-valuetext'], /· 0$/);
+assert.match(get('live-chart').querySelector('.line').d, /^M0 /);
+assert.equal(get('live-chart').querySelector('h3').nodes[1].textContent, '1');
 assert.match(get('score-caption').textContent, /100%/);
 assert.match(get('checks').nodes[0].textContent,/ошибки/);
 function submit(repo){get('repository').value=repo;get('lookup').listeners.submit({preventDefault(){}})}
+get('access-code').value='session-only-test';
 submit('slow/test'); submit('vitejs/vite');
+assert.equal(get('access-code').value, '');
+assert.equal(localStorage['reposcope.history.web2'].includes('session-only-test'),false);
 await wait(1000);
 assert.equal(get('repo-title').textContent,'vitejs/vite');
 assert.equal(get('history').nodes[4].nodes[0].nodes.length,3);
-assert.equal(JSON.parse(localStorage['reposcope.history.web2']).length,2);
+const saved = JSON.parse(localStorage['reposcope.history.web2']);
+assert.equal(saved.length,2);
+assert.equal(saved[0].lastRelease,"2026-01-15T12:00:00Z");
+const comparison = get('history').nodes[4].nodes;
+for (const [label, expected] of [['Звёзды','90'], ['Успешные проверки','0 из 1'], ['Последний релиз',new Intl.DateTimeFormat("ru",{dateStyle:"medium"}).format(Date.parse(saved[0].lastRelease))]]) {
+  assert.equal(comparison.find(row=>row.nodes[0].textContent===label).nodes[1].textContent,expected);
+}
 submit('slow/test');get('cancel-analysis').click();await wait(900);
 assert.equal(get('status').textContent,'Анализ отменён.');
 console.log("report tests pass")

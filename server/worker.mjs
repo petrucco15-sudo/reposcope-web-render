@@ -2,6 +2,9 @@ const MAX_BODY_BYTES = 28_000;
 const HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+  "X-Frame-Options": "SAMEORIGIN",
+  "Cross-Origin-Resource-Policy": "same-origin",
   "Content-Security-Policy": "default-src 'self'; connect-src 'self' https://api.github.com; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
 };
 
@@ -154,6 +157,7 @@ function githubApiTarget(url) {
   const match = REPO_PATH.exec(path);
   const query = url.search;
   if (match && query === REPO_QUERIES.get(match[1] ?? "")) return path + query;
+  if (match?.[1] === "/commits" && query === "?per_page=100") return path + query;
   if (match?.[1] === "/actions/runs" && url.searchParams.size === 3 &&
       url.searchParams.get("event") === "push" && url.searchParams.get("per_page") === "5") {
     const branch = url.searchParams.get("branch");

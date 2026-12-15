@@ -120,3 +120,24 @@ test('unclassified license is reported as unknown', () => {
   assert.equal(unknown.coverage,90);
   assert.equal(unknown.breakdown.find(row=>row[0]==='Лицензия')[1],null);
 });
+
+test("activity uses the latest 100 commits and keeps the original score", async t => {
+  const calls = mockGitHub(t, {});
+  const signal = new AbortController().signal;
+  const report = await analyze(target, signal, null, true);
+  assert.deepEqual(report.commitDates, [base.lastCommit]);
+  assert.ok(calls.some(url => url.endsWith("/commits?per_page=100")));
+  const original = await analyze(target, signal, null);
+  assert.deepEqual(report.score, original.score);
+  assert.equal(original.commitDates, undefined);
+});
+
+test("a failed activity request falls back to the head without drawing a partial chart", async t => {
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url.endsWith("/commits?per_page=100")) return Response.json({}, {status: 500});
+    return Response.json(responses[new URL(url).pathname] ?? {});
+  });
+  const report = await analyze(target, new AbortController().signal, null, true);
+  assert.equal(report.commitSha, "abc");
+  assert.equal(report.commitDates, undefined);
+});

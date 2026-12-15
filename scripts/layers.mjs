@@ -1,38 +1,46 @@
-// Isometric view of a branch above a grid of contributions.
-export function layers() {
-  let grid='', blocks=''
-  for(let i=0;i<17;i++) {
-    grid+='<path d="M'+i*20+' 0v320M0 '+i*20+'h320"/>'
-    for(let j=0;j<16;j++) {
-      const t=Math.sin(i*54+j*237)*159.5%1
-      if(t<.2) continue
-      blocks+='<rect x="'+(i*20+2)+'" y="'+(j*20+2)+'" width="16" height="16" rx="2" opacity="'+t.toFixed(2)+'"/>'
+// Both the static ribbons and the light paths use the same cubic curves.
+function curve(i, side) {
+  const t = i / 49;
+  const mix = (a,b) => Math.round(a + (b-a)*t);
+  return side === "left"
+    ? [[-30,82+i*8],[mix(95,190),mix(85,548)],[mix(236,178),mix(480,195)],[mix(472,414),mix(426,494)]]
+    : [[780,460],[mix(1010,1190),mix(555,500)],[mix(1300,1100),mix(126,128)],[1470,mix(250,520)]];
+}
+
+export function layers(side) {
+  const lines = Array.from({length:50}, (_,i) => {
+    const [start,...points] = curve(i,side);
+    return `<path d="M${start} C${points.join(" ")}"/>`;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${side === "left" ? 0 : 1008} 0 432 570" preserveAspectRatio="none" fill="none">
+    <defs>
+      <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" x2="1440">
+        <stop stop-color="#4f8cff" stop-opacity=".85"/><stop offset=".16" stop-color="#2877ff" stop-opacity=".56"/>
+        <stop offset=".29" stop-color="#155ce8" stop-opacity="0"/><stop offset=".71" stop-color="#155ce8" stop-opacity="0"/>
+        <stop offset=".85" stop-color="#2877ff" stop-opacity=".62"/><stop offset="1" stop-color="#4f8cff" stop-opacity=".88"/>
+      </linearGradient>
+    </defs>
+    <g stroke="url(#ink)" stroke-width=".92">${lines.join('')}</g>
+  </svg>`;
+}
+
+// Sample at build time so the browser only interpolates transforms and opacity.
+// The container units refer to a single 432 × 570 wave, at any viewport size.
+export function lightPaths() {
+  return ["left","right"].flatMap(side => [10,38].map((line,index) => {
+    const points = curve(line,side);
+    const frames = [];
+    for (let i=0; i<=40; i++) {
+      const t = side === "left" ? i/40 : 1-0.8*i/40;
+      const u = 1-t;
+      const weights = [u*u*u,3*u*u*t,3*u*t*t,t*t*t];
+      const at = axis => points.reduce((sum,p,j) => sum+p[axis]*weights[j],0);
+      const x = (at(0)-(side === "left" ? 0 : 1008))/4.32;
+      const y = at(1)/5.7;
+      const inward = side === "left" ? x : 100-x;
+      const opacity = Math.max(0, Math.min(1, inward/12, (88-inward)/32));
+      frames.push(`${i*2.5}%{transform:translate3d(${x.toFixed(2)}cqw,${y.toFixed(2)}cqh,0);opacity:${opacity.toFixed(2)}}`);
     }
-  }
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 480" fill="none">
-  <defs>
-   <linearGradient id="glass" x2=".95" y2="1"><stop stop-color="#11463f"/><stop offset=".5" stop-color="#0b302d"/><stop offset="1" stop-color="#1b6658"/></linearGradient>
-   <linearGradient id="rim"><stop stop-color="#36bb9e"/><stop offset=".48" stop-color="#a1ffda"/><stop offset="1" stop-color="#227f73"/></linearGradient>
-   <filter id="blur" x="-.5" y="-.5" width="2" height="2"><feGaussianBlur stdDeviation="7"/></filter>
-   <rect id="sheet" width="320" height="320" rx="22"/>
-   <g id="mesh" stroke="#6fffd1" stroke-width=".7" opacity=".23">${grid}</g>
-   <g id="pixels" fill="#52eebd">${blocks}</g>
-   <g id="layer"><use href="#sheet" fill="url(#glass)" stroke="url(#rim)" stroke-width="2"/><use href="#mesh"/></g>
-   <g id="fork" stroke="#a1ffda" stroke-width="12" stroke-linecap="round">
-    <path d="M103 65V252M103 222C103 119 224 207 224 84"/>
-    <g fill="#0c3532"><circle cx="103" cy="65" r="20"/><circle cx="103" cy="250" r="20"/><circle cx="224" cy="79" r="20"/></g>
-   </g>
-  </defs>
-  <g stroke="#499e8b" opacity=".5" stroke-dasharray="3 6"><path d="M0 192 430 422M600 192 170 422M0 297 442 61M600 297 158 61M60 155v172M540 155v172M300 298v145"/></g>
-  <g transform="translate(300 181) matrix(.75 .395 -.75 .395 0 0)"><use href="#layer" opacity=".52"/><use href="#pixels" opacity=".65"/></g>
-  <g transform="translate(300 114) matrix(.75 .395 -.75 .395 0 0)">
-   <use href="#layer" opacity=".85"/><use href="#pixels"/><use href="#pixels" filter="url(#blur)" opacity=".55"/>
-  </g>
-  <g transform="translate(300 44) matrix(.75 .395 -.75 .395 0 0)">
-   <use href="#sheet" y="11" fill="#2c977b" stroke="#56deb5" opacity=".7"/>
-   <use href="#layer" opacity=".96"/>
-   <use href="#fork" filter="url(#blur)" opacity=".7"/><use href="#fork"/>
-  </g>
-  <path d="M42 77h14m-7-7v14M534 382h14m-7-7v14M520 58h14m-7-7v14M100 385h14m-7-7v14" stroke="#6fceb4"/>
-  </svg>`
+    return `@keyframes glint-${side}-${index}{${frames.join('')}}`;
+  })).join("\n");
 }

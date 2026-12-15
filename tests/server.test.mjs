@@ -29,6 +29,7 @@ test("only the required read-only query shapes are allowed", async t => {
   }
   assert.equal((await call("github/repos/org/repo", {}, { method: "POST" })).status, 405);
   assert.equal(mock.mock.callCount(), 0);
+  assert.equal((await github("repos/org/repo/commits?per_page=100")).status, 200);
   assert.equal((await github("repos/org/repo/actions/runs?branch=feature%2Fa&event=push&per_page=5")).status, 200);
   assert.equal((await github("repos/org/repo/git/trees/HEAD?recursive=1")).status, 200);
 });
