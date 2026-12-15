@@ -1,0 +1,24 @@
+RepoScope
+https://reposcope-5z6p.onrender.com/#extension
+
+Краткое описание
+Откройте репозиторий на GitHub и нажмите на значок RepoScope, чтобы увидеть его оценку и дату последнего коммита.
+
+Описание
+RepoScope помогает оценить публичный проект перед тем, как использовать его в своей работе. На странице репозитория нажмите на значок расширения. В окне появится оценка по шкале от 0 до 100 и разбивка по семи критериям.
+
+Проверьте активность проекта, число участников, наличие релизов, README и лицензии. Узнайте, обнаружены ли файлы тестов и как прошли последние запуски GitHub Actions. Наведите указатель на строку, чтобы увидеть пояснение. Если GitHub вернул неполные данные, расширение покажет, какая часть критериев доступна.
+
+Для подробного анализа откройте полный отчёт на сайте RepoScope. Интерфейс на русском языке. Требуется доступ к GitHub API. Оценка не гарантирует безопасность или качество кода.
+
+Конфиденциальность
+Только при нажатии на значок RepoScope читает адрес активной вкладки и определяет владельца и имя репозитория GitHub. Эти два значения передаются в API GitHub для запроса публичных данных. При открытии частного репозитория его имя также может попасть в запрос к GitHub, но доступ к закрытому коду расширение не получает. Путь к файлу, параметры адреса и фрагмент страницы не передаются. Расширение не сохраняет историю, не ведёт фоновое отслеживание и не использует рекламные или аналитические сервисы. Если вы нажмёте на ссылку полного отчёта, браузер откроет сайт RepoScope с именем публичного репозитория в адресе. Сайт отдельно сохраняет до 20 сводок в этом браузере. Удалить их можно в разделе «История и сравнение».
+
+English summary
+Check a public GitHub repository’s activity, tests and recent GitHub Actions results from the toolbar. Russian interface.
+
+English description
+Open a public repository on GitHub and select RepoScope in the toolbar. The popup shows the latest commit date and a score based on activity, contributors, releases, README, license, test files and GitHub Actions runs. Hover over a row for details. Coverage indicates how much data was available. Open the full report on the RepoScope website for a closer look. The score is a heuristic, not a security audit. The interface is in Russian.
+
+Reviewer notes
+No login or API key is required. Open https://github.com/vitejs/vite and click the toolbar icon. Check the breakdown and the full report link. On a non-GitHub page, the popup displays instructions without making API requests. GitHub rate limits can affect results. activeTab is used only to identify the current repository on click. Only owner/repo is used in requests to api.github.com. The optional report link opens the website with the public repository name. There is no background script, telemetry or remotely executed code. The ZIP contains readable JavaScript modules with no transpilation or bundling. Manrope is packaged locally with its license.
