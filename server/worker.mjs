@@ -91,10 +91,14 @@ const models = [
   ["flash", "GLM 4.7 Flash · Быстрый обзор", "Cloudflare", "@cf/zai-org/glm-4.7-flash", "Дай три кратких вывода, каждый в одном предложении."],
   ["deep", "Qwen 3.8 27B · Разбор кода", "Groq", "qwen/qwen3.8-27b", "Разбери логику предоставленных фрагментов, крайние случаи и предложи проверки."],
   ["architecture", "GPT-OSS 120B · Архитектура", "Groq", "openai/gpt-oss-120b", "Опиши связи модулей по дереву и фрагментам. Отделяй гипотезы от фактов."],
-].map(([id,label,provider,model,task]) => ({id,label,provider,model,task,code:["deep","architecture"].includes(id)}));
+  ["clodex-glm", "GLM 5.3 Flash · Краткий обзор", "CLODEX", "glm-5.3-flash:free", "Дай три кратких вывода о состоянии проекта по метрикам."],
+  ["clodex-deepseek", "DeepSeek V4.1 Flash · Проверка кода", "CLODEX", "deepseek-v4.1-flash:free", "Проверь фрагменты кода. Укажи конкретный файл и предложи тест для граничного случая."],
+  ["clodex-kimi", "Kimi K3 · Архитектура", "CLODEX", "kimi-k3:free", "По путям и фрагментам объясни связи модулей. Помечай предположения и не приписывай проекту неизвестные зависимости."],
+].map(([id,label,provider,model,task]) => ({id,label,provider,model,task,code:["deep","architecture","clodex-deepseek","clodex-kimi"].includes(id)}));
 
 function providers(env) {
   const sources = {};
+  if (env.CLODEX_FREE_API_KEY?.trim()) sources.CLODEX = ["https://clodex.xyz/v1",env.CLODEX_FREE_API_KEY.trim()];
   if (env.OPENROUTER_API_KEY) sources.OpenRouter = ["https://openrouter.ai/api/v1", env.OPENROUTER_API_KEY];
   if (env.GROQ_API_KEY) sources.Groq = ["https://api.groq.com/openai/v1", env.GROQ_API_KEY];
   if (env.CF_AI_TOKEN && /^[a-f0-9]{32}$/i.test(env.CF_ACCOUNT_ID || "")) {
@@ -106,11 +110,13 @@ function providers(env) {
 const aiResults = new Map();
 const aiPending = new Map();
 const pausedModels = new Map();
-const providerLimits = {Cloudflare:budget(30), OpenRouter:budget(10), Groq:budget(10)};
+const providerLimits = {CLODEX:budget(10), Cloudflare:budget(30), OpenRouter:budget(10), Groq:budget(10)};
 async function modelAnswer(choice, source, question, context) {
   const {provider,model,task,id,code} = choice;
+  if (provider==="CLODEX" && !model.endsWith(":free")) return json({error:"Доступны только бесплатные модели."},403);
   const [base,key] = source;
-  const compact = { ...context, readme: String(context.readme ?? "").slice(0, id==="flash" ? 800 : 2200) };
+  const quick = id==="flash" || id==="clodex-glm";
+  const compact = { ...context, readme: String(context.readme ?? "").slice(0, quick ? 800 : 2200) };
   if (Array.isArray(context.score?.breakdown)) {
     const {total, preliminary, breakdown} = context.score;
     delete compact.score;
@@ -134,12 +140,12 @@ async function modelAnswer(choice, source, question, context) {
   const retry = providerLimits[provider]();
   if (retry) return busy(retry);
   const call = async () => {
-    const signal = AbortSignal.timeout(id==="flash" ? 16000 : 35000);
+    const signal = AbortSignal.timeout(quick ? 16000 : 35000);
     try {
       const response = await fetch(base + "/chat/completions", {
         method:"POST", redirect:"error", signal,
         headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},
-        body: JSON.stringify({model, max_tokens:code ? 1500 : id==="flash" ? 1100 : 1250,
+        body: JSON.stringify({model, max_tokens:code ? 1500 : quick ? 1100 : 1250,
           ...(provider==="Cloudflare" ? {chat_template_kwargs:{enable_thinking:false}} : {}),
           ...(id==="deep" ? {reasoning_effort:"low"} : {}),
           ...(id==="architecture" ? {reasoning_effort:"low",reasoning_format:"hidden"} : {}),
