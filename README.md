@@ -95,7 +95,7 @@ node scripts/checksums.mjs
 
 | Провайдер | Переменные | Модели |
 |---|---|---|
-| Cloudflare Workers AI | CF_ACCOUNT_ID, CF_AI_TOKEN | GLM 4.7 Flash, Qwen 3 30B |
+| Cloudflare Workers AI | CF_ACCOUNT_ID, CF_AI_TOKEN | Gemma 4 26B, GLM 4.7 Flash |
 | Groq | GROQ_API_KEY | Qwen 3.8 27B, GPT-OSS 120B |
 | OpenRouter | OPENROUTER_API_KEY | Gemma 4 26B с суффиксом :free |
 

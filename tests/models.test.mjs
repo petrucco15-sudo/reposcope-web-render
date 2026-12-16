@@ -18,8 +18,8 @@ test("only configured models, no provider credentials in config", async () => {
 test("all five routes use fixed models, selected key and only explicit code modes", async t=>{
   const mock=t.mock.method(globalThis,"fetch",async()=>ok());
   for (const [model,host,key,upstream] of [
-    ["gemma","openrouter.ai","or-test","google/gemma-4-26b-a4b-it:free"],
-    ["small","api.cloudflare.com","cf-test","@cf/qwen/qwen3-30b-a3b-fp8"],
+    ["gemma-or","openrouter.ai","or-test","google/gemma-4-26b-a4b-it:free"],
+    ["gemma","api.cloudflare.com","cf-test","@cf/google/gemma-4-26b-a4b-it"],
     ["flash","api.cloudflare.com","cf-test","@cf/zai-org/glm-4.7-flash"],
     ["deep","api.groq.com","groq-test","qwen/qwen3.8-27b"],
     ["architecture","api.groq.com","groq-test","openai/gpt-oss-120b"]
