@@ -72,7 +72,7 @@ test("CLODEX only uses fixed free routes, no key leaks or paid substitutions",as
   const config={CLODEX_FREE_API_KEY:"secret-test-only"};
   const mock=t.mock.method(globalThis,"fetch",async()=>ok());
   const choices=(await (await api(null,config)).json()).models;
-  assert.deepEqual(choices.map(m=>m.id),["clodex-glm","clodex-deepseek","clodex-kimi"]);
+  assert.deepEqual(choices.map(m=>m.id),["clodex-glm","clodex-deepseek","clodex-minimax"]);
   assert(!JSON.stringify(choices).includes(config.CLODEX_FREE_API_KEY));
   assert.equal((await api({model:"kimi-k3",context},config)).status,400);
   assert.equal((await api({model:"clodex-glm",context:{...context,privateMode:true}},config)).status,400);
@@ -83,14 +83,14 @@ test("CLODEX only uses fixed free routes, no key leaks or paid substitutions",as
     const [url,opts]=mock.mock.calls[index].arguments;
     assert.equal(url,"https://clodex.xyz/v1/chat/completions");
     assert.equal(opts.headers.Authorization,"Bearer "+config.CLODEX_FREE_API_KEY);
-    assert.equal(JSON.parse(opts.body).model,["glm-5.3-flash:free","deepseek-v4.1-flash:free","kimi-k3:free"][index]);
+    assert.equal(JSON.parse(opts.body).model,["glm-5.3-flash:free","deepseek-v4.1-flash:free","minimax-m3.1-flash:free"][index]);
     assert.equal(opts.body.includes("sample-code"),index!==0);
   }
 });
 test("no paid fallback when CLODEX quota runs out",async t=>{
   const mock=t.mock.method(globalThis,"fetch",async()=>Response.json({}, {status:402}));
   const config={...env,CLODEX_FREE_API_KEY:"test-only"};
-  const body={model:"clodex-kimi",context};
+  const body={model:"clodex-minimax",context};
   assert.equal((await api(body,config)).status,429);
   assert.equal((await api(body,config)).status,429);
   assert.equal(mock.mock.callCount(),1);

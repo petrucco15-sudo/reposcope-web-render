@@ -98,7 +98,7 @@ node scripts/checksums.mjs
 | Cloudflare Workers AI | CF_ACCOUNT_ID, CF_AI_TOKEN | Gemma 4 26B, GLM 4.7 Flash |
 | Groq | GROQ_API_KEY | Qwen 3.8 27B, GPT-OSS 120B |
 | OpenRouter | OPENROUTER_API_KEY | Gemma 4 26B с суффиксом :free |
-| CLODEX | CLODEX_FREE_API_KEY | GLM 5.3 Flash, DeepSeek V4.1 Flash, Kimi K3 |
+| CLODEX | CLODEX_FREE_API_KEY | GLM 5.3 Flash, DeepSeek V4.1 Flash, MiniMax M3.1 Flash |
 
 Для CLODEX используйте только ключ группы FREE из [кабинета](https://clodex.xyz/keys). На аккаунт разрешён один такой ключ. Учитывайте общие скользящие лимиты за 5 часов и неделю. В коде разрешены только указанные модели с суффиксом `:free`. Общий лимит RepoScope для CLODEX составляет до 2 одновременных запросов и 10 запросов в минуту на процесс. Фактические ограничения провайдера могут быть строже.
 
