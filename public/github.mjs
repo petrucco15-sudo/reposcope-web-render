@@ -102,16 +102,55 @@ function decodeReadme(contents) {
 }
 
 // A mention is evidence of a reference only. Keep it independent of Health Score.
-const aiTerms = /(?<![\p{L}\p{N}])(?:ии|ai|llms?|генеративн[а-яё]+ ии|искусственн[а-яё]+ интеллект[а-яё]*|нейро(?:сет[а-яё]*|нн[а-яё]+ сет[а-яё]*)|чат[- ]?гпт|гигачат|дипсик|artificial intelligence|neural networks?|large language models?|chat[- ]?gpt|open[- ]?ai|gpt(?:[- ]?[0-9][a-z0-9.]*)?|codex|copilot|claude|anthropic|gemini|deepseek|grok|giga[- ]?chat|яндекс[ -]?gpt|yandexgpt|qwen[0-9]*|ollama|llama[0-9]*|mistral[ -]?ai|perplexity|midjourney|stable diffusion|coderabbit(?:ai)?|tabnine|cursor[ .-](?:ai|agent|bot)|cursor(?=\[bot\])|aider|claude[ -]?code|githubcopilot|gemini[ -]?cli|hugging[ -]?face|grok[0-9]+|d[eé]vin[ -]?bot|windsurf|devin[ -]?ai|suno|dall[- ]?e|google antigravity)(?![\p{L}\p{N}])/iu;
+// Match complete words, including Russian case endings, without stemming unrelated words.
+const hardNoun = "(?:а|у|ом|е|ы|и|ов|ам|ами|ах)?";
+const kaNoun = "(?:ка|ки|ке|ку|кой|кою|ок|кам|ками|ках)";
+const adjective = "(?:ый|ий|ая|ое|ые|ого|ой|ому|ую|ым|ою|ом|ых|ыми)";
+const aiPatterns = [
+  /ии|ai|llms?|ллм|artificial intelligence|neural networks?|large language models?/,
+  /искусственн[а-яё]+[\s-]+интеллект(?:а|у|ом|е|ы|ов|ам|ами|ах)?/,
+  /(?:нейро|нейронн[а-яё]+[\s-]+)сет(?:ь|и|ью|ей|ям|ями|ях)/,
+  "нейросетев" + adjective,
+  "(?:нейрон|нейросет|нейрош|(?:ии|айи|гпт|джипити|чатгпт|жпт|gpt|chatgpt)[- ]?ш)" + kaNoun,
+  /нейр[оу]х(?:а|и|е|у|ой|ою|ам|ами|ах)?|нейро(?:сет|н)оч(?:ка|ки|ке|ку|кой|кою|ек|кам|ками|ках)/,
+  "(?:нейрослоп|нейропомощник|нейроассистент|нейробот|нейрогенератор|нейрокодер|нейропромпт|нейрокодинг|ии[- ]?слоп|вайб[- ]?кодинг|вайб[- ]?к[оа]дер|вайб[- ]?код)" + hardNoun,
+  /(?:за|на|по|с|про)?вайб[- ]?код(?:ить|ил[аио]?|им|ишь|ит|ят|ю|ил[аио]?сь|ишься|ь|ьте|ено|ен[аы]?|енн[а-яё]+)|vibe[- ]?cod(?:e|ing|er|ed)|ai[- ]?slop/,
+  /(?:(?:чат|chat|яндекс|yandex)[ .-]?)?(?:гпт|джи[ .-]?пи[ .-]?ти|жпт|жипити|гепете|gpt)(?:[- ]?[0-9][a-zа-я0-9]*(?:\.[0-9]+)*)?/,
+  "(?:чат[- ]?(?:гпт|джипити|жпт|gpt)|яндекс[- ]?(?:гпт|gpt)|жпт|жипити|чатик[- ]?гпт|антропик|шедеврум|кодекс[- ]?бот)" + hardNoun,
+  /джипитиха|джипитихой|джипитишн(?:ый|ая|ое|ые)|чатгптшн(?:ый|ая|ое|ые)|гпт[- ]?чат(?:а|у|ом|е)?/,
+  /опен[ -]?(?:аи|ай|эй[ -]?ай)|open[- ]?ai|anthropic|антропик|джемини|гемини|джеминай|джимини|джемени|джиминай|антигравити|gemini(?:[ -]?cli)?/,
+  "(?:клод[ -]?код|клауд[ -]?код|клод|клауд|ко[- ]?(?:пайлот|пилот)|копайлэт|гига[- ]?чат|грок|дип[- ]?с[ие]к|дип[- ]?сикер|квен|куэн|кувен|кьюэн|кьювен|квэн|в(?:и|ай)ндс[её]рф|код[- ]?рэббит|код[- ]?реббит|табнайн)" + hardNoun,
+  /перплексит[иы]|перплекси|мидд?ж[оё]рни|мидж[оеё]рней|миджорн[ие]й|стейбл[ -]?дифф?ьюж[еэ]н(?:а|у|ом|е)?|далл[ -]?и|далл[ -]?е|суно|ол+ам(?:а|ы|е|у|ой|ою)|шедеврум(?:а|у|ом|е)?/,
+  /(?:больш|генеративн)[а-яё]+[ -]+языков[а-яё]+[ -]+модел(?:ь|и|ью|ей|ям|ями|ях)|(?:нейро|ллм[- ]?)модел(?:ь|и|ью|ей|ям|ями|ях)/,
+  /алис(?:а|у|ой|е|ы)[ -]от яндекса|яндекс[ -]алис(?:а|у|ой|е|ы)|(?:сбер|модель)[ -]кандинск(?:ий|ого|ому|им|ом)/,
+  /(?:яндекс[ -]?)?алис(?:а|у|ой|е|ы)[ -]?(?:про|ai|ии)|(?:сбер[ -]?)?кандинск(?:ий|ого|ому|им|ом)[ -]?(?:ai|ии|[23]\.\d+)/,
+  /codex|copilot|claude(?:[ -]?code)?|deepseek|grok[0-9]*|giga[- ]?chat|qwen[0-9]*|ollama|llama[0-9]*|mistral[ -]?ai|perplexity|midjourney|stable diffusion|coderabbit(?:ai)?|tabnine|aider|hugging[ -]?face|windsurf|suno|dall[- ]?e|google antigravity|githubcopilot/,
+  /(?:cursor|курсор|кодекс|devin|девин)[ .-](?:ai|ии|agent|агент|bot|бот|cli|ide)|(?:cursor|devin|jules)(?=\[bot\])/,
+  // Ambiguous names need context, e.g. «курсор мыши» and «Гражданский кодекс».
+  "(?:openai|опенай|редактор|ассистент|агент|модель|ide|бот|чат|через|с помощью|написано в|создано в)[ -]+(?:курсор|керсор|кодекс|девин|мистраль|cursor|antigravity)" + hardNoun,
+  /(?:с помощью|через|модель|бот|чат|генерация в|ответ от) (?:мистрал(?:ем|е|я|ью|ь)|алис(?:а|у|ой|е|ы)|кандинск(?:ий|им|ом|ого)|лам(?:а|ой|е|ы|у)|соннет(?:а|ом|е)?|опус(?:а|ом|е)?|хайку)/,
+  /(?:написан[аоы]?|сделан[аоы]?|создан[аоы]?|сгенерирован[аоы]?|разработан[аоы]?|кодил[аи]?|(?:на)?писал[аи]?)[ -]+(?:(?:в|с|при помощи|с помощью) )?(?:курсор(?:ом|е|а)?|кодекс(?:ом|е|а)?|алис(?:ой|е|ы)|мистрал(?:ем|е|я|ью)|кандинск(?:им|ом|ого)|лам(?:ой|е|ы)|cursor)/,
+  /(?:нейросеточн|нейроночн|иишн|гптшн|вайбкодерск)(?:ый|ий|ая|ое|ие|ые|ого|ой|ому|ую|ым|им|ою|ом|ых|их|ыми|ими)/,
+  /(?:гпт|джипити|chatgpt|gpt|клод|claude|дипсик|deepseek|копилот|copilot|codex)[- ]?(?:шк(?:а|и|е|у|ой)|шн(?:ый|ая|ое|ые)|бот|агент|ом|а|у|е)/,
+];
+const aiTerms = new RegExp(
+  "(?<![\\p{L}\\p{N}])(?:" + aiPatterns.map(p => typeof p === "string" ? p : p.source).join("|") +
+  ")(?![\\p{L}\\p{N}])", "iu"
+);
 const aiAccount = /^(?:cursor|devin|sweep|jules|claude|chatgpt|codex|gemini|copilot)(?:[-_](?:agent|bot|ai|cli|code|coder|assistant|reviewer|swe))*\[bot\]$/i;
+
+// Normalize typography without changing the displayed spelling or character offsets.
+function findAI(text) {
+  return aiTerms.exec(text.replace(/[‐‑‒–—−]/g, "-").replace(/[\u00a0\u202f]/g, " "));
+}
 
 export function aiMentions(readme, contributors) {
   const sources = [];
-  const match = readme.match(aiTerms);
-  if (match) sources.push("README · " + match[0].slice(0, 60));
+  const match = findAI(readme);
+  if (match) sources.push("README · " + readme.slice(match.index, match.index + Math.min(match[0].length, 60)));
   for (const user of contributors ?? []) {
     const name = [user.login, user.name].find(value =>
-      typeof value === "string" && (aiAccount.test(value) || aiTerms.test(value)));
+      typeof value === "string" && (aiAccount.test(value) || findAI(value)));
     if (name) {
       sources.push("Участники · " + name.slice(0, 80));
       break;
