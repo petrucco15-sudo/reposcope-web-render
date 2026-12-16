@@ -38,20 +38,7 @@
               </div>
               <p>При входе через GitHub сервер RepoScope читает доступные вам проекты. Отчёт не сохраняется в истории и не отправляется ИИ.</p>
             </div>
-            <div id="manual">
-            <label for="github-token">Токен GitHub для чтения</label>
-            <a href="https://github.com/settings/personal-access-tokens/new?name=RepoScope&amp;expires_in=1&amp;contents=read&amp;actions=read&amp;issues=read&amp;pull_requests=read" target="_blank" rel="noopener noreferrer">Создать токен на GitHub ↗</a>
-            <input id="github-token" type="password" maxlength="256" placeholder="github_pat_…" autocomplete="off" spellcheck="false" aria-describedby="private-note" disabled>
-            <p id="private-note">Токен отправляется только в GitHub и очищается после запуска. Отчёт не попадёт в историю или к ИИ.</p>
-            <details id="private-help">
-              <summary>Как получить токен?</summary>
-              <ol>
-                <li>Откройте ссылку выше. В поле <b>Resource owner</b> выберите владельца проекта.</li>
-                <li>В разделе <b>Only select repositories</b> укажите нужный репозиторий. Оставьте доступ только на чтение для Contents, Actions, Issues и Pull requests.</li>
-                <li>Нажмите <b>Generate token</b>, скопируйте токен и вставьте его сюда. Для организации может потребоваться одобрение.</li>
-              </ol>
-            </details>
-            </div>
+            <p id="auth-unavailable">Вход через GitHub недоступен. Откройте онлайн-версию RepoScope или обновите страницу.</p>
           </div>
           <button type="submit" class="primary" id="run">Анализировать <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
         </div>

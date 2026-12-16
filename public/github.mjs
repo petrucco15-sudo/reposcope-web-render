@@ -234,21 +234,6 @@ export async function analyze(target, signal, proxy = globalThis.location?.proto
   return assess(target, signal, withActivity, (path, deadline = signal) => github(path, deadline, proxy));
 }
 
-// A separate entry point prevents authenticated lookups from using the public proxy.
-export async function analyzePrivate(target, signal, token) {
-  if (!target.repo) throw new Error("Укажите конкретный репозиторий в формате владелец/проект.");
-  if (!/^github_pat_[A-Za-z0-9_]+$/.test(token)) {
-    throw new Error("Нужен токен GitHub с префиксом github_pat_. Проверьте, что скопировали его целиком.");
-  }
-  try {
-    return await analyzeSession(target, signal, token);
-  } catch (error) {
-    if (error.status === 401) throw new Error("GitHub отклонил токен. Проверьте срок действия или создайте новый.");
-    if (error.status === 404) throw new Error("Проверьте ссылку и доступ токена к этому репозиторию. Для организации может потребоваться одобрение владельца.");
-    if (error.status === 403 && !error.rateLimited) throw new Error("GitHub запретил доступ. Проверьте права токена и правила организации.");
-    throw error;
-  }
-}
 
 export function analyzeSession(target, signal, token) {
   if (!token || !target.repo) throw new Error("Нет доступа к проекту.");

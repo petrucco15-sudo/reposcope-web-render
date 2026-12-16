@@ -106,13 +106,9 @@ main:has(#result:not([hidden])) .intro::before { display:none }
 .private-toggle input { width:1.15rem; height:1.15rem; min-height:auto; margin:0; accent-color:#326edc; cursor:pointer }
 .lookup:has(#private-mode:checked) .search { grid-template-columns:minmax(0,1fr); padding:.75rem }
 #private-access { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.55rem; padding:.85rem .35rem .4rem; border-top:1px solid var(--border); text-align:left; font-size:.9rem; line-height:1.55 }
-#private-access a, #private-help summary { color:#91bbff; cursor:pointer }
+#private-access a { color:#91bbff; cursor:pointer }
 #private-access a { text-decoration:underline; text-underline-offset:.2rem }
-#private-note, #private-help ol { color:#b6c6db }
-#private-help ol { padding-left:1.35rem; margin:.6rem 0 0 }
-#private-help li + li { margin-top:.4rem }
-#github-token { min-width:0; font-size:1rem }
-#manual, #account { width:100%; min-width:0; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.55rem }
+#account { width:100%; min-width:0; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.55rem }
 #signed-in { width:100%; min-width:0; display:grid; gap:.6rem; grid-template-columns:minmax(0,1fr) }
 .account-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem; overflow-wrap:anywhere }
 #account p { color:#b6c6db }

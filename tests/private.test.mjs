@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyzePrivate, analyze } from "../public/github.mjs";
+import { analyzeSession, analyze } from "../public/github.mjs";
 
 const target = {owner:"sample", repo:"hidden"};
-const token = "github_pat_testOnly";
+const token = "ghu_testOnly";
 const signal = new AbortController().signal;
 
 test("private analysis keeps every request, including extra pages, on GitHub", async t => {
@@ -20,7 +20,7 @@ test("private analysis keeps every request, including extra pages, on GitHub", a
     if (path.includes("/trees/")) return Response.json({tree:[]});
     return Response.json([]);
   });
-  const result = await analyzePrivate(target, signal, token);
+  const result = await analyzeSession(target, signal, token);
   assert.equal(result.privateMode, true);
   assert.equal(result.readme, "Private text");
   assert.ok(!JSON.stringify(result).includes(token));
@@ -41,16 +41,16 @@ test("errors and rate limits never retry through the site", async t => {
       if (!status) throw new Error("offline");
       return Response.json({}, {status});
     });
-    await assert.rejects(analyzePrivate(target,signal,token), /GitHub|токен/);
+    await assert.rejects(analyzeSession(target,signal,token), /GitHub|токен/);
     assert.equal(mock.mock.callCount(),1);
     mock.mock.restore();
   }
 });
 
-test("private mode requires a specific project and a fine-grained token", async t => {
+test("private mode requires a specific project and a session token", async t => {
   const mock = t.mock.method(globalThis,"fetch",async()=>Response.json({private:true}));
-  await assert.rejects(analyzePrivate({owner:"sample"},signal,token), /репозиторий/);
-  await assert.rejects(analyzePrivate(target,signal,"ghp_test"), /github_pat_/);
+  assert.throws(() => analyzeSession({owner:"sample"},signal,token), /Нет доступа/);
+  assert.throws(() => analyzeSession(target,signal,""), /Нет доступа/);
   assert.equal(mock.mock.callCount(),0);
   await assert.rejects(analyze(target,signal), /Приватный/);
   assert.equal(mock.mock.callCount(),1);

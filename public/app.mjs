@@ -1,5 +1,5 @@
 import { plot, dayMs } from "./chart.mjs";
-import { analyze, analyzePrivate, listRepos, parseTarget } from "./github.mjs";
+import { analyze, listRepos, parseTarget } from "./github.mjs";
 
 const element = id => document.getElementById(id);
 const form = element("lookup");
@@ -338,7 +338,6 @@ cancel.hidden = true;
 element("status").after(cancel);
 
 const privateToggle = element("private-mode");
-const tokenField = element("github-token");
 const publicPlaceholder = input.placeholder;
 
 let account;
@@ -363,10 +362,7 @@ function showAccount(data) {
   element("account-name").textContent = data.login ? "@" + data.login : "";
   element("my-projects").replaceChildren();
   if (data.install) element("install").href = data.install;
-  element("manual").hidden = !!data.login;
-  tokenField.disabled = !privateToggle.checked || !!data.login;
-  tokenField.required = !tokenField.disabled;
-  if (data.login) tokenField.value = "";
+  element("auth-unavailable").hidden = !!data.enabled;
 }
 
 async function listProjects() {
@@ -414,18 +410,14 @@ async function initAccount() {
       setPrivateMode(true);
       if (!data.login) status("status","Вход не завершён. Попробуйте ещё раз.",true);
     } else if (privateToggle.checked) void listProjects();
-  } catch { /* The portable site and older hosts support only manual access. */ }
+  } catch { /* Keep the unavailable notice visible. */ }
 }
 
 function setPrivateMode(enabled) {
   privateToggle.checked = enabled;
   input.setCustomValidity?.("");
-  tokenField.value = "";
-  tokenField.disabled = !enabled || !!account?.login;
-  tokenField.required = !tokenField.disabled;
   if (enabled && account?.login) void listProjects();
   element("private-access").hidden = !enabled;
-  element("private-help").open = false;
   input.placeholder = enabled ? "Владелец/проект или ссылка на GitHub" : publicPlaceholder;
   pick.hidden = true;
   status("status", "");
@@ -446,11 +438,10 @@ void initAccount();
 privateToggle.addEventListener("change", () => {
   if (privateToggle.checked) setPrivateMode(true);
   else leavePrivateMode();
-  if (privateToggle.checked && input.value.trim() && !tokenField.disabled) tokenField.focus();
+  if (privateToggle.checked && account?.enabled && !account.login) element("sign-in").focus();
   else input.focus();
 });
 globalThis.addEventListener?.("pagehide", () => {
-  tokenField.value = "";
   if (privateToggle.checked || currentReport?.privateMode) {
     analysisRequest?.abort();
     leavePrivateMode();
@@ -459,8 +450,10 @@ globalThis.addEventListener?.("pagehide", () => {
 
 async function search(value, privateMode = false) {
   if (!privateMode && privateToggle.checked) setPrivateMode(false);
-  const token = privateMode ? tokenField.value.trim() : "";
-  tokenField.value = "";
+  if (privateMode && !account?.login) {
+    status("status", account?.enabled ? "Сначала войдите через GitHub." : "Вход через GitHub недоступен.", true);
+    return;
+  }
   privateToggle.disabled = true;
   analysisRequest?.abort();
   aiRequest?.abort();
@@ -490,8 +483,7 @@ async function search(value, privateMode = false) {
       return;
     }
     const report = !privateMode ? await analyze(target, signal, undefined, true)
-      : account?.login ? await authRequest("analyze", target.owner + "/" + target.repo, signal)
-      : await analyzePrivate(target, signal, token);
+      : await authRequest("analyze", target.owner + "/" + target.repo, signal);
     signal.throwIfAborted();
     if (analysisRequest !== controller) return;
     report.checkedAt = new Date().toISOString();
@@ -512,7 +504,6 @@ async function search(value, privateMode = false) {
     element("analysis").scrollIntoView({ block: "start" });
     status("status", "Готово. Отчёт по " + report.repository.full_name + " ниже.");
     if (privateMode) {
-      element("private-help").open = false;
       element("repo-info").textContent = "Приватный режим · Без истории и ИИ · " + element("repo-info").textContent;
       result.scrollIntoView({ block: "start" });
     } else if (location.protocol === "file:") {
