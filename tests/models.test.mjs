@@ -55,3 +55,15 @@ test("quota failure does not retry or spill into another provider",async t=>{
   assert.equal((await api({model:"deep",context})).status,429);
   assert.equal(mock.mock.callCount(),1);
 });
+test("metric explanations are separate from points and do not imply contributor counts", async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async()=>ok());
+  const score={total:68,preliminary:true,breakdown:[["Активность",25,25,"Дней с последнего коммита: 0."],["Участники",4,10,"Максимум за вклад трёх и более участников."]]};
+  await api({model:"flash",context:{...context,score,contributorsInSampleUpTo10:1}});
+  const body=JSON.parse(mock.mock.calls[0].arguments[1].body);
+  const c=JSON.parse(body.messages[1].content).context;
+  assert.equal(c.healthScoreOutOf100,68);
+  assert.equal(c.contributorsInSampleUpTo10,1);
+  assert.equal(c.facts.length,1);
+  assert.equal(c.facts[0].description,score.breakdown[0][3]);
+  assert.equal(c.score,undefined);
+});

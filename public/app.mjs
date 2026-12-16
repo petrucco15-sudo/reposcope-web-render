@@ -614,6 +614,7 @@ aiForm.addEventListener("submit", async event => {
   const button = element("ai-run");
   button.disabled = true;
   answer.hidden = true;
+  answer.textContent = "";
   const selected = modelInfo();
   const start = performance.now();
   modelSelect.disabled = true;
@@ -640,6 +641,7 @@ aiForm.addEventListener("submit", async event => {
           stars: report.repository.stargazers_count,
           languages: Object.keys(report.languages ?? {}).slice(0, 15),
           score: report.score,
+          contributorsInSampleUpTo10: report.contributorCount,
           ci: report.ci,
           hasTests: report.hasTests,
           archived: report.repository.archived,
