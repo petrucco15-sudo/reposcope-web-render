@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker from "../server/worker.mjs";
+import {codeContext} from "../public/github.mjs";
+
+const env = {CF_ACCOUNT_ID:"c".repeat(32),CF_AI_TOKEN:"cf-test",GROQ_API_KEY:"groq-test",OPENROUTER_API_KEY:"or-test"};
+const api = (body, config=env) => worker.fetch(new Request("https://example.test/api/ai", body && {
+  method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)
+}),config);
+const context = {repo:"org/demo",privateMode:false,commit:"test",readme:"README"};
+const ok = () => Response.json({choices:[{message:{content:"<think>hidden</think>Готово"}}]});
+test("only configured models, no provider credentials in config", async () => {
+  const config=await (await api()).json();
+  assert.equal(config.models.length,5);
+  for (const secret of Object.values(env)) assert(!JSON.stringify(config).includes(secret));
+  assert.deepEqual((await (await api(null,{GROQ_API_KEY:"key"})).json()).models.map(m=>m.id),["deep","architecture"]);
+});
+test("all five routes use fixed models, selected key and only explicit code modes", async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async()=>ok());
+  for (const [model,host,key,upstream] of [
+    ["gemma","openrouter.ai","or-test","google/gemma-4-26b-a4b-it:free"],
+    ["small","api.cloudflare.com","cf-test","@cf/qwen/qwen3-30b-a3b-fp8"],
+    ["flash","api.cloudflare.com","cf-test","@cf/zai-org/glm-4.7-flash"],
+    ["deep","api.groq.com","groq-test","qwen/qwen3.8-27b"],
+    ["architecture","api.groq.com","groq-test","openai/gpt-oss-120b"]
+  ]) {
+    const result=await api({model,question:"test",context:{...context,snippets:["sample-code"]}});
+    assert.deepEqual(await result.json(),{answer:"Готово"});
+    const [url,opts]=mock.mock.calls.at(-1).arguments;
+    assert.equal(new URL(url).hostname,host);
+    assert.equal(opts.headers.Authorization,"Bearer "+key);
+    assert.equal(JSON.parse(opts.body).model,upstream);
+    assert.equal(opts.body.includes("sample-code"),host==="api.groq.com");
+  }
+});
+test("private reports and unknown models never leave the site",async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async()=>ok());
+  assert.equal((await api({model:"gemma",context:{...context,privateMode:true}})).status,400);
+  assert.equal((await api({model:"paid",context})).status,400);
+  assert.deepEqual(await codeContext({privateMode:true}),{});
+  assert.equal(mock.mock.callCount(),0);
+});
+test("30 identical concurrent requests use one generation, changed commit invalidates cache",async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async()=>{await new Promise(r=>setTimeout(r,25));return ok()});
+  const body={model:"flash",context};
+  const results=await Promise.all(Array.from({length:30},()=>api(body)));
+  assert(results.every(r=>r.ok));
+  assert.equal(mock.mock.callCount(),1);
+  assert.equal((await (await api(body)).json()).cached,true);
+  await api({...body,context:{...context,commit:"changed"}});
+  assert.equal(mock.mock.callCount(),2);
+});
+test("quota failure does not retry or spill into another provider",async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async()=>Response.json({}, {status:429}));
+  assert.equal((await api({model:"deep",context})).status,429);
+  assert.equal(mock.mock.callCount(),1);
+});

@@ -298,6 +298,30 @@ async function assess(target, signal, withActivity, get, privateMode = false) {
     ci: summarizeRuns(runs?.body, repository.full_name),
     ...testEvidence(tree?.body),
   };
+  if (!privateMode && Array.isArray(tree?.body?.tree)) {
+    const priority = path => /(^|\/)(index|main|app|server|worker|lib)\./i.test(path) ? 0 : 1;
+    report.sourceFiles = tree.body.tree.filter(f => f.type === "blob" && f.size > 0 && f.size < 100000 &&
+      /^[0-9a-f]{40}$/.test(f.sha) && f.path.length < 110 &&
+      /\.(m?js|tsx?|jsx|py|go|rs|java|cpp|cs|rb|php|kt|swift|c)$/i.test(f.path) &&
+      !/(^|\/)(vendor|node_modules|dist|build|fixtures|generated|coverage)\/|\.min\.|secret|credential/i.test(f.path))
+      .sort((a,b)=>priority(a.path)-priority(b.path) || a.path.length-b.path.length)
+      .slice(0,24).map(({path,sha})=>({path,sha}));
+  }
   report.score = healthScore(report);
   return report;
+}
+
+// Fetch only public blobs, on demand, without session credentials or a proxy.
+export async function codeContext(report, signal) {
+  if (report.privateMode || report.repository.private !== false) return {};
+  const files = report.sourceFiles ?? [];
+  const samples = await Promise.all(files.slice(0, 3).map(async ({path,sha}) => {
+    try {
+      const {body} = await github("/repos/" + report.repository.full_name + "/git/blobs/" + sha, signal, null);
+      const text = decodeReadme(body).slice(0, 1150);
+      if (text && !text.includes("\0")) return {path,text};
+    } catch { /* Missing blobs do not invalidate the metrics. */ }
+  }));
+  signal.throwIfAborted();
+  return {files:files.map(f=>f.path),snippets:samples.filter(Boolean)};
 }

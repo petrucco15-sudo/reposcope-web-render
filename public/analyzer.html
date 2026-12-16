@@ -112,12 +112,17 @@
         <h3 id="ai-title">Разбор с ИИ</h3>
         <p id="ai-status" role="status" aria-live="polite" class="muted">Проверяем подключение…</p>
         <form id="ai-form" hidden>
-          <p class="muted">Модели передаются метрики и начало публичного README.</p>
+          <div id="model-picker" hidden>
+            <label for="ai-model">Модель и задача</label>
+            <select id="ai-model"></select>
+          </div>
+          <p class="muted" id="ai-data">Модели передаются вопрос, метрики и начало публичного README.</p>
           <label for="question">Вопрос о проекте</label>
           <textarea id="question" maxlength="600" rows="3" placeholder="Например, что улучшить в документации?"></textarea>
-          <label for="access-code">Код доступа к ИИ</label>
+          <label id="access-label" for="access-code">Код доступа к ИИ</label>
           <input type="password" id="access-code" maxlength="256" required autocomplete="off">
-          <button type="submit" class="primary" id="ai-run">Спросить ИИ</button>
+          <button type="submit" class="primary" id="ai-run">Разобрать проект</button>
+          <button type="button" class="outline" id="ai-stop" hidden>Остановить</button>
         </form>
         <p id="ai-answer" class="ai-answer" hidden></p>
       </section>

@@ -1,5 +1,5 @@
 import { plot, dayMs } from "./chart.mjs";
-import { analyze, listRepos, parseTarget } from "./github.mjs";
+import { analyze, codeContext, listRepos, parseTarget } from "./github.mjs";
 
 const element = id => document.getElementById(id);
 const form = element("lookup");
@@ -564,7 +564,23 @@ more.addEventListener("click", async () => {
   }
 });
 
+const modelSelect = element("ai-model");
+let aiModels = [];
+function modelInfo() {
+  const selected = aiModels.find(m => m.id === modelSelect.value);
+  const extra = selected?.code ? " Также отправятся до 24 путей файлов и фрагменты до трёх публичных исходников." : "";
+  element("ai-data").textContent = (selected?.provider ?? "Провайдер") + " получит вопрос, метрики и начало публичного README." + extra;
+  return selected;
+}
+modelSelect.addEventListener("change", modelInfo);
+element("ai-stop").addEventListener("click", () => {
+  aiRequest?.abort();
+  status("ai-status","Ожидание остановлено.");
+});
+
 async function loadAiStatus() {
+  element("ai-stop").hidden = true;
+  modelSelect.disabled = false;
   const controller = new AbortController();
   aiRequest = controller;
   answer.hidden = true;
@@ -576,6 +592,11 @@ async function loadAiStatus() {
     if (!response.ok) throw new Error();
     const config = await response.json();
     if (controller.signal.aborted) return;
+    aiModels = config.models ?? [];
+    modelSelect.replaceChildren(...aiModels.map(m=>new Option(m.label,m.id)));
+    element("model-picker").hidden = !aiModels.length;
+    element("access-label").hidden = element("access-code").hidden = element("access-code").disabled = !!aiModels.length;
+    modelInfo();
     aiForm.hidden = !config.enabled;
     status("ai-status", config.enabled ? "" : "Модель пока не подключена.");
   } catch {
@@ -593,16 +614,27 @@ aiForm.addEventListener("submit", async event => {
   const button = element("ai-run");
   button.disabled = true;
   answer.hidden = true;
-  status("ai-status", "Модель готовит ответ…");
+  const selected = modelInfo();
+  const start = performance.now();
+  modelSelect.disabled = true;
+  element("ai-stop").hidden = false;
+  status("ai-status", selected?.code ? "Читаем публичные исходники…" : "Модель готовит ответ…");
   try {
+    const source = selected?.code ? await codeContext(report, controller.signal) : {};
+    controller.signal.throwIfAborted();
+    status("ai-status", "Модель готовит ответ…");
     const response = await fetch("/api/ai", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(29000)]),
+      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(41000)]),
       body: JSON.stringify({
-        accessCode: element("access-code").value,
+        model: selected?.id,
+        accessCode: selected ? undefined : element("access-code").value,
         question: element("question").value,
         context: {
+          ...source,
+          privateMode: report.privateMode,
+          commit: report.commitSha,
           repo: report.repository.full_name,
           description: report.repository.description,
           stars: report.repository.stargazers_count,
@@ -615,7 +647,7 @@ aiForm.addEventListener("submit", async event => {
           issues: report.issueCount,
           pullRequests: report.pullCount,
           lastCommit: report.lastCommit,
-          readme: report.readme.slice(0, 6000),
+          readme: report.readme.slice(0, selected ? 2200 : 6000),
         },
       }),
     });
@@ -624,11 +656,16 @@ aiForm.addEventListener("submit", async event => {
     if (!response.ok) throw new Error(data.error);
     answer.textContent = data.answer;
     answer.hidden = false;
-    status("ai-status", "Ответ получен.");
+    const elapsed = ((performance.now()-start)/1000).toFixed(1);
+    const details = selected?.code ? " · Фрагментов кода: " + (source.snippets?.length ?? 0) : "";
+    status("ai-status", (selected?.label ?? "Ответ получен") + " · " + elapsed + " с" + (data.cached ? " · Из кеша" : "") + details);
   } catch (error) {
     if (!controller.signal.aborted) status("ai-status", error.message || "Не удалось получить ответ.", true);
   } finally {
-    if (aiRequest === controller) button.disabled = false;
+    if (aiRequest === controller) {
+      button.disabled = modelSelect.disabled = false;
+      element("ai-stop").hidden = true;
+    }
   }
 });
 
