@@ -95,3 +95,21 @@ test("no paid fallback when CLODEX quota runs out",async t=>{
   assert.equal((await api(body,config)).status,429);
   assert.equal(mock.mock.callCount(),1);
 });
+test("CLODEX shares two concurrent slots across models and releases both after errors",async t=>{
+  const config={CLODEX_FREE_API_KEY:"test-only"};
+  const finish=[];
+  t.mock.method(globalThis,"fetch",()=>new Promise(resolve=>finish.push(resolve)));
+  const ask=(question,model="clodex-glm")=>api({model,context,question},config);
+  const a=ask("one"),b=ask("two","clodex-deepseek");
+  for(let i=0;i<100 && finish.length<2;i++) await new Promise(resolve=>setTimeout(resolve,1));
+  assert.equal(finish.length,2);
+  assert.equal((await ask("three")).status,429);
+  finish[0](Response.json({}, {status:500}));
+  finish[1](ok());
+  assert.equal((await a).status,502);
+  assert.equal((await b).status,200);
+  const retry=ask("three");
+  for(let i=0;i<100 && finish.length<3;i++) await new Promise(resolve=>setTimeout(resolve,1));
+  finish[2](ok());
+  assert.equal((await retry).status,200);
+});

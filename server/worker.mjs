@@ -109,6 +109,7 @@ function providers(env) {
 
 const aiResults = new Map();
 const aiPending = new Map();
+let clodexActive = 0;
 const pausedModels = new Map();
 const providerLimits = {CLODEX:budget(10), Cloudflare:budget(30), OpenRouter:budget(10), Groq:budget(10)};
 async function modelAnswer(choice, source, question, context) {
@@ -135,6 +136,7 @@ async function modelAnswer(choice, source, question, context) {
     const result = await aiPending.get(fingerprint);
     return json(result,result.status || 200);
   }
+  if (provider==="CLODEX" && clodexActive>=2) return busy(3);
   if (aiPending.size >= 12) return busy(5);
   if (pausedModels.get(id)>Date.now()) return busy(Math.ceil((pausedModels.get(id)-Date.now())/1000));
   const retry = providerLimits[provider]();
@@ -164,7 +166,9 @@ async function modelAnswer(choice, source, question, context) {
             /upstream|overload|capacity/i.test(message) ? "capacity" :
             /free|per.day/i.test(message) ? "free-quota" : "rate";
           console.warn("AI limit",id,cause);
-          pausedModels.set(id,Date.now()+60000);
+          const delay = Number(response.headers.get("Retry-After"));
+          const seconds = Number.isInteger(delay) && delay>0 ? Math.min(delay,604800) : 60;
+          pausedModels.set(id,Date.now()+seconds*1000);
           return {status:429,error:"Провайдер временно ограничил запросы. Выберите другую модель или повторите позже."};
         }
         throw new Error();
@@ -187,7 +191,11 @@ async function modelAnswer(choice, source, question, context) {
         : {status:502,error:"Провайдер не вернул ответ. Попробуйте другую модель."};
     }
   };
-  const pending = call().finally(()=>aiPending.delete(fingerprint));
+  if (provider==="CLODEX") clodexActive++;
+  const pending = call().finally(()=>{
+    aiPending.delete(fingerprint);
+    if (provider==="CLODEX") clodexActive--;
+  });
   aiPending.set(fingerprint,pending);
   const result = await pending;
   return json(result,result.status || 200);
