@@ -27,6 +27,18 @@
             <input id="repository" name="repo" placeholder="Ссылка на GitHub или owner/repo" maxlength="300" required autocapitalize="off" autocomplete="off" spellcheck="false">
           </div>
           <div id="private-access" hidden>
+            <div id="account" hidden>
+              <a class="outline" id="sign-in">Войти через GitHub</a>
+              <div id="signed-in" hidden>
+                <div class="account-row"><strong id="account-name"></strong><button type="button" id="sign-out">Выйти</button></div>
+                <label for="my-projects">Мои приватные репозитории</label>
+                <select id="my-projects"></select>
+                <div class="account-row"><a id="install" target="_blank" rel="noopener noreferrer">Выбрать проекты на GitHub ↗</a><button type="button" id="reload-projects">Обновить</button></div>
+                <p id="project-status" role="status"></p>
+              </div>
+              <p>При входе через GitHub сервер RepoScope читает доступные вам проекты. Отчёт не сохраняется в истории и не отправляется ИИ.</p>
+            </div>
+            <div id="manual">
             <label for="github-token">Токен GitHub для чтения</label>
             <a href="https://github.com/settings/personal-access-tokens/new?name=RepoScope&amp;expires_in=1&amp;contents=read&amp;actions=read&amp;issues=read&amp;pull_requests=read" target="_blank" rel="noopener noreferrer">Создать токен на GitHub ↗</a>
             <input id="github-token" type="password" maxlength="256" placeholder="github_pat_…" autocomplete="off" spellcheck="false" aria-describedby="private-note" disabled>
@@ -39,6 +51,7 @@
                 <li>Нажмите <b>Generate token</b>, скопируйте токен и вставьте его сюда. Для организации может потребоваться одобрение.</li>
               </ol>
             </details>
+            </div>
           </div>
           <button type="submit" class="primary" id="run">Анализировать <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
         </div>

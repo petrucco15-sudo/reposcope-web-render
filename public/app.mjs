@@ -341,12 +341,89 @@ const privateToggle = element("private-mode");
 const tokenField = element("github-token");
 const publicPlaceholder = input.placeholder;
 
+let account;
+let listing = false;
+async function authRequest(path, body, signal) {
+  const response = await fetch("/auth/" + path, {
+    method: path === "session" ? "GET" : "POST", cache:"no-store", redirect:"error",
+    headers:{"X-RepoScope":"1"}, body, signal:signal || AbortSignal.timeout(20000),
+  });
+  const data = await response.json();
+  if (response.status === 401) showAccount({...account, login:null});
+  if (!response.ok) throw new Error(data.error || "Не удалось связаться с GitHub.");
+  return data;
+}
+
+function showAccount(data) {
+  account = data;
+  element("account").hidden = !data.enabled;
+  element("signed-in").hidden = !data.login;
+  if (data.enabled) element("sign-in").href = "/auth/github";
+  element("sign-in").hidden = !!data.login;
+  element("account-name").textContent = data.login ? "@" + data.login : "";
+  element("my-projects").replaceChildren();
+  if (data.install) element("install").href = data.install;
+  element("manual").hidden = !!data.login;
+  tokenField.disabled = !privateToggle.checked || !!data.login;
+  tokenField.required = !tokenField.disabled;
+  if (data.login) tokenField.value = "";
+}
+
+async function listProjects() {
+  if (listing || !account?.login) return;
+  listing = true;
+  const owner = account;
+  const select = element("my-projects");
+  element("reload-projects").disabled = true;
+  status("project-status", "Загружаем проекты…");
+  try {
+    const { projects } = await authRequest("projects");
+    if (owner !== account) return;
+    select.replaceChildren(new Option("Выберите проект или вставьте ссылку выше", ""));
+    for (const repo of projects) select.add(new Option(repo,repo));
+    select.hidden = !projects.length;
+    status("project-status", projects.length ? "Если проекта нет в списке, вставьте его ссылку выше." :
+      "Выберите проекты на GitHub, затем вернитесь сюда и нажмите «Обновить».");
+  } catch (e) { status("project-status", e.message, true); }
+  finally { listing = false; element("reload-projects").disabled = false; }
+}
+
+element("my-projects").addEventListener("change", event => {
+  input.value = event.target.value;
+  input.setCustomValidity("");
+  if (input.value) run.focus();
+});
+element("reload-projects").addEventListener("click", listProjects);
+element("sign-out").addEventListener("click", async () => {
+  analysisRequest?.abort();
+  try {
+    await authRequest("logout");
+    location.replace("/analyzer");
+  } catch { status("project-status", "Не удалось выйти. Повторите попытку.", true); }
+});
+
+async function initAccount() {
+  if (location.protocol !== "https:" && location.hostname !== "localhost") return;
+  const outcome = new URLSearchParams(location.search).get("login");
+  try {
+    const data = await authRequest("session");
+    if (!data.enabled) return;
+    showAccount(data);
+    if (outcome) {
+      history.replaceState(null,"","/analyzer");
+      setPrivateMode(true);
+      if (!data.login) status("status","Вход не завершён. Попробуйте ещё раз.",true);
+    } else if (privateToggle.checked) void listProjects();
+  } catch { /* The portable site and older hosts support only manual access. */ }
+}
+
 function setPrivateMode(enabled) {
   privateToggle.checked = enabled;
   input.setCustomValidity?.("");
   tokenField.value = "";
-  tokenField.disabled = !enabled;
-  tokenField.required = enabled;
+  tokenField.disabled = !enabled || !!account?.login;
+  tokenField.required = !tokenField.disabled;
+  if (enabled && account?.login) void listProjects();
   element("private-access").hidden = !enabled;
   element("private-help").open = false;
   input.placeholder = enabled ? "Владелец/проект или ссылка на GitHub" : publicPlaceholder;
@@ -365,10 +442,11 @@ function leavePrivateMode() {
   }
 }
 setPrivateMode(false);
+void initAccount();
 privateToggle.addEventListener("change", () => {
   if (privateToggle.checked) setPrivateMode(true);
   else leavePrivateMode();
-  if (privateToggle.checked && input.value.trim()) tokenField.focus();
+  if (privateToggle.checked && input.value.trim() && !tokenField.disabled) tokenField.focus();
   else input.focus();
 });
 globalThis.addEventListener?.("pagehide", () => {
@@ -411,8 +489,9 @@ async function search(value, privateMode = false) {
       if (!pick.hidden) options.focus();
       return;
     }
-    const report = privateMode ? await analyzePrivate(target, signal, token)
-      : await analyze(target, signal, undefined, true);
+    const report = !privateMode ? await analyze(target, signal, undefined, true)
+      : account?.login ? await authRequest("analyze", target.owner + "/" + target.repo, signal)
+      : await analyzePrivate(target, signal, token);
     signal.throwIfAborted();
     if (analysisRequest !== controller) return;
     report.checkedAt = new Date().toISOString();

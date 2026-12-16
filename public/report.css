@@ -112,3 +112,12 @@ main:has(#result:not([hidden])) .intro::before { display:none }
 #private-help ol { padding-left:1.35rem; margin:.6rem 0 0 }
 #private-help li + li { margin-top:.4rem }
 #github-token { min-width:0; font-size:1rem }
+#manual, #account { width:100%; min-width:0; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.55rem }
+#signed-in { width:100%; min-width:0; display:grid; gap:.6rem; grid-template-columns:minmax(0,1fr) }
+.account-row { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem; overflow-wrap:anywhere }
+#account p { color:#b6c6db }
+#account #sign-in { text-decoration:none; background:#235bc0; color:white; padding:.7rem 1rem }
+#my-projects { min-width:0 }
+
+/* Do not capture private reports in cross-document transition snapshots. */
+@view-transition { navigation:none }

@@ -241,13 +241,18 @@ export async function analyzePrivate(target, signal, token) {
     throw new Error("Нужен токен GitHub с префиксом github_pat_. Проверьте, что скопировали его целиком.");
   }
   try {
-    return await assess(target, signal, true, (path, deadline = signal) => github(path, deadline, null, token), true);
+    return await analyzeSession(target, signal, token);
   } catch (error) {
     if (error.status === 401) throw new Error("GitHub отклонил токен. Проверьте срок действия или создайте новый.");
     if (error.status === 404) throw new Error("Проверьте ссылку и доступ токена к этому репозиторию. Для организации может потребоваться одобрение владельца.");
     if (error.status === 403 && !error.rateLimited) throw new Error("GitHub запретил доступ. Проверьте права токена и правила организации.");
     throw error;
   }
+}
+
+export function analyzeSession(target, signal, token) {
+  if (!token || !target.repo) throw new Error("Нет доступа к проекту.");
+  return assess(target, signal, true, (path, deadline = signal) => github(path, deadline, null, token), true);
 }
 
 async function assess(target, signal, withActivity, get, privateMode = false) {
