@@ -598,7 +598,7 @@ async function loadAiStatus() {
     element("access-label").hidden = element("access-code").hidden = element("access-code").disabled = !!aiModels.length;
     modelInfo();
     aiForm.hidden = !config.enabled;
-    status("ai-status", config.enabled ? "" : "Модель пока не подключена.");
+    status("ai-status", config.enabled ? "" : config.models ? "Модели временно заняты. Повторите позже." : "Модель пока не подключена.");
   } catch {
     if (!controller.signal.aborted) status("ai-status", "ИИ сейчас недоступен.");
   }
