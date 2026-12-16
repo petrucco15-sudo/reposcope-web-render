@@ -101,3 +101,14 @@ main:has(#result:not([hidden])) .intro::before { display:none }
 #ai-mention:not([hidden]) { display:block; margin:.3rem 0 .55rem }
 .ai-badge { display:inline-block; background:#ffdf57; color:#211900; padding:.23rem .65rem; border-radius:.45rem; font:800 .95rem/1.35 Manrope,system-ui,sans-serif }
 #ai-source { display:block; color:#d5dfef; font-size:.84rem; font-weight:500; margin-top:.32rem; overflow-wrap:anywhere }
+
+.private-toggle { display:flex; align-items:center; gap:.55rem; width:fit-content; min-height:2.75rem; cursor:pointer; color:#c3d2e8; font-size:.93rem }
+.private-toggle input { width:1.15rem; height:1.15rem; min-height:auto; margin:0; accent-color:#326edc; cursor:pointer }
+.lookup:has(#private-mode:checked) .search { grid-template-columns:minmax(0,1fr); padding:.75rem }
+#private-access { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.55rem; padding:.85rem .35rem .4rem; border-top:1px solid var(--border); text-align:left; font-size:.9rem; line-height:1.55 }
+#private-access a, #private-help summary { color:#91bbff; cursor:pointer }
+#private-access a { text-decoration:underline; text-underline-offset:.2rem }
+#private-note, #private-help ol { color:#b6c6db }
+#private-help ol { padding-left:1.35rem; margin:.6rem 0 0 }
+#private-help li + li { margin-top:.4rem }
+#github-token { min-width:0; font-size:1rem }

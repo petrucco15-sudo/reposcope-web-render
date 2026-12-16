@@ -1,5 +1,5 @@
 import { plot, dayMs } from "./chart.mjs";
-import { analyze, listRepos, parseTarget } from "./github.mjs";
+import { analyze, analyzePrivate, listRepos, parseTarget } from "./github.mjs";
 
 const element = id => document.getElementById(id);
 const form = element("lookup");
@@ -214,7 +214,12 @@ const exportButton = button("Скачать JSON", () => {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 });
 exportButton.id = "export-report";
-actions.append(originalLink, exportButton, compareButton);
+const closePrivate = button("Закрыть отчёт", () => {
+  leavePrivateMode();
+  input.focus();
+});
+closePrivate.id = "close-private";
+actions.append(originalLink, exportButton, compareButton, closePrivate);
 const checks = document.createElement("section");
 checks.id = "checks";
 checks.className = "panel";
@@ -332,7 +337,53 @@ cancel.id = "cancel-analysis";
 cancel.hidden = true;
 element("status").after(cancel);
 
-async function search(value) {
+const privateToggle = element("private-mode");
+const tokenField = element("github-token");
+const publicPlaceholder = input.placeholder;
+
+function setPrivateMode(enabled) {
+  privateToggle.checked = enabled;
+  input.setCustomValidity?.("");
+  tokenField.value = "";
+  tokenField.disabled = !enabled;
+  tokenField.required = enabled;
+  element("private-access").hidden = !enabled;
+  element("private-help").open = false;
+  input.placeholder = enabled ? "Владелец/проект или ссылка на GitHub" : publicPlaceholder;
+  pick.hidden = true;
+  status("status", "");
+}
+function leavePrivateMode() {
+  setPrivateMode(false);
+  input.value = "";
+  if (currentReport?.privateMode) {
+    result.hidden = true;
+    currentReport = null;
+    for (const id of ["repo-title", "description", "repo-info", "metrics", "checks", "contributors",
+      "releases", "languages", "readme", "score-breakdown", "ai-source"]) element(id).replaceChildren();
+    originalLink.removeAttribute("href");
+  }
+}
+setPrivateMode(false);
+privateToggle.addEventListener("change", () => {
+  if (privateToggle.checked) setPrivateMode(true);
+  else leavePrivateMode();
+  if (privateToggle.checked && input.value.trim()) tokenField.focus();
+  else input.focus();
+});
+globalThis.addEventListener?.("pagehide", () => {
+  tokenField.value = "";
+  if (privateToggle.checked || currentReport?.privateMode) {
+    analysisRequest?.abort();
+    leavePrivateMode();
+  }
+});
+
+async function search(value, privateMode = false) {
+  if (!privateMode && privateToggle.checked) setPrivateMode(false);
+  const token = privateMode ? tokenField.value.trim() : "";
+  tokenField.value = "";
+  privateToggle.disabled = true;
   analysisRequest?.abort();
   aiRequest?.abort();
   const controller = new AbortController();
@@ -353,47 +404,70 @@ async function search(value) {
   status("status", "Загружаем данные из GitHub…");
   try {
     const target = parseTarget(value);
+    if (privateMode && !target.repo) throw new Error("Укажите владельца и название проекта, например owner/repo.");
     if (!target.repo) {
       profile = { owner: target.owner, page: 1 };
       await loadProfilePage(signal);
       if (!pick.hidden) options.focus();
       return;
     }
-    const report = await analyze(target, signal, undefined, true);
+    const report = privateMode ? await analyzePrivate(target, signal, token)
+      : await analyze(target, signal, undefined, true);
     signal.throwIfAborted();
     if (analysisRequest !== controller) return;
     report.checkedAt = new Date().toISOString();
     renderReport(report);
     currentReport = report;
-    saveHistory([snapshot(report), ...records]);
-    compareButton.hidden = false;
+    if (!privateMode) saveHistory([snapshot(report), ...records]);
+    closePrivate.hidden = !privateMode;
+    compareButton.hidden = privateMode;
+    element("ai-panel").hidden = privateMode;
     historyPanel.open = false;
     const url = new URL(location.href);
     if (url.searchParams.has("repo")) {
-      url.searchParams.set("repo", report.repository.full_name);
+      if (privateMode) url.searchParams.delete("repo");
+      else url.searchParams.set("repo", report.repository.full_name);
       // Some local-file browsers disallow changing the query string.
       try { history.replaceState(null, "", url); } catch { /* The report is still usable. */ }
     }
     element("analysis").scrollIntoView({ block: "start" });
     status("status", "Готово. Отчёт по " + report.repository.full_name + " ниже.");
-    if (location.protocol === "file:") {
+    if (privateMode) {
+      element("private-help").open = false;
+      element("repo-info").textContent = "Приватный режим · Без истории и ИИ · " + element("repo-info").textContent;
+      result.scrollIntoView({ block: "start" });
+    } else if (location.protocol === "file:") {
       status("ai-status", "Для разбора с ИИ нужна серверная версия RepoScope.");
     } else void loadAiStatus();
   } catch (error) {
     if (controller.signal.aborted) return;
     pick.hidden = true;
-    status("status", signal.aborted ? "GitHub не ответил вовремя. Повторите запрос." : error.message, true);
+    const message = !privateMode && error.status === 404
+      ? "Публичный проект или профиль не найден. Проверьте ссылку или выберите «Приватный репозиторий»."
+      : error.message;
+    status("status", signal.aborted ? "GitHub не ответил вовремя. Повторите запрос." : message, true);
   } finally {
     if (analysisRequest === controller) {
+      privateToggle.disabled = false;
       run.disabled = false;
       cancel.hidden = true;
     }
   }
 }
 
+input.addEventListener("input", () => input.setCustomValidity(""));
 form.addEventListener("submit", event => {
   event.preventDefault();
-  void search(input.value);
+  if (privateToggle.checked) {
+    try {
+      if (!parseTarget(input.value).repo) throw new Error("Укажите владельца и название проекта, например owner/repo.");
+    } catch (error) {
+      input.setCustomValidity(error.message);
+      input.reportValidity();
+      return;
+    }
+  }
+  void search(input.value, privateToggle.checked);
 });
 for (const example of document.querySelectorAll(".projects [data-repo]")) {
   example.addEventListener("click", event => {
@@ -442,7 +516,7 @@ async function loadAiStatus() {
 aiForm.addEventListener("submit", async event => {
   event.preventDefault();
   const report = currentReport;
-  if (!report) return;
+  if (!report || report.privateMode) return;
   aiRequest?.abort();
   const controller = new AbortController();
   aiRequest = controller;

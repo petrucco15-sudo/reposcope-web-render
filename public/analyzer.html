@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Бесплатный анализ публичных репозиториев GitHub. По ссылке на проект проверьте коммиты, открытые issues и PR, языки, релизы и Health Score.">
+  <meta name="description" content="Бесплатный анализ публичных и приватных репозиториев GitHub. По ссылке на проект проверьте коммиты, открытые issues и PR, языки, релизы и Health Score.">
   <meta name="theme-color" content="#080c12">
   <title>Анализатор репозиториев GitHub онлайн — RepoScope</title>
   <link rel="canonical" href="__SITE_ROOT__analyzer">
@@ -17,13 +17,28 @@
   <main class="shell">
     <section id="analysis" class="intro" aria-labelledby="heading">
       <h1 id="heading">Анализатор репозиториев</h1>
-      <p class="lead">Вставьте ссылку на публичный репозиторий GitHub или укажите профиль, чтобы выбрать проект из списка.</p>
-      <form id="lookup" class="lookup">
+      <p class="lead">Вставьте ссылку на проект GitHub или выберите публичный репозиторий из профиля.</p>
+      <form id="lookup" class="lookup" autocomplete="off">
+        <label class="private-toggle"><input type="checkbox" id="private-mode" aria-controls="private-access"> Приватный репозиторий</label>
         <label class="sr" for="repository">Ссылка на GitHub или имя репозитория</label>
         <div class="lookup-row search">
           <div class="search-field">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
             <input id="repository" name="repo" placeholder="Ссылка на GitHub или owner/repo" maxlength="300" required autocapitalize="off" autocomplete="off" spellcheck="false">
+          </div>
+          <div id="private-access" hidden>
+            <label for="github-token">Токен GitHub для чтения</label>
+            <a href="https://github.com/settings/personal-access-tokens/new?name=RepoScope&amp;expires_in=1&amp;contents=read&amp;actions=read&amp;issues=read&amp;pull_requests=read" target="_blank" rel="noopener noreferrer">Создать токен на GitHub ↗</a>
+            <input id="github-token" type="password" maxlength="256" placeholder="github_pat_…" autocomplete="off" spellcheck="false" aria-describedby="private-note" disabled>
+            <p id="private-note">Токен отправляется только в GitHub и очищается после запуска. Отчёт не попадёт в историю или к ИИ.</p>
+            <details id="private-help">
+              <summary>Как получить токен?</summary>
+              <ol>
+                <li>Откройте ссылку выше. В поле <b>Resource owner</b> выберите владельца проекта.</li>
+                <li>В разделе <b>Only select repositories</b> укажите нужный репозиторий. Оставьте доступ только на чтение для Contents, Actions, Issues и Pull requests.</li>
+                <li>Нажмите <b>Generate token</b>, скопируйте токен и вставьте его сюда. Для организации может потребоваться одобрение.</li>
+              </ol>
+            </details>
           </div>
           <button type="submit" class="primary" id="run">Анализировать <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
         </div>
@@ -93,7 +108,7 @@
         <summary>README</summary>
         <pre id="readme"></pre>
       </details>
-      <section class="panel ai" aria-labelledby="ai-title">
+      <section id="ai-panel" class="panel ai" aria-labelledby="ai-title">
         <h3 id="ai-title">Разбор с ИИ</h3>
         <p id="ai-status" role="status" aria-live="polite" class="muted">Проверяем подключение…</p>
         <form id="ai-form" hidden>

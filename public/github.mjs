@@ -29,15 +29,18 @@ class GitHubError extends Error {
         ? "Лимит GitHub API исчерпан. Попробуйте позже."
         : "GitHub не смог обработать запрос. Попробуйте позже.");
     this.status = status;
+    this.rateLimited = status === 429 || (status === 403 && response.headers.get("x-ratelimit-remaining") === "0");
   }
 }
 
-async function github(path, signal, proxy = globalThis.location?.protocol === "file:" ? null : "/api/github") {
+async function github(path, signal, proxy = globalThis.location?.protocol === "file:" ? null : "/api/github", token) {
   const headers = { Accept: "application/vnd.github+json" };
+  if (token) headers.Authorization = "Bearer " + token;
   let response;
   try {
     response = await fetch(API + path, {
       headers,
+      ...(token ? { redirect: "error", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" } : {}),
       signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
     });
   } catch (error) {
@@ -47,7 +50,7 @@ async function github(path, signal, proxy = globalThis.location?.protocol === "f
   const retry = !response || [429, 451].includes(response.status) || response.status >= 500 ||
     (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0") ||
     (response.status !== 204 && !response.headers.get("content-type")?.includes("json"));
-  if (retry && proxy) {
+  if (!token && retry && proxy) {
     try {
       response = await fetch(proxy + path, {
         headers, signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
@@ -228,8 +231,30 @@ export function healthScore(report, now = Date.now()) {
 }
 
 export async function analyze(target, signal, proxy = globalThis.location?.protocol === "file:" ? null : "/api/github", withActivity = false) {
-  const get = path => github(path, signal, proxy);
+  return assess(target, signal, withActivity, (path, deadline = signal) => github(path, deadline, proxy));
+}
+
+// A separate entry point prevents authenticated lookups from using the public proxy.
+export async function analyzePrivate(target, signal, token) {
+  if (!target.repo) throw new Error("Укажите конкретный репозиторий в формате владелец/проект.");
+  if (!/^github_pat_[A-Za-z0-9_]+$/.test(token)) {
+    throw new Error("Нужен токен GitHub с префиксом github_pat_. Проверьте, что скопировали его целиком.");
+  }
+  try {
+    return await assess(target, signal, true, (path, deadline = signal) => github(path, deadline, null, token), true);
+  } catch (error) {
+    if (error.status === 401) throw new Error("GitHub отклонил токен. Проверьте срок действия или создайте новый.");
+    if (error.status === 404) throw new Error("Проверьте ссылку и доступ токена к этому репозиторию. Для организации может потребоваться одобрение владельца.");
+    if (error.status === 403 && !error.rateLimited) throw new Error("GitHub запретил доступ. Проверьте права токена и правила организации.");
+    throw error;
+  }
+}
+
+async function assess(target, signal, withActivity, get, privateMode = false) {
   const { body: repository } = await get("/repos/" + target.owner + "/" + target.repo);
+  if (!privateMode && (repository.private || repository.visibility === "internal")) {
+    throw new Error("Выберите режим «Приватный репозиторий».");
+  }
   const canonical = parseTarget(repository.full_name);
   const base = "/repos/" + canonical.owner + "/" + canonical.repo;
   const search = type => "/search/issues?per_page=1&q=" +
@@ -257,13 +282,14 @@ export async function analyze(target, signal, proxy = globalThis.location?.proto
   if (!mentions.length && contributors?.link?.includes('rel="next"') && !signal.aborted) {
     const scanSignal = AbortSignal.any([signal, AbortSignal.timeout(2000)]);
     for (let page = 2; page <= 3; page++) {
-      const extra = await optional(github(base + "/contributors?anon=1&per_page=100&page=" + page, scanSignal, proxy));
+      const extra = await optional(get(base + "/contributors?anon=1&per_page=100&page=" + page, scanSignal));
       if (!extra) break;
       mentions.push(...aiMentions("", extra.body));
       if (mentions.length || !extra.link.includes('rel="next"')) break;
     }
   }
   const report = {
+    privateMode,
     repository,
     languages: languages?.body,
     lastCommit: commits?.body?.length === 0 ? null : head?.commit?.committer?.date ?? head?.commit?.author?.date,
