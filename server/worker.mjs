@@ -276,6 +276,7 @@ async function handleAi(request, env) {
 }
 
 const GITHUB_RESPONSE_HEADERS = ["link", "retry-after", "x-ratelimit-remaining", "x-ratelimit-reset"];
+const PUBLIC_BLOB = /^\/repos\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}\/)[A-Za-z0-9_.-]{1,100}\/git\/blobs\/[0-9a-f]{40}$/;
 const REPO_PATH = /^\/repos\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}(\/(?:commits|languages|contributors|releases|readme|git\/trees\/HEAD|actions\/runs))?$/;
 const USER_REPOS_PATH = /^\/users\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/repos$/;
 const REPO_QUERIES = new Map([
@@ -285,6 +286,7 @@ const REPO_QUERIES = new Map([
 
 function githubApiTarget(url) {
   const path = url.pathname.slice("/api/github".length);
+  if (!url.search && PUBLIC_BLOB.test(path)) return path;
   const match = REPO_PATH.exec(path);
   const query = url.search;
   if (match && query === REPO_QUERIES.get(match[1] ?? "")) return path + query;
@@ -414,7 +416,7 @@ async function handleGitHub(request, url, env) {
     // public-only, read-only token may be provisioned for repository details.
     const repo = /^\/repos\/([^/]+\/[^/]+)\//.exec(target)?.[1];
     let token;
-    if (repo && env.GITHUB_PUBLIC_TOKEN) {
+    if (repo && env.GITHUB_PUBLIC_TOKEN && !PUBLIC_BLOB.test(target)) {
       const metadata = await shared("/repos/" + repo);
       if (metadata.status !== 200) return json({ error: "Не удалось подтвердить доступность проекта." }, metadata.status, metadata.headers);
       const info = JSON.parse(new TextDecoder().decode(metadata.body));

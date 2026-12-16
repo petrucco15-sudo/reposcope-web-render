@@ -623,6 +623,10 @@ aiForm.addEventListener("submit", async event => {
   try {
     const source = selected?.code ? await codeContext(report, controller.signal) : {};
     controller.signal.throwIfAborted();
+    if (selected?.code && !source.snippets?.length) {
+      status("ai-status", "Нет доступных фрагментов кода. Выберите обзор по метрикам или попробуйте позже. Запрос к ИИ не отправлен.", true);
+      return;
+    }
     status("ai-status", "Модель готовит ответ…");
     const response = await fetch("/api/ai", {
       method: "POST",

@@ -113,3 +113,29 @@ test("CLODEX shares two concurrent slots across models and releases both after e
   finish[2](ok());
   assert.equal((await retry).status,200);
 });
+test("public source files use anonymous fallback on browser quota exhaustion",async t=>{
+  const sha="a".repeat(40);
+  const path="/repos/org/demo/git/blobs/"+sha;
+  const mock=t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    assert(!opts.headers.Authorization);
+    if(url==="https://api.github.com"+path) return Response.json({}, {status:429});
+    assert.equal(url,"/api/github"+path);
+    return Response.json({encoding:"base64",content:btoa("const ok = true;")});
+  });
+  const result=await codeContext({repository:{private:false,full_name:"org/demo"},sourceFiles:[{path:"index.js",sha}]},new AbortController().signal);
+  assert.equal(result.snippets[0].text,"const ok = true;");
+  assert.equal(mock.mock.callCount(),2);
+});
+test("public blob proxy refuses non-SHA lookups and never sends server credentials",async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    assert(!opts.headers.Authorization);
+    return Response.json({encoding:"base64",content:"YQ=="});
+  });
+  const path="github/repos/org/demo/git/blobs/";
+  const config={GITHUB_PUBLIC_TOKEN:"must-not-be-sent"};
+  const read=s=>worker.fetch(new Request("https://example.test/api/"+path+s),config);
+  assert.equal((await read("HEAD")).status,400);
+  assert.equal((await read("b".repeat(40)+"?file=x")).status,400);
+  assert.equal((await read("b".repeat(40))).status,200);
+  assert.equal(mock.mock.callCount(),1);
+});

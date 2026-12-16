@@ -311,13 +311,13 @@ async function assess(target, signal, withActivity, get, privateMode = false) {
   return report;
 }
 
-// Fetch only public blobs, on demand, without session credentials or a proxy.
+// Fetch only public blobs, on demand, with an anonymous server fallback.
 export async function codeContext(report, signal) {
   if (report.privateMode || report.repository.private !== false) return {};
   const files = report.sourceFiles ?? [];
   const samples = await Promise.all(files.slice(0, 3).map(async ({path,sha}) => {
     try {
-      const {body} = await github("/repos/" + report.repository.full_name + "/git/blobs/" + sha, signal, null);
+      const {body} = await github("/repos/" + report.repository.full_name + "/git/blobs/" + sha, signal);
       const text = decodeReadme(body).slice(0, 1150);
       if (text && !text.includes("\0")) return {path,text};
     } catch { /* Missing blobs do not invalidate the metrics. */ }
