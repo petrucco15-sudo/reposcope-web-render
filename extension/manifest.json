@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "RepoScope",
   "description": "Оценка публичного репозитория GitHub, признаки тестов и результаты GitHub Actions по нажатию на значок.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "minimum_chrome_version": "116",
   "permissions": ["activeTab"],
   "host_permissions": ["https://api.github.com/*"],

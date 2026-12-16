@@ -97,3 +97,7 @@ main:has(#result:not([hidden])) .intro::before { display:none }
   .workspace .intro { padding-block:3rem 2rem }
   .workspace .lead { font-size:.95rem }
 }
+
+#ai-mention:not([hidden]) { display:block; margin:.3rem 0 .55rem }
+.ai-badge { display:inline-block; background:#ffdf57; color:#211900; padding:.23rem .65rem; border-radius:.45rem; font:800 .95rem/1.35 Manrope,system-ui,sans-serif }
+#ai-source { display:block; color:#d5dfef; font-size:.84rem; font-weight:500; margin-top:.32rem; overflow-wrap:anywhere }

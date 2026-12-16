@@ -157,6 +157,7 @@ function githubApiTarget(url) {
   const match = REPO_PATH.exec(path);
   const query = url.search;
   if (match && query === REPO_QUERIES.get(match[1] ?? "")) return path + query;
+  if (match?.[1] === "/contributors" && /^\?anon=1&per_page=100(?:&page=[23])?$/.test(query)) return path + query;
   if (match?.[1] === "/commits" && query === "?per_page=100") return path + query;
   if (match?.[1] === "/actions/runs" && url.searchParams.size === 3 &&
       url.searchParams.get("event") === "push" && url.searchParams.get("per_page") === "5") {

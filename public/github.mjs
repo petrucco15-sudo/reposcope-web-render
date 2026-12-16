@@ -94,11 +94,30 @@ function decodeReadme(contents) {
   if (typeof contents?.content !== "string" || contents.encoding !== "base64") return "";
   try {
     const base64 = contents.content.replace(/\s/g, "");
-    const bytes = Uint8Array.from(atob(base64.slice(0, 64000)), char => char.charCodeAt(0));
-    return new TextDecoder().decode(bytes).slice(0, 16000);
+    const bytes = Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+    return new TextDecoder().decode(bytes);
   } catch {
     return "";
   }
+}
+
+// A mention is evidence of a reference only. Keep it independent of Health Score.
+const aiTerms = /(?<![\p{L}\p{N}])(?:ии|ai|llms?|генеративн[а-яё]+ ии|искусственн[а-яё]+ интеллект[а-яё]*|нейро(?:сет[а-яё]*|нн[а-яё]+ сет[а-яё]*)|чат[- ]?гпт|гигачат|дипсик|artificial intelligence|neural networks?|large language models?|chat[- ]?gpt|open[- ]?ai|gpt(?:[- ]?[0-9][a-z0-9.]*)?|codex|copilot|claude|anthropic|gemini|deepseek|grok|giga[- ]?chat|яндекс[ -]?gpt|yandexgpt|qwen[0-9]*|ollama|llama[0-9]*|mistral[ -]?ai|perplexity|midjourney|stable diffusion|coderabbit(?:ai)?|tabnine|cursor[ .-](?:ai|agent|bot)|cursor(?=\[bot\])|aider|claude[ -]?code|githubcopilot|gemini[ -]?cli|hugging[ -]?face|grok[0-9]+|d[eé]vin[ -]?bot|windsurf|devin[ -]?ai|suno|dall[- ]?e|google antigravity)(?![\p{L}\p{N}])/iu;
+const aiAccount = /^(?:cursor|devin|sweep|jules|claude|chatgpt|codex|gemini|copilot)(?:[-_](?:agent|bot|ai|cli|code|coder|assistant|reviewer|swe))*\[bot\]$/i;
+
+export function aiMentions(readme, contributors) {
+  const sources = [];
+  const match = readme.match(aiTerms);
+  if (match) sources.push("README · " + match[0].slice(0, 60));
+  for (const user of contributors ?? []) {
+    const name = [user.login, user.name].find(value =>
+      typeof value === "string" && (aiAccount.test(value) || aiTerms.test(value)));
+    if (name) {
+      sources.push("Участники · " + name.slice(0, 80));
+      break;
+    }
+  }
+  return sources;
 }
 
 function searchCount(result) {
@@ -183,7 +202,7 @@ export async function analyze(target, signal, proxy = globalThis.location?.proto
           .then(async page => page ?? { ...await optional(get(base + "/commits?per_page=1"), {409: []}), partial: true })
       : optional(get(base + "/commits?per_page=1"), {409: []}),
     optional(get(base + "/languages")),
-    optional(get(base + "/contributors?anon=1&per_page=10")),
+    optional(get(base + "/contributors?anon=1&per_page=100")),
     optional(get(base + "/releases?per_page=5")),
     optional(get(base + "/readme"), {404: null}),
     repository.has_issues ? optional(get(search("issue"))) : null,
@@ -193,6 +212,18 @@ export async function analyze(target, signal, proxy = globalThis.location?.proto
   ]);
   if (signal.aborted) throw signal.reason;
   const head = commits?.body?.[0];
+  const readmeText = decodeReadme(readme?.body);
+  const mentions = aiMentions(readmeText, contributors?.body);
+  // Extra pages are optional and must never invalidate a completed assessment.
+  if (!mentions.length && contributors?.link?.includes('rel="next"') && !signal.aborted) {
+    const scanSignal = AbortSignal.any([signal, AbortSignal.timeout(2000)]);
+    for (let page = 2; page <= 3; page++) {
+      const extra = await optional(github(base + "/contributors?anon=1&per_page=100&page=" + page, scanSignal, proxy));
+      if (!extra) break;
+      mentions.push(...aiMentions("", extra.body));
+      if (mentions.length || !extra.link.includes('rel="next"')) break;
+    }
+  }
   const report = {
     repository,
     languages: languages?.body,
@@ -207,7 +238,8 @@ export async function analyze(target, signal, proxy = globalThis.location?.proto
     issueCount: searchCount(issues),
     pullCount: searchCount(pulls),
     hasReadme: readme ? Boolean(readme.body) : undefined,
-    readme: decodeReadme(readme?.body),
+    readme: readmeText.slice(0, 16000),
+    aiMentions: mentions,
     ci: summarizeRuns(runs?.body, repository.full_name),
     ...testEvidence(tree?.body),
   };

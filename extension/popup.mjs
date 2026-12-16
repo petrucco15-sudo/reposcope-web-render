@@ -26,6 +26,8 @@ async function check() {
     open.href = link.href;
     open.textContent = "Полный отчёт на сайте ↗";
     byId("name").textContent = repository.full_name;
+    byId("ai-mention").hidden = !report.aiMentions.length;
+    byId("ai-source").textContent = report.aiMentions.join(" · ");
     byId("score").textContent = score.total == null ? "—" : score.total + "/100";
     byId("score").style.setProperty("--score", (score.total ?? 0) + "%");
     byId("coverage").textContent = "Доступно данных · " + score.coverage + "%";

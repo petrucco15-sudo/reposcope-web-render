@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analyze, healthScore, parseTarget } from "../public/github.mjs";
+import { aiMentions, analyze, healthScore, parseTarget } from "../public/github.mjs";
 
 const now = Date.parse("2026-02-01T00:00:00Z");
 const base = {
@@ -140,4 +140,29 @@ test("a failed activity request falls back to the head without drawing a partial
   const report = await analyze(target, new AbortController().signal, null, true);
   assert.equal(report.commitSha, "abc");
   assert.equal(report.commitDates, undefined);
+});
+
+test("AI mentions use word boundaries, not arbitrary bots or substrings", () => {
+  for (const word of ["ИИ", "AI-powered", "нейросетями", "искусственного интеллекта", "ChatGPT", "GitHub Copilot", "GPT-4o", "DeepSeek", "Claude Code", "Gemini", "Cursor AI"]) {
+    assert.equal(aiMentions(word, []).length, 1, word);
+  }
+  for (const login of ["copilot-swe-agent[bot]", "claude[bot]", "cursor[bot]", "github-actions[bot]"]) {
+    assert.equal(aiMentions("", [{login}]).length, login === "github-actions[bot]" ? 0 : 1);
+  }
+  assert.deepEqual(aiMentions("main email available документации cursor: pointer", [{login:"dependabot[bot]"}]), []);
+  assert.equal(aiMentions("OpenAI", [{name:"Codex"}]).length, 2);
+});
+
+test("README and contributor markers leave all rating fields intact", async t => {
+  const data = {content:btoa("ordinary docs"), encoding:"base64"};
+  const users = [{login:"person"}];
+  mockGitHub(t, {"/repos/acme/demo/readme": data, "/repos/acme/demo/contributors":users});
+  const run = () => analyze(target, new AbortController().signal, null);
+  const original = await run();
+  assert.deepEqual(original.aiMentions, []);
+  data.content = btoa("x".repeat(52000) + " ChatGPT");
+  users[0].login = "copilot[bot]";
+  const marked = await run();
+  assert.equal(marked.aiMentions.length, 2);
+  assert.deepEqual(marked.score, original.score);
 });

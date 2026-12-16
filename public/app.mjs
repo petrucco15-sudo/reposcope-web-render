@@ -62,6 +62,7 @@ const formatNumber = value => Number.isFinite(value) ? number.format(value) : "�
 function snapshot(report) {
   const { repository, score, ci, hasTests, testPath, lastCommit, commitSha, issueCount, pullCount } = report;
   return {
+    aiMentions: report.aiMentions,
     name: repository.full_name, branch: repository.default_branch, checkedAt: report.checkedAt,
     commitSha, lastCommit, score, ci, hasTests, testPath, issueCount, pullCount,
     lastRelease: report.releases?.[0]?.published_at,
@@ -153,6 +154,7 @@ function renderHistory() {
       ["Ветка", r => r.branch],
       ["Коммит", r => String(r.commitSha ?? "—").slice(0, 8)],
       ["Health Score", r => r.score.total == null ? "—" : r.score.total + (r.score.preliminary ? " (предв.)" : "")],
+      ["Нейросети", r => Array.isArray(r.aiMentions) ? r.aiMentions.join(" · ") || "Не обнаружены" : "—"],
       ["Полнота", r => r.score.coverage + "%"],
       ["Звёзды", r => formatNumber(r.stars)],
       ["Последний коммит", r => formatDate(r.lastCommit)],
@@ -258,6 +260,8 @@ function renderReport(report) {
   }));
 
   const { score } = report;
+  element("ai-mention").hidden = !report.aiMentions.length;
+  element("ai-source").textContent = report.aiMentions.join(" · ");
   element("score-number").textContent = score?.total ?? "—";
   element("score-ring").style.setProperty("--score", (score?.total ?? 0) + "%");
   const rating = score.total == null ? "Без оценки" :

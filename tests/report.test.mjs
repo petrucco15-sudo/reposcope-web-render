@@ -39,7 +39,7 @@ global.fetch=async (url,options)=>{
  if(url.includes("/search"))body={incomplete_results:false,total_count:20};
  if(url.includes("/git/"))body={tree:[{type:"blob",path:"tests/test_hello.py"}]};
  if(url.includes("/actions"))body={workflow_runs:[{id:12,status:"completed",conclusion:"failure"}]};
- if(url.includes("/readme"))body={encoding:"base64",content:"QUJD"};
+ if(url.includes("/readme"))body={encoding:"base64",content:name==="a/b"?btoa("Claude Code"):"QUJD"};
  if(url.includes("/languages"))body={Python:20};
  if(url.includes("/contributors?"))body=[];
  if(url.includes("/releases?"))body=[{tag_name:"v1",published_at:"2026-01-15T12:00:00Z"}];
@@ -49,6 +49,8 @@ await import('../public/app.mjs');
 await wait(100);
 assert.equal(get('repo-title').textContent,'a/b');
 assert.match(get('status').textContent,/Готово/);
+assert.equal(get('ai-mention').hidden,false);
+assert.match(get('ai-source').textContent,/Claude/);
 const slider = get('live-chart').querySelector('input');
 assert.match(slider['aria-valuetext'], /· 1$/);
 slider.value = 0;
@@ -68,6 +70,9 @@ assert.equal(get('repo-title').textContent,'vitejs/vite');
 assert.equal(get('history').nodes[4].nodes[0].nodes.length,3);
 const saved = JSON.parse(localStorage['reposcope.history.web2']);
 assert.equal(saved.length,2);
+assert.equal(get('ai-mention').hidden,true);
+assert.equal(get('ai-source').textContent,'');
+assert.match(saved[1].aiMentions[0],/Claude/);
 assert.equal(saved[0].lastRelease,"2026-01-15T12:00:00Z");
 const comparison = get('history').nodes[4].nodes;
 for (const [label, expected] of [['Звёзды','90'], ['Успешные проверки','0 из 1'], ['Последний релиз',new Intl.DateTimeFormat("ru",{dateStyle:"medium"}).format(Date.parse(saved[0].lastRelease))]]) {
