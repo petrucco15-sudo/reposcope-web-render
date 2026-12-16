@@ -129,7 +129,8 @@ async function modelAnswer(choice, source, question, context) {
       const response = await fetch(base + "/chat/completions", {
         method:"POST", redirect:"error", signal,
         headers:{"Content-Type":"application/json",Authorization:"Bearer "+key},
-        body: JSON.stringify({model, max_tokens:code ? 1500 : id==="flash" ? 600 : 900,
+        body: JSON.stringify({model, max_tokens:code ? 1500 : id==="flash" ? 1100 : 1250,
+          ...(provider==="Cloudflare" ? {chat_template_kwargs:{enable_thinking:false}} : {}),
           ...(id==="deep" ? {reasoning_effort:"low"} : {}),
           ...(id==="architecture" ? {reasoning_effort:"low",reasoning_format:"hidden"} : {}),
           messages:[
@@ -138,14 +139,18 @@ async function modelAnswer(choice, source, question, context) {
           ]})
       });
       if (!response.ok) {
-        await response.body?.cancel();
+        const failure = await response.json().catch(()=>({}));
+        console.warn("AI upstream",id,response.status,Number(failure?.errors?.[0]?.code ?? failure?.error?.code));
         if ([402,429].includes(response.status)) return {status:429,error:"Лимит провайдера исчерпан. Выберите другого провайдера или повторите позже."};
         throw new Error();
       }
       const result = JSON.parse(new TextDecoder().decode(await readLimited(response,128*1024)));
       const item = result.choices?.[0];
       const answer = item?.message?.content?.replace(/<think>[\s\S]*?(<\/think>|$)/gi,"").trim();
-      if (!answer) throw new Error();
+      if (!answer) {
+        console.warn("AI empty",id,item?.finish_reason,result.usage?.completion_tokens, Object.keys(result));
+        throw new Error();
+      }
       if (item.finish_reason==="length") return {answer:answer+"\n\nОтвет сокращён по лимиту модели."};
       if (!question.trim()) {
         if (aiResults.size>=128) aiResults.delete(aiResults.keys().next().value);
