@@ -63,3 +63,50 @@ test("OAuth binds state and PKCE, isolates sessions and invalidates logout",asyn
   await send("logout",sid,"POST");
   assert.equal((await send("analyze",sid,"POST","alex/test")).status,401);
 });
+
+test("two accounts use only their own quota, including profile and code, with no guest fallback", async t=>{
+  const send=harness({...env,GITHUB_PUBLIC_TOKEN:"never-use"});
+  const calls=[];
+  let hidden=false;
+  t.mock.method(globalThis,"fetch",async(url,opts)=>{
+    if(url.endsWith("/login/oauth/access_token")) return Response.json({token_type:"bearer",access_token:"user-"+opts.body.get("code")});
+    const auth=opts.headers.Authorization;
+    calls.push(auth);
+    const path=new URL(url).pathname;
+    if(path==="/user")return Response.json({login:auth.split("-")[1]});
+    if(path==="/users/org/repos")return Response.json([{private:false,visibility:"public",full_name:"org/demo"},{private:true,full_name:"org/hidden"}]);
+    if(path==="/repos/org/limited")return Response.json({}, {status:403,headers:{"x-ratelimit-remaining":"0"}});
+    if(path==="/repos/org/demo")return Response.json({full_name:"org/demo",private:hidden,visibility:hidden?"private":"public"});
+    if(path.endsWith("trees/HEAD"))return Response.json({tree:[{type:"blob",size:20,path:"main.js",sha:"a".repeat(40)}]});
+    if(path.includes("/git/blobs/"))return Response.json({encoding:"base64",content:btoa("const ok = true;")});
+    return Response.json([]);
+  });
+  async function login(name){
+    const start=await send("github?mode=public");
+    const state=new URL(start.headers.Location).searchParams.get("state");
+    const done=await send("github/callback?code="+name+"&state="+state,start.headers["Set-Cookie"].split(";")[0]);
+    assert.equal(done.headers.Location,"/analyzer?login=public");
+    return done.headers["Set-Cookie"][1].split(";")[0];
+  }
+  const a=await login("alice"),b=await login("bob");
+  for (const [sid,name] of [[a,"alice"],[b,"bob"]]) {
+    calls.length=0;
+    assert.equal((await send("public","","POST","org/demo")).status,401);
+    assert.equal((await send("code",sid,"POST","org/demo")).status,409);
+    assert.equal(calls.length,0);
+    assert.deepEqual((await send("profile",sid,"POST","org:1")).data.repositories,["org/demo"]);
+    const report=await send("public",sid,"POST","org/demo");
+    assert.equal(report.data.privateMode,false);
+    assert(!JSON.stringify(report.data).includes("user-"+name));
+    assert.equal((await send("code",sid,"POST","org/demo")).data.snippets.length,1);
+    assert(calls.length>5 && calls.every(v=>v==="Bearer user-"+name));
+    calls.length=0;
+    assert.equal((await send("public",sid,"POST","org/limited")).status,429);
+    assert.deepEqual(calls,["Bearer user-"+name]);
+  }
+  hidden=true;
+  calls.length=0;
+  assert.equal((await send("code",a,"POST","org/demo")).status,404);
+  assert.equal((await send("public",b,"POST","org/demo")).status,404);
+  assert.deepEqual(calls,["Bearer user-alice","Bearer user-bob"]);
+});

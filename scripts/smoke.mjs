@@ -94,7 +94,7 @@ for (const path of paths) {
 }
 assert.equal((await (await request("/api/health")).json()).status, "ok");
 assert.equal(typeof (await (await request("/api/ai")).json()).enabled, "boolean");
-await request("/api/github/unsupported", 400);
+await request("/api/github/unsupported", 410);
 await request("/does-not-exist", 404);
 console.log("OK — ресурсы, API, обработка неизвестных адресов");
 

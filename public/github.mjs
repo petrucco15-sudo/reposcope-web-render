@@ -33,33 +33,19 @@ class GitHubError extends Error {
   }
 }
 
-async function github(path, signal, proxy = globalThis.location?.protocol === "file:" ? null : "/api/github", token) {
+async function github(path, signal, token) {
   const headers = { Accept: "application/vnd.github+json" };
   if (token) headers.Authorization = "Bearer " + token;
   let response;
   try {
     response = await fetch(API + path, {
       headers,
-      ...(token ? { redirect: "error", cache: "no-store", credentials: "omit", referrerPolicy: "no-referrer" } : {}),
+      credentials: "omit", referrerPolicy: "no-referrer",
+      ...(token ? {redirect:"error",cache:"no-store"} : {}),
       signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
     });
   } catch (error) {
     if (signal.aborted) throw error;
-  }
-
-  const retry = !response || [429, 451].includes(response.status) || response.status >= 500 ||
-    (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0") ||
-    (response.status !== 204 && !response.headers.get("content-type")?.includes("json"));
-  if (!token && retry && proxy) {
-    try {
-      response = await fetch(proxy + path, {
-        headers, signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
-      });
-      if (response.status !== 204 && !response.headers.get("content-type")?.includes("json")) throw new Error();
-    } catch (error) {
-      if (signal.aborted) throw error;
-      throw new Error("Не удалось связаться с GitHub. Повторите запрос позже.");
-    }
   }
 
   if (!response) throw new Error("Не удалось связаться с GitHub.");
@@ -80,17 +66,9 @@ async function github(path, signal, proxy = globalThis.location?.protocol === "f
   return { body: await response.json(), link: response.headers.get("link") ?? "" };
 }
 
-export async function listRepos(owner, page, signal) {
-  const { body, link } = await github("/users/" + owner + "/repos?sort=pushed&per_page=30&page=" + page, signal);
-  return { repositories: body.map(repo => repo.full_name), hasNext: link.includes('rel="next"') };
-}
-
-async function optional(promise, missing = {}) {
-  try {
-    return await promise;
-  } catch (error) {
-    return error.status in missing ? { body: missing[error.status], link: "" } : null;
-  }
+export async function listRepos(owner, page, signal, token) {
+  const { body, link } = await github("/users/" + owner + "/repos?sort=pushed&per_page=30&page=" + page, signal, token);
+  return { repositories: body.filter(repo => !token || (repo.private === false && repo.visibility === "public")).map(repo => repo.full_name), hasNext: link.includes('rel="next"') };
 }
 
 function decodeReadme(contents) {
@@ -230,18 +208,32 @@ export function healthScore(report, now = Date.now()) {
   return { version: "web-2", total, coverage, preliminary: coverage < 100, breakdown, warnings };
 }
 
-export async function analyze(target, signal, proxy = globalThis.location?.protocol === "file:" ? null : "/api/github", withActivity = false) {
-  return assess(target, signal, withActivity, (path, deadline = signal) => github(path, deadline, proxy));
+export async function analyze(target, signal, withActivity = false) {
+  return assess(target, signal, withActivity, (path, deadline = signal) => github(path, deadline));
 }
 
-
-export function analyzeSession(target, signal, token) {
+export function analyzeSession(target, signal, token, privateMode = true) {
   if (!token || !target.repo) throw new Error("Нет доступа к проекту.");
-  return assess(target, signal, true, (path, deadline = signal) => github(path, deadline, null, token), true);
+  return assess(target, signal, true, (path, deadline = signal) => github(path, deadline, token), privateMode, true);
 }
 
-async function assess(target, signal, withActivity, get, privateMode = false) {
+function requirePublic(repository, target) {
+  if (repository.private !== false || repository.visibility !== "public" ||
+      repository.full_name?.toLowerCase() !== (target.owner+"/"+target.repo).toLowerCase()) {
+    throw Object.assign(new Error("Выберите приватный режим."), {status:404});
+  }
+}
+
+export async function publicCodeSession(target, files, signal, token) {
+  if (!token || !target.repo || !files?.length) throw Object.assign(new Error("Нет файлов."), {status:404});
+  const {body} = await github("/repos/"+target.owner+"/"+target.repo, signal, token);
+  requirePublic(body,target);
+  return codeContext({repository:body, sourceFiles:files},signal,token);
+}
+
+async function assess(target, signal, withActivity, get, privateMode = false, authenticated = false) {
   const { body: repository } = await get("/repos/" + target.owner + "/" + target.repo);
+  if (authenticated && !privateMode) requirePublic(repository,target);
   if (!privateMode && (repository.private || repository.visibility === "internal")) {
     throw new Error("Выберите режим «Приватный репозиторий».");
   }
@@ -250,10 +242,19 @@ async function assess(target, signal, withActivity, get, privateMode = false) {
   const search = type => "/search/issues?per_page=1&q=" +
     encodeURIComponent("repo:" + repository.full_name + " is:open is:" + type);
   const branch = repository.default_branch;
+  let rateLimited = false;
+  async function optional(promise, missing = {}) {
+    try {
+      return await promise;
+    } catch (error) {
+      if (error.rateLimited) rateLimited = true;
+      return error.status in missing ? { body: missing[error.status], link: "" } : null;
+    }
+  }
   const [commits, languages, contributors, releases, readme, issues, pulls, runs, tree] = await Promise.all([
     withActivity
       ? optional(get(base + "/commits?per_page=100"), {409: []})
-          .then(async page => page ?? { ...await optional(get(base + "/commits?per_page=1"), {409: []}), partial: true })
+          .then(async page => page || rateLimited || signal.aborted ? page : { ...await optional(get(base + "/commits?per_page=1"), {409: []}), partial: true })
       : optional(get(base + "/commits?per_page=1"), {409: []}),
     optional(get(base + "/languages")),
     optional(get(base + "/contributors?anon=1&per_page=100")),
@@ -269,7 +270,7 @@ async function assess(target, signal, withActivity, get, privateMode = false) {
   const readmeText = decodeReadme(readme?.body);
   const mentions = aiMentions(readmeText, contributors?.body);
   // Extra pages are optional and must never invalidate a completed assessment.
-  if (!mentions.length && contributors?.link?.includes('rel="next"') && !signal.aborted) {
+  if (!rateLimited && !mentions.length && contributors?.link?.includes('rel="next"') && !signal.aborted) {
     const scanSignal = AbortSignal.any([signal, AbortSignal.timeout(2000)]);
     for (let page = 2; page <= 3; page++) {
       const extra = await optional(get(base + "/contributors?anon=1&per_page=100&page=" + page, scanSignal));
@@ -279,6 +280,7 @@ async function assess(target, signal, withActivity, get, privateMode = false) {
     }
   }
   const report = {
+    rateLimited,
     privateMode,
     repository,
     languages: languages?.body,
@@ -311,13 +313,13 @@ async function assess(target, signal, withActivity, get, privateMode = false) {
   return report;
 }
 
-// Fetch only public blobs, on demand, with an anonymous server fallback.
-export async function codeContext(report, signal) {
+// Guests fetch directly. The server supplies a token only after confirming public visibility.
+export async function codeContext(report, signal, token) {
   if (report.privateMode || report.repository.private !== false) return {};
   const files = report.sourceFiles ?? [];
   const samples = await Promise.all(files.slice(0, 3).map(async ({path,sha}) => {
     try {
-      const {body} = await github("/repos/" + report.repository.full_name + "/git/blobs/" + sha, signal);
+      const {body} = await github("/repos/" + report.repository.full_name + "/git/blobs/" + sha, signal, token);
       const text = decodeReadme(body).slice(0, 1150);
       if (text && !text.includes("\0")) return {path,text};
     } catch { /* Missing blobs do not invalidate the metrics. */ }

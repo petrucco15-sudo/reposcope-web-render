@@ -117,3 +117,6 @@ main:has(#result:not([hidden])) .intro::before { display:none }
 
 /* Do not capture private reports in cross-document transition snapshots. */
 @view-transition { navigation:none }
+
+#public-account { justify-content:flex-start; font-size:.9rem; color:#c3d2e8 }
+#public-login { color:#91bbff; text-underline-offset:.2rem }

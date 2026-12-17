@@ -252,8 +252,8 @@ function renderReport(report) {
   ].filter(Boolean).join(" · ");
 
   const metrics = [
-    ["Звёзды", number.format(repo.stargazers_count)],
-    ["Форки", number.format(repo.forks_count)],
+    ["Звёзды", formatNumber(repo.stargazers_count)],
+    ["Форки", formatNumber(repo.forks_count)],
     ["Открытые issues", repo.has_issues === false ? "Отключены" : formatNumber(report.issueCount)],
     ["Открытые PR", formatNumber(report.pullCount)],
     ["Последний коммит", formatDate(report.lastCommit)],
@@ -272,7 +272,7 @@ function renderReport(report) {
   const rating = score.total == null ? "Без оценки" :
     (score.preliminary ? "Предварительно " : "") + score.total + " из 100";
   element("score-caption").textContent = rating + ". Полнота анализа " + score.coverage +
-    "%. Методика " + score.version + ".";
+    "%.";
   renderRows("score-breakdown", score.breakdown.map(([label, points, max, explanation]) => {
     const title = textNode("span", label);
     if (explanation) title.append(textNode("small", explanation));
@@ -283,7 +283,7 @@ function renderReport(report) {
   renderLanguages(report.languages);
   renderRows("contributors", (report.contributors ?? []).slice(0, 5).map(user => [
     user.login ? githubLink(user.login, "https://github.com/" + encodeURIComponent(user.login)) : textNode("span", user.name ?? "Без имени"),
-    textNode("span", number.format(user.contributions) + " комм."),
+    textNode("span", formatNumber(user.contributions) + " комм."),
   ]), report.contributors ? "Нет данных об участниках." : "GitHub не предоставил список участников.");
   renderRows("releases", (report.releases ?? []).map(release => [
     githubLink(release.name || release.tag_name, "https://github.com/" + repo.full_name +
@@ -319,7 +319,9 @@ function renderLanguages(languages) {
 
 async function loadProfilePage(signal) {
   const activeProfile = profile;
-  const page = await listRepos(activeProfile.owner, activeProfile.page, signal);
+  const page = account?.login
+    ? await authRequest("profile",activeProfile.owner+":"+activeProfile.page,signal)
+    : await listRepos(activeProfile.owner, activeProfile.page, signal);
   signal.throwIfAborted();
   if (activeProfile !== profile) return;
   for (const repo of page.repositories) options.add(new Option(repo, repo));
@@ -347,17 +349,22 @@ async function authRequest(path, body, signal) {
     method: path === "session" ? "GET" : "POST", cache:"no-store", redirect:"error",
     headers:{"X-RepoScope":"1"}, body, signal:signal || AbortSignal.timeout(20000),
   });
-  const data = await response.json();
+  const data = await response.json().catch(() => null);
+  if (!data) throw new Error("Сервис временно недоступен.");
   if (response.status === 401) showAccount({...account, login:null});
-  if (!response.ok) throw new Error(data.error || "Не удалось связаться с GitHub.");
+  if (!response.ok) throw Object.assign(new Error(data.error || "Не удалось связаться с GitHub."),{status:response.status});
   return data;
 }
 
 function showAccount(data) {
   account = data;
+  element("github-quota").textContent = data.login ? "Лимит GitHub · @" + data.login : "Без входа действует лимит вашего IP.";
+  element("public-login").hidden = !data.enabled || !!data.login;
+  element("public-logout").hidden = !data.login;
   element("account").hidden = !data.enabled;
   element("signed-in").hidden = !data.login;
   if (data.enabled) element("sign-in").href = "/auth/github";
+  if (data.enabled) element("public-login").href = "/auth/github?mode=public";
   element("sign-in").hidden = !!data.login;
   element("account-name").textContent = data.login ? "@" + data.login : "";
   element("my-projects").replaceChildren();
@@ -390,24 +397,25 @@ element("my-projects").addEventListener("change", event => {
   if (input.value) run.focus();
 });
 element("reload-projects").addEventListener("click", listProjects);
+element("public-logout").addEventListener("click", () => element("sign-out").click());
 element("sign-out").addEventListener("click", async () => {
   analysisRequest?.abort();
   try {
     await authRequest("logout");
     location.replace("/analyzer");
-  } catch { status("project-status", "Не удалось выйти. Повторите попытку.", true); }
+  } catch { status("status", "Не удалось выйти. Повторите попытку.", true); }
 });
 
 async function initAccount() {
   if (location.protocol !== "https:" && location.hostname !== "localhost") return;
   const outcome = new URLSearchParams(location.search).get("login");
   try {
-    const data = await authRequest("session");
+    const data = await authRequest("session", undefined, AbortSignal.timeout(5000));
     if (!data.enabled) return;
     showAccount(data);
     if (outcome) {
       history.replaceState(null,"","/analyzer");
-      setPrivateMode(true);
+      setPrivateMode(outcome!=="public");
       if (!data.login) status("status","Вход не завершён. Попробуйте ещё раз.",true);
     } else if (privateToggle.checked) void listProjects();
   } catch { /* Keep the unavailable notice visible. */ }
@@ -415,7 +423,15 @@ async function initAccount() {
 
 function setPrivateMode(enabled) {
   privateToggle.checked = enabled;
+  element("public-account").hidden = enabled;
   input.setCustomValidity?.("");
+  if (enabled && currentReport && !currentReport.privateMode) {
+    aiRequest?.abort();
+    clearAnswer();
+    element("question").value = "";
+    currentReport = null;
+    result.hidden = true;
+  }
   if (enabled && account?.login) void listProjects();
   element("private-access").hidden = !enabled;
   input.placeholder = enabled ? "Владелец/проект или ссылка на GitHub" : publicPlaceholder;
@@ -434,7 +450,7 @@ function leavePrivateMode() {
   }
 }
 setPrivateMode(false);
-void initAccount();
+const accountReady = initAccount();
 privateToggle.addEventListener("change", () => {
   if (privateToggle.checked) setPrivateMode(true);
   else leavePrivateMode();
@@ -474,6 +490,8 @@ async function search(value, privateMode = false) {
   run.disabled = true;
   status("status", "Загружаем данные из GitHub…");
   try {
+    await accountReady;
+    signal.throwIfAborted();
     const target = parseTarget(value);
     if (privateMode && !target.repo) throw new Error("Укажите владельца и название проекта, например owner/repo.");
     if (!target.repo) {
@@ -482,8 +500,9 @@ async function search(value, privateMode = false) {
       if (!pick.hidden) options.focus();
       return;
     }
-    const report = !privateMode ? await analyze(target, signal, undefined, true)
-      : await authRequest("analyze", target.owner + "/" + target.repo, signal);
+    const report = privateMode || account?.login
+      ? await authRequest(privateMode ? "analyze" : "public", target.owner + "/" + target.repo, signal)
+      : await analyze(target, signal, true);
     signal.throwIfAborted();
     if (analysisRequest !== controller) return;
     report.checkedAt = new Date().toISOString();
@@ -502,7 +521,7 @@ async function search(value, privateMode = false) {
       try { history.replaceState(null, "", url); } catch { /* The report is still usable. */ }
     }
     element("analysis").scrollIntoView({ block: "start" });
-    status("status", "Готово. Отчёт по " + report.repository.full_name + " ниже.");
+    status("status", report.rateLimited ? "Часть данных недоступна из-за лимита GitHub." : "Готово.");
     if (privateMode) {
       element("repo-info").textContent = "Приватный режим · Без истории и ИИ · " + element("repo-info").textContent;
       result.scrollIntoView({ block: "start" });
@@ -514,7 +533,7 @@ async function search(value, privateMode = false) {
     pick.hidden = true;
     const message = !privateMode && error.status === 404
       ? "Публичный проект или профиль не найден. Проверьте ссылку или выберите «Приватный репозиторий»."
-      : error.message;
+      : error instanceof SyntaxError || error instanceof TypeError ? "Не удалось получить данные проекта." : error.message;
     status("status", signal.aborted ? "GitHub не ответил вовремя. Повторите запрос." : message, true);
   } finally {
     if (analysisRequest === controller) {
@@ -572,7 +591,18 @@ function modelInfo() {
   element("ai-data").textContent = (selected?.provider ?? "Провайдер") + " получит вопрос, метрики и начало публичного README." + extra;
   return selected;
 }
-modelSelect.addEventListener("change", modelInfo);
+function clearAnswer() {
+  answer.hidden = true;
+  answer.textContent = "";
+  status("ai-status", "");
+}
+modelSelect.addEventListener("change", () => {
+  clearAnswer();
+  modelInfo();
+});
+element("question").addEventListener("input", () => {
+  if (!answer.hidden) clearAnswer();
+});
 element("ai-stop").addEventListener("click", () => {
   aiRequest?.abort();
   status("ai-status","Ожидание остановлено.");
@@ -580,7 +610,7 @@ element("ai-stop").addEventListener("click", () => {
 
 async function loadAiStatus() {
   element("ai-stop").hidden = true;
-  modelSelect.disabled = false;
+  modelSelect.disabled = element("question").disabled = false;
   const controller = new AbortController();
   aiRequest = controller;
   answer.hidden = true;
@@ -616,12 +646,17 @@ aiForm.addEventListener("submit", async event => {
   answer.hidden = true;
   answer.textContent = "";
   const selected = modelInfo();
-  const start = performance.now();
+  element("question").disabled = true;
   modelSelect.disabled = true;
   element("ai-stop").hidden = false;
   status("ai-status", selected?.code ? "Читаем публичные исходники…" : "Модель готовит ответ…");
   try {
-    const source = selected?.code ? await codeContext(report, controller.signal) : {};
+    let source = {};
+    if (selected?.code && report.sourceFiles?.length) {
+      source = account?.login
+        ? await authRequest("code",report.repository.full_name,controller.signal)
+        : await codeContext(report, controller.signal);
+    }
     controller.signal.throwIfAborted();
     if (selected?.code && !source.snippets?.length) {
       status("ai-status", "Нет доступных фрагментов кода. Выберите обзор по метрикам или попробуйте позже. Запрос к ИИ не отправлен.", true);
@@ -645,7 +680,7 @@ aiForm.addEventListener("submit", async event => {
           stars: report.repository.stargazers_count,
           languages: Object.keys(report.languages ?? {}).slice(0, 15),
           score: report.score,
-          contributorsInSampleUpTo10: report.contributorCount,
+          contributorsInSampleUpTo100: report.contributorCount,
           ci: report.ci,
           hasTests: report.hasTests,
           archived: report.repository.archived,
@@ -657,19 +692,22 @@ aiForm.addEventListener("submit", async event => {
         },
       }),
     });
-    const data = await response.json();
-    if (controller.signal.aborted) return;
-    if (!response.ok) throw new Error(data.error);
+    const data = await response.json().catch(() => null);
+    if (controller.signal.aborted || currentReport !== report) return;
+    if (!response.ok || typeof data?.answer !== "string" || !data.answer.trim()) {
+      status("ai-status", data?.error || "Не удалось получить ответ. Попробуйте позже.", true);
+      return;
+    }
     answer.textContent = data.answer;
     answer.hidden = false;
-    const elapsed = ((performance.now()-start)/1000).toFixed(1);
-    const details = selected?.code ? " · Фрагментов кода: " + (source.snippets?.length ?? 0) : "";
-    status("ai-status", (selected?.label ?? "Ответ получен") + " · " + elapsed + " с" + (data.cached ? " · Из кеша" : "") + details);
+    status("ai-status", selected?.code ? "Проверено фрагментов кода: " + source.snippets.length : "");
   } catch (error) {
-    if (!controller.signal.aborted) status("ai-status", error.message || "Не удалось получить ответ.", true);
+    if (!controller.signal.aborted) status("ai-status", error.name==="TimeoutError"
+      ? "Время ожидания истекло. Попробуйте позже."
+      : error.status ? error.message : "Не удалось получить ответ. Проверьте соединение.", true);
   } finally {
     if (aiRequest === controller) {
-      button.disabled = modelSelect.disabled = false;
+      button.disabled = modelSelect.disabled = element("question").disabled = false;
       element("ai-stop").hidden = true;
     }
   }
@@ -693,5 +731,5 @@ function showActivity(report) {
 const requestedRepo = new URLSearchParams(location.search).get("repo");
 if (requestedRepo && requestedRepo.length <= input.maxLength) {
   input.value = requestedRepo;
-  void search(requestedRepo);
+  void accountReady.then(() => { if (!analysisRequest && input.value === requestedRepo && !privateToggle.checked) return search(requestedRepo); });
 }

@@ -80,4 +80,23 @@ for (const [label, expected] of [['Звёзды','90'], ['Успешные пр�
 }
 submit('slow/test');get('cancel-analysis').click();await wait(900);
 assert.equal(get('status').textContent,'Анализ отменён.');
-console.log("report tests pass")
+const fixture = global.fetch;
+global.fetch = async (url, opts) => {
+  if (url !== "/api/ai") return fixture(url,opts);
+  if (opts.method === "POST") return Response.json({answer:"Проверено",usage:123,debug:"internal"});
+  return Response.json({enabled:true,models:[{id:"flash",label:"GLM",provider:"Cloudflare",code:false}]});
+};
+submit('a/b');
+await wait(100);
+get('ai-model').value='flash';
+const ask = () => get('ai-form').listeners.submit({preventDefault(){}});
+await ask();
+assert.equal(get('ai-answer').textContent,'Проверено');
+assert.equal(get('ai-status').textContent,'');
+get('ai-model').listeners.change();
+assert.equal(get('ai-answer').textContent,'');
+await ask();
+get('question').listeners.input();
+assert.equal(get('ai-answer').hidden,true);
+assert.equal(get('ai-answer').textContent,'');
+console.log("report tests pass");

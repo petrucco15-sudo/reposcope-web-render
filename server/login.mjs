@@ -1,5 +1,5 @@
 import { randomBytes, createHash } from "node:crypto";
-import { parseTarget, analyzeSession } from "../public/github.mjs";
+import { parseTarget, analyzeSession, listRepos, publicCodeSession } from "../public/github.mjs";
 
 const nonce = () => randomBytes(32).toString("base64url");
 const cookie = (key, value, age) =>
@@ -32,7 +32,7 @@ export function createLogin(env) {
       method:"GET", redirect:"error", cache:"no-store", signal:AbortSignal.timeout(8000),
       headers:{Accept:"application/vnd.github+json","User-Agent":"RepoScope",Authorization:"Bearer " + token},
     });
-    if (!response.ok) throw Object.assign(new Error("GitHub"),{status:response.status});
+    if (!response.ok) throw Object.assign(new Error("GitHub"),{status:response.status,rateLimited:response.status===403 && response.headers.get("x-ratelimit-remaining")==="0"});
     return response.json();
   }
 
@@ -51,7 +51,7 @@ export function createLogin(env) {
     if (path === "/auth/github" && req.method === "GET") {
       if (pending.size >= 1000) return send(429,{error:"Повторите вход позже."});
       const state = nonce(), verifier = nonce(), key = nonce();
-      pending.set(key,{state,verifier,until:Date.now()+600000});
+      pending.set(key,{state,verifier,publicLogin:url.searchParams.get("mode")==="public",until:Date.now()+600000});
       const params = new URLSearchParams({client_id:id,redirect_uri:callback,state,
         code_challenge_method:"S256",code_challenge:createHash("sha256").update(verifier).digest("base64url")});
       return go("https://github.com/login/oauth/authorize?"+params,cookie("rs-login",key,600));
@@ -79,7 +79,7 @@ export function createLogin(env) {
         const key = nonce();
         sessions.delete(sid);
         sessions.set(key,{login:user.login,token:data.access_token,until:Date.now()+ttl*1000});
-        return go("/analyzer?login=ok",[clear,cookie("reposcope",key,ttl)]);
+        return go(entry.publicLogin ? "/analyzer?login=public" : "/analyzer?login=ok",[clear,cookie("reposcope",key,ttl)]);
       } catch { return fail(); }
     }
     if (req.method !== "POST" || req.headers.origin !== origin || req.headers["x-reposcope"] !== "1") {
@@ -105,23 +105,39 @@ export function createLogin(env) {
           for (const repo of page.repositories) if (repo.private) projects.push(repo.full_name);
         }
         result = {projects:projects.sort()};
-      } else if (path === "/auth/analyze") {
+      } else if (["/auth/analyze","/auth/public","/auth/profile","/auth/code"].includes(path)) {
         let raw = "";
         for await (const chunk of req) {
           if (raw.length + chunk.length > 512) return send(413,{error:"Слишком длинная ссылка."});
           raw += chunk;
         }
-        let target;
-        try { target = parseTarget(raw); } catch {}
-        if (!target?.repo) return send(400,{error:"Укажите владельца и проект."});
         const controller = new AbortController();
         res.on("close",()=>controller.abort());
-        result = await analyzeSession(target,AbortSignal.any([controller.signal,AbortSignal.timeout(16000)]),session.token);
+        const signal = AbortSignal.any([controller.signal,AbortSignal.timeout(16000)]);
+        if (path === "/auth/profile") {
+          const match = /^([a-zA-Z0-9][a-zA-Z0-9-]{0,38}):([1-9]\d{0,3})$/.exec(raw);
+          if (!match) return send(400,{error:"Проверьте имя профиля."});
+          result = await listRepos(match[1],Number(match[2]),signal,session.token);
+        } else {
+          let target;
+          try { target = parseTarget(raw); } catch {}
+          if (!target?.repo) return send(400,{error:"Укажите владельца и проект."});
+          const name = target.owner+"/"+target.repo;
+          if (path === "/auth/code") {
+            if (session.publicReport?.name !== name) return send(409,{error:"Сначала обновите публичный отчёт."});
+            result = await publicCodeSession(target, session.publicReport.files, signal, session.token);
+          } else {
+            const privateMode = path === "/auth/analyze";
+            result = await analyzeSession(target,signal,session.token,privateMode);
+            if (!privateMode) session.publicReport = {name:result.repository.full_name,files:result.sourceFiles || []};
+          }
+        }
       } else return send(404,{});
       if (sessions.get(sid) !== session || session.until <= Date.now()) return expired();
       return send(200,result);
     } catch (e) {
       if (e.status === 401) { sessions.delete(sid); return expired(); }
+      if (e.rateLimited || e.status===429) return send(429,{error:"Лимит вашего аккаунта GitHub исчерпан. Попробуйте позже."});
       if (e.status === 404 || e.status === 403) return send(e.status,{error:"Проверьте ссылку и разрешите RepoScope доступ к проекту на GitHub."});
       return send(502,{error:"GitHub не ответил. Повторите попытку."});
     } finally { session.busy = false; }

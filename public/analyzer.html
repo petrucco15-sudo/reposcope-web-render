@@ -19,6 +19,11 @@
       <h1 id="heading">Анализатор репозиториев</h1>
       <p class="lead">Вставьте ссылку на проект GitHub или выберите публичный репозиторий из профиля.</p>
       <form id="lookup" class="lookup" autocomplete="off">
+        <div class="account-row" id="public-account">
+          <span id="github-quota">Без входа действует лимит вашего IP.</span>
+          <a id="public-login" hidden>Войти через GitHub</a>
+          <button type="button" class="outline" id="public-logout" hidden>Выйти</button>
+        </div>
         <label class="private-toggle"><input type="checkbox" id="private-mode" aria-controls="private-access"> Приватный репозиторий</label>
         <label class="sr" for="repository">Ссылка на GitHub или имя репозитория</label>
         <div class="lookup-row search">

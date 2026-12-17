@@ -95,13 +95,10 @@ test("truncated tree and inaccessible runs remain unknown", async t => {
   assert.equal(result.score.total, null);
 });
 
-test("rate limit uses the server once, retry can be disabled", async t => {
-  const calls = mockGitHub(t, { "/repos/acme/demo": 429, "/api/github/repos/acme/demo": responses["/repos/acme/demo"],
-    "/repos/acme/demo/git/trees/HEAD": { truncated: false, tree: [] } });
-  const result = await analyze(target, new AbortController().signal);
-  assert.equal(result.hasTests, false);
-  assert.equal(calls.filter(url => url.startsWith("/api/github/")).length, 1);
-  await assert.rejects(analyze(target, new AbortController().signal, null), /Лимит/);
+test("guest quota exhaustion never retries through Render", async t => {
+  const calls = mockGitHub(t, { "/repos/acme/demo": 429 });
+  await assert.rejects(analyze(target, new AbortController().signal), /Лимит/);
+  assert.deepEqual(calls,["https://api.github.com/repos/acme/demo"]);
 });
 
 test("oversized tree or broken README does not hide the rest of the report", async t => {
@@ -124,10 +121,10 @@ test('unclassified license is reported as unknown', () => {
 test("activity uses the latest 100 commits and keeps the original score", async t => {
   const calls = mockGitHub(t, {});
   const signal = new AbortController().signal;
-  const report = await analyze(target, signal, null, true);
+  const report = await analyze(target, signal, true);
   assert.deepEqual(report.commitDates, [base.lastCommit]);
   assert.ok(calls.some(url => url.endsWith("/commits?per_page=100")));
-  const original = await analyze(target, signal, null);
+  const original = await analyze(target, signal);
   assert.deepEqual(report.score, original.score);
   assert.equal(original.commitDates, undefined);
 });
@@ -137,7 +134,7 @@ test("a failed activity request falls back to the head without drawing a partial
     if (url.endsWith("/commits?per_page=100")) return Response.json({}, {status: 500});
     return Response.json(responses[new URL(url).pathname] ?? {});
   });
-  const report = await analyze(target, new AbortController().signal, null, true);
+  const report = await analyze(target, new AbortController().signal, true);
   assert.equal(report.commitSha, "abc");
   assert.equal(report.commitDates, undefined);
 });
@@ -157,7 +154,7 @@ test("README and contributor markers leave all rating fields intact", async t =>
   const data = {content:btoa("ordinary docs"), encoding:"base64"};
   const users = [{login:"person"}];
   mockGitHub(t, {"/repos/acme/demo/readme": data, "/repos/acme/demo/contributors":users});
-  const run = () => analyze(target, new AbortController().signal, null);
+  const run = () => analyze(target, new AbortController().signal);
   const original = await run();
   assert.deepEqual(original.aiMentions, []);
   data.content = btoa("x".repeat(52000) + " ChatGPT");
@@ -186,4 +183,12 @@ test("Russian declensions and slang work in README and contributor names", () =>
   }
   assert.deepEqual(aiMentions("Курсор мыши, нейрон мозга, Гражданский кодекс, Алиса в стране чудес, документации, вайб, пилот, сети связи", []), []);
   assert.deepEqual(aiMentions("с Дип‑Сиком", []), ["README · Дип‑Сиком"]);
+});
+
+test("a rate limited activity request marks missing data and skips the head retry", async t => {
+  const calls = mockGitHub(t, { "/repos/acme/demo/commits": 429 });
+  const result = await analyze(target, new AbortController().signal, true);
+  assert.equal(result.rateLimited, true);
+  assert.equal(result.commitDates, undefined);
+  assert.equal(calls.filter(url => url.includes("/commits?")).length, 1);
 });

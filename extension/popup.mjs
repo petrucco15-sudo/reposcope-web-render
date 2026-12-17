@@ -19,7 +19,7 @@ async function check() {
     }
     byId("name").textContent = target.owner + "/" + target.repo;
     // Do not forward tab URLs, private repository names or credentials to a proxy.
-    const report = await analyze(target, AbortSignal.timeout(18000), null);
+    const report = await analyze(target, AbortSignal.timeout(18000));
     const { score, repository, lastCommit } = report;
     const link = new URL(site);
     link.searchParams.set("repo", repository.full_name);
