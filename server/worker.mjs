@@ -129,12 +129,16 @@ function providers(env) {
   return sources;
 }
 
-const aiResults = new Map();
-const aiPending = new Map();
-let clodexActive = 0;
-const pausedModels = new Map();
-const providerLimits = {CLODEX:budget(10), Cloudflare:budget(30), OpenRouter:budget(10), Groq:budget(10)};
-async function modelAnswer(choice, source, question, context) {
+const states = new WeakMap();
+function stateFor(keys) {
+  if (!states.has(keys)) states.set(keys,{
+    aiResults:new Map(), aiPending:new Map(), clodexActive:0, pausedModels:new Map(), remaining:{},
+    providerLimits:{CLODEX:budget(10), Cloudflare:budget(30), OpenRouter:budget(10), Groq:budget(10)}
+  });
+  return states.get(keys);
+}
+async function modelAnswer(choice, source, question, context, state) {
+  const {aiResults,aiPending,pausedModels,providerLimits} = state;
   const {provider,model,task,id,code} = choice;
   if (provider==="CLODEX" && !model.endsWith(":free")) return json({error:"Доступны только бесплатные модели."},403);
   const [base,key] = source;
@@ -158,7 +162,7 @@ async function modelAnswer(choice, source, question, context) {
     const result = await aiPending.get(fingerprint);
     return json(result,result.status || 200);
   }
-  if (provider==="CLODEX" && clodexActive>=2) return busy(3);
+  if (provider==="CLODEX" && state.clodexActive>=2) return busy(3);
   if (aiPending.size >= 12) return busy(5);
   if (pausedModels.get(id)>Date.now()) return busy(Math.ceil((pausedModels.get(id)-Date.now())/1000));
   const retry = providerLimits[provider]();
@@ -178,6 +182,13 @@ async function modelAnswer(choice, source, question, context) {
             {role:"user",content:input}
           ]})
       });
+      const remaining = response.headers.get("x-ratelimit-remaining-requests") ?? response.headers.get("x-ratelimit-remaining");
+      if (/^[0-9]{1,12}$/.test(remaining)) state.remaining[provider]=Number(remaining);
+      else delete state.remaining[provider];
+      if ([401,403,404].includes(response.status)) {
+        pausedModels.set(id,Date.now()+60000);
+        return {status:response.status,error:response.status===404 ? "Модель недоступна." : "Проверьте ключ и права доступа к модели."};
+      }
       if (!response.ok) {
         const failure = await response.json().catch(()=>({}));
         console.warn("AI upstream",id,response.status,Number(failure?.errors?.[0]?.code ?? failure?.error?.code));
@@ -191,7 +202,7 @@ async function modelAnswer(choice, source, question, context) {
           const delay = Number(response.headers.get("Retry-After"));
           const seconds = Number.isInteger(delay) && delay>0 ? Math.min(delay,604800) : 60;
           pausedModels.set(id,Date.now()+seconds*1000);
-          return {status:429,error:"Провайдер временно ограничил запросы. Выберите другую модель или повторите позже."};
+          return {status:429,error:"Провайдер временно ограничил запросы. Повторите через "+seconds+" с."};
         }
         throw new Error();
       }
@@ -203,20 +214,20 @@ async function modelAnswer(choice, source, question, context) {
         throw new Error();
       }
       if (item.finish_reason==="length") return {answer:answer+"\n\nОтвет сокращён по лимиту модели."};
-      if (!question.trim()) {
-        if (aiResults.size>=128) aiResults.delete(aiResults.keys().next().value);
+      {
+        if (aiResults.size>=8) aiResults.delete(aiResults.keys().next().value);
         aiResults.set(fingerprint,{answer,until:Date.now()+900000});
       }
-      return {answer};
+      return {answer,remaining:state.remaining[provider]};
     } catch {
       return signal.aborted ? {status:504,error:"Модель не успела ответить. Выберите другую модель."}
         : {status:502,error:"Провайдер не вернул ответ. Попробуйте другую модель."};
     }
   };
-  if (provider==="CLODEX") clodexActive++;
+  if (provider==="CLODEX") state.clodexActive++;
   const pending = call().finally(()=>{
     aiPending.delete(fingerprint);
-    if (provider==="CLODEX") clodexActive--;
+    if (provider==="CLODEX") state.clodexActive--;
   });
   aiPending.set(fingerprint,pending);
   const result = await pending;
@@ -225,9 +236,11 @@ async function modelAnswer(choice, source, question, context) {
 
 async function handleAi(request, env) {
   const sources = providers(env);
+  const state = stateFor(env);
+  const {pausedModels} = state;
   const available = models.filter(m=>sources[m.provider] && !(pausedModels.get(m.id)>Date.now()));
   if (Object.keys(sources).length) {
-    if (request.method==="GET") return json({enabled:!!available.length,models:available.map(({id,label,provider,code})=>({id,label,provider,code}))});
+    if (request.method==="GET") return json({enabled:!!available.length,remaining:state.remaining,paused:models.filter(m=>sources[m.provider] && pausedModels.get(m.id)>Date.now()).map(m=>({label:m.label,until:pausedModels.get(m.id)})),models:available.map(({id,label,provider,code})=>({id,label,provider,code}))});
     if (request.method!=="POST") return json({error:"Метод не поддерживается."},405);
     const payload = await readJson(request);
     if (payload.error) return json({error:payload.error},payload.status);
@@ -237,7 +250,7 @@ async function handleAi(request, env) {
         typeof context.repo!=="string" || !/^[\w.-]{1,39}\/[\w.-]{1,100}$/.test(context.repo)) {
       return json({error:"Выберите доступную модель и публичный проект."},400);
     }
-    return modelAnswer(choice,sources[choice.provider],question,context);
+    return modelAnswer(choice,sources[choice.provider],question,context,state);
   }
   const config = aiConfig(env);
   if (request.method === "GET") return json({ enabled: Boolean(config) });

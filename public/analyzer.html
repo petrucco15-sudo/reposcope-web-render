@@ -57,6 +57,29 @@
           <button type="button" id="more-repos" hidden>Ещё репозитории</button>
         </div>
       </form>
+      <details id="connections">
+        <summary>Подключить нейросети</summary>
+        <p>Только для публичных проектов. Расходуются ваши лимиты. Ключи хранятся в памяти сервера до выхода или отключения, максимум час.</p>
+        <form method="post" data-provider="OpenRouter">
+          <strong>OpenRouter</strong>
+          <button class="outline">Войти через OpenRouter</button>
+          <button type="button" class="outline" data-limits hidden>Проверить лимит</button>
+        </form>
+        <form method="post" data-provider="Cloudflare" autocomplete="off">
+          <strong>Cloudflare</strong>
+          <input data-account placeholder="Account ID" aria-label="Cloudflare Account ID" required pattern="[a-fA-F0-9]{32}">
+          <input data-token type="password" placeholder="Токен Workers AI" aria-label="Токен Workers AI" autocomplete="off" required minlength="8" maxlength="512">
+          <button class="outline">Подключить</button>
+        </form>
+        <form method="post" data-provider="CLODEX" autocomplete="off">
+          <strong>CLODEX</strong>
+          <input data-token type="password" placeholder="Ключ группы FREE" aria-label="Ключ CLODEX FREE" autocomplete="off" required minlength="8" maxlength="512">
+          <button class="outline">Подключить</button>
+        </form>
+        <button class="outline" type="button" id="refresh-models">Обновить модели</button>
+        <p id="personal-info"></p>
+        <p id="personal-message" role="status"></p>
+      </details>
       <noscript>Для обращения к GitHub включите JavaScript.</noscript>
     </section>
     <!-- projects -->

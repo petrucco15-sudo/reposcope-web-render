@@ -585,6 +585,7 @@ more.addEventListener("click", async () => {
 
 const modelSelect = element("ai-model");
 let aiModels = [];
+const codeSamples = new WeakMap();
 function modelInfo() {
   const selected = aiModels.find(m => m.id === modelSelect.value);
   const extra = selected?.code ? " Также отправятся до 24 путей файлов и фрагменты до трёх публичных исходников." : "";
@@ -608,7 +609,8 @@ element("ai-stop").addEventListener("click", () => {
   status("ai-status","Ожидание остановлено.");
 });
 
-async function loadAiStatus() {
+async function loadAiStatus(message = "") {
+  aiRequest?.abort();
   element("ai-stop").hidden = true;
   modelSelect.disabled = element("question").disabled = false;
   const controller = new AbortController();
@@ -622,13 +624,14 @@ async function loadAiStatus() {
     if (!response.ok) throw new Error();
     const config = await response.json();
     if (controller.signal.aborted) return;
+    renderConnections(config);
     aiModels = config.models ?? [];
     modelSelect.replaceChildren(...aiModels.map(m=>new Option(m.label,m.id)));
     element("model-picker").hidden = !aiModels.length;
     element("access-label").hidden = element("access-code").hidden = element("access-code").disabled = !!aiModels.length;
     modelInfo();
     aiForm.hidden = !config.enabled;
-    status("ai-status", config.enabled ? "" : config.models ? "Модели временно заняты. Повторите позже." : "Модель пока не подключена.");
+    status("ai-status", message || (config.enabled ? "" : config.connected?.length ? "Модели временно недоступны. Нажмите «Обновить модели» в настройках нейросетей." : "Подключите нейросеть в начале страницы."));
   } catch {
     if (!controller.signal.aborted) status("ai-status", "ИИ сейчас недоступен.");
   }
@@ -653,9 +656,10 @@ aiForm.addEventListener("submit", async event => {
   try {
     let source = {};
     if (selected?.code && report.sourceFiles?.length) {
-      source = account?.login
+      source = codeSamples.get(report) ?? (account?.login
         ? await authRequest("code",report.repository.full_name,controller.signal)
-        : await codeContext(report, controller.signal);
+        : await codeContext(report, controller.signal));
+      if (source.snippets?.length) codeSamples.set(report, source);
     }
     controller.signal.throwIfAborted();
     if (selected?.code && !source.snippets?.length) {
@@ -695,9 +699,11 @@ aiForm.addEventListener("submit", async event => {
     const data = await response.json().catch(() => null);
     if (controller.signal.aborted || currentReport !== report) return;
     if (!response.ok || typeof data?.answer !== "string" || !data.answer.trim()) {
+      if ([401,403,404,429,503].includes(response.status)) return void loadAiStatus(data?.error);
       status("ai-status", data?.error || "Не удалось получить ответ. Попробуйте позже.", true);
       return;
     }
+    if (Number.isFinite(data.remaining)) element("personal-message").textContent = selected.provider+" · Осталось запросов: "+data.remaining;
     answer.textContent = data.answer;
     answer.hidden = false;
     status("ai-status", selected?.code ? "Проверено фрагментов кода: " + source.snippets.length : "");
@@ -732,4 +738,63 @@ const requestedRepo = new URLSearchParams(location.search).get("repo");
 if (requestedRepo && requestedRepo.length <= input.maxLength) {
   input.value = requestedRepo;
   void accountReady.then(() => { if (!analysisRequest && input.value === requestedRepo && !privateToggle.checked) return search(requestedRepo); });
+}
+
+const connections = element("connections");
+const personalMessage = element("personal-message");
+const providerForms = [...connections.querySelectorAll("form")];
+const creditText = value => Number.isFinite(value) ? "OpenRouter · Остаток лимита ключа: "+value+" USD" : "OpenRouter не указал остаток лимита ключа.";
+function renderConnections(config) {
+  for (const form of providerForms) {
+    const linked = config.connected?.includes(form.dataset.provider);
+    form.dataset.action = linked ? "disconnect" : "connect";
+    for (const input of form.querySelectorAll("input")) input.hidden = input.disabled = !!linked;
+    form.querySelector("button").textContent = linked ? "Отключить" : form.dataset.provider==="OpenRouter" ? "Войти через OpenRouter" : "Подключить";
+    if (form.querySelector("[data-limits]")) form.querySelector("[data-limits]").hidden = !linked;
+  }
+  const lines = (config.models ?? []).map(m=>m.provider+" · "+m.label);
+  for (const m of config.paused ?? []) lines.push(m.label+" · пауза до "+new Date(m.until).toLocaleTimeString());
+  if (lines.length) lines.unshift("Модели подключённых сервисов. Доступ проверяется при первом запросе.");
+  for (const [provider,n] of Object.entries(config.remaining ?? {})) lines.push(provider+" · Осталось запросов по последнему ответу: "+n);
+  if (config.credit!==undefined) lines.push(creditText(config.credit));
+  element("personal-info").textContent = lines.join("\n");
+}
+async function refreshConnections(changed = false) {
+  if (changed && currentReport && !currentReport.privateMode) return loadAiStatus();
+  try {
+    const res = await fetch("/api/ai");
+    if (!res.ok) throw Error();
+    renderConnections(await res.json());
+  } catch { personalMessage.textContent="Не удалось проверить подключения."; }
+}
+let connecting = false;
+async function changeProvider(form,action) {
+  if (connecting) return;
+  connecting = true;
+  const provider = form.dataset.provider;
+  const payload = {provider,action,key:form.querySelector("[data-token]")?.value.trim(),account:form.querySelector("[data-account]")?.value.trim()};
+  form.reset();
+  personalMessage.textContent="Подождите…";
+  try {
+    const res = await fetch("/api/personal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const data = await res.json();
+    if (!res.ok) throw Error();
+    if (data.url) return location.assign(data.url);
+    if (action==="limits") return void (personalMessage.textContent=creditText(data.credit));
+    personalMessage.textContent=provider+(action==="connect" ? " · Ключ добавлен в сессию." : " отключён.");
+    await refreshConnections(true);
+  } catch { personalMessage.textContent="Не удалось выполнить запрос. Проверьте подключение и данные."; }
+  finally { connecting=false; }
+}
+for (const form of providerForms) form.addEventListener("submit",event=>{
+  event.preventDefault();
+  void changeProvider(form,form.dataset.action ?? "connect");
+});
+connections.querySelector("[data-limits]").addEventListener("click",event=>changeProvider(event.target.form,"limits"));
+element("refresh-models").onclick = () => refreshConnections(true);
+connections.addEventListener("toggle",()=>{ if (connections.open) void refreshConnections(); });
+if (["#connected","#failed"].includes(location.hash)) {
+  personalMessage.textContent=location.hash==="#connected" ? "OpenRouter подключён." : "Вход не завершён. Попробуйте снова.";
+  history.replaceState(null,"",location.pathname);
+  connections.open=true;
 }

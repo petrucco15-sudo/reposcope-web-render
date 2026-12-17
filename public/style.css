@@ -419,3 +419,11 @@ html { scrollbar-gutter:stable }
 .extension .platform > span { color:var(--blue); font-weight:700 }
 .extension .privacy { font-size:.86rem }
 @media(max-width:32rem){ .extension .platform { grid-template-columns:1fr; gap:.45rem } }
+
+#connections { margin: 18px auto; text-align:left; font-size:15px; max-width:860px; line-height:1.55 }
+#connections summary { cursor:pointer; font-weight:600 }
+#connections form { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:12px 0; border-top:1px solid #8899aa50 }
+#connections strong { min-width:110px }
+#connections input { flex:1 1 155px; min-width:0; max-width:100%; padding:11px; background:transparent; color:inherit; border:1px solid #8899aa99; border-radius:9px; font:inherit }
+#connections p { white-space:pre-line; overflow-wrap:anywhere; margin:12px 0 }
+#connections [hidden] {display:none}
