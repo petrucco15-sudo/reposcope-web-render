@@ -144,21 +144,72 @@ body:has(#ai-panel[open]) { overflow:hidden }
 #review-paths { font: .85rem/1.65 var(--mono); overflow-wrap:anywhere; padding-left:1.25rem }
 #review-output { scroll-margin-top:6rem; margin-top:1.25rem; border-top:1px solid var(--border); padding-top:1rem }
 .review-tools strong { margin-right:auto }
-#ai-answer { white-space:normal; line-height:1.7; max-width:100%; font-size:1rem }
-#ai-answer :is(h3,h4) { margin:1.3rem 0 .45rem; line-height:1.35; color:#d5e6ff }
-#ai-answer :is(p,ul,ol,pre,blockquote,div) { margin:.7rem 0 }
-#ai-answer :is(ul,ol) { padding-left:1.4rem; list-style:revert }
-#ai-answer li { margin:.4rem 0 }
-#ai-answer :is(pre,div) { overflow:auto; max-width:100% }
-#ai-answer code { font: .9em/1.55 var(--mono); color:#aed6ff; background:#1b2a40; border-radius:.3rem; padding:.1em .3em }
-#ai-answer pre { padding:1rem; background:#070d15; border-radius:.7rem; white-space:pre }
-#ai-answer pre code { background:none; padding:0 }
-#ai-answer blockquote { border-left:3px solid var(--blue); padding-left:1rem; color:#bcd1f0 }
-#ai-answer table { border-collapse:collapse; width:100% }
-#ai-answer :is(th,td) { border:1px solid var(--border); padding:.55rem; text-align:left; min-width:7rem }
+:is(#ai-answer,.chat-answer) { white-space:normal; line-height:1.7; max-width:100%; font-size:1rem }
+:is(#ai-answer,.chat-answer) :is(h3,h4) { margin:1.3rem 0 .45rem; line-height:1.35; color:#d5e6ff }
+:is(#ai-answer,.chat-answer) :is(p,ul,ol,pre,blockquote,div) { margin:.7rem 0 }
+:is(#ai-answer,.chat-answer) :is(ul,ol) { padding-left:1.4rem; list-style:revert }
+:is(#ai-answer,.chat-answer) li { margin:.4rem 0 }
+:is(#ai-answer,.chat-answer) :is(pre,div) { overflow:auto; max-width:100% }
+:is(#ai-answer,.chat-answer) code { font: .9em/1.55 var(--mono); color:#aed6ff; background:#1b2a40; border-radius:.3rem; padding:.1em .3em }
+:is(#ai-answer,.chat-answer) pre { padding:1rem; background:#070d15; border-radius:.7rem; white-space:pre }
+:is(#ai-answer,.chat-answer) pre code { background:none; padding:0 }
+:is(#ai-answer,.chat-answer) blockquote { border-left:3px solid var(--blue); padding-left:1rem; color:#bcd1f0 }
+:is(#ai-answer,.chat-answer) table { border-collapse:collapse; width:100% }
+:is(#ai-answer,.chat-answer) :is(th,td) { border:1px solid var(--border); padding:.55rem; text-align:left; min-width:7rem }
 @media(max-width:540px) {
   #ai-panel { max-height:96dvh; width:96vw }
   .review-head { padding:.85rem }
   .review-tools strong { flex-basis:100% }
   #ai-panel .outline { font-size:.8rem; padding:.5rem }
 }
+
+/* The dock and the panel occupy grid tracks outside the report scrollport. */
+body.workspace { height:100vh; height:100dvh; min-height:0; display:grid; grid-template: minmax(0,1fr) auto / minmax(0,1fr); overflow:hidden }
+#page-scroll { display:flex; flex-direction:column; min-height:0; min-width:0; overflow:auto; overscroll-behavior:contain }
+#page-scroll > * { flex-shrink:0 }
+#page-scroll main { flex:1 0 auto }
+#chat-dock { display:flex; justify-content:flex-end; padding:.45rem max(1rem,env(safe-area-inset-right)) max(.45rem,env(safe-area-inset-bottom)); border-top:1px solid #223043; background:#0b111b }
+#chat-open { display:inline-flex; gap:.6rem; align-items:center; background:#326edc; border-color:#578dff; border-radius:2rem; padding:.55rem 1.15rem; color:white; font-weight:700 }
+#chat-open:hover { background:#235ec9 }
+#chat-panel { display:grid; grid-template-rows:auto auto minmax(0,1fr) auto; background:#0d1521; min-height:0; min-width:0; border-left:1px solid #2a384e; padding:max(1rem,env(safe-area-inset-top)) 1rem max(1rem,env(safe-area-inset-bottom)); gap:.8rem }
+.workspace:has(#chat-panel:not([hidden])) { grid-template-columns:minmax(0,1fr) clamp(22rem,28vw,28rem) }
+.chat-head,.chat-settings,#chat-form { display:flex; align-items:center; gap:.6rem; min-width:0 }
+.chat-head div { flex:1; min-width:0 }
+#chat-title { font-size:1.15rem; letter-spacing:-.02em }
+#chat-repo { font-size:.86rem; color:var(--blue); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#chat-close,#chat-send,#chat-stop { flex:0 0 2.75rem; display:grid; place-items:center; padding:0; border-radius:.8rem }
+#chat-close { font-size:1.5rem; border-color:transparent; background:transparent }
+#chat-close:hover { background:var(--surface) }
+#chat-clear,#chat-model { font-size:.85rem; padding:.5rem }
+#chat-model { flex:1; min-width:0; text-overflow:ellipsis }
+#chat-scroll { min-width:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; padding:.8rem .25rem; border-block:1px solid var(--border); overflow-wrap:anywhere }
+#chat-hint,#chat-status { font-size:.87rem; line-height:1.55; color:var(--muted) }
+#chat-status[data-error="true"] { color:#ffb7a4 }
+#chat-log { display:grid; grid-template-columns:minmax(0,1fr); gap:.75rem; margin:.8rem 0 }
+#chat-log .chat-question { justify-self:end; max-width:90%; white-space:pre-wrap; background:#214581; border-radius:1rem 1rem .25rem 1rem; padding:.65rem .9rem }
+#chat-log .chat-answer { min-width:0; font-size:.94rem; line-height:1.55; margin:0 }
+#chat-log .chat-answer :is(h3,h4) { font-size:1rem; margin:.8rem 0 .4rem }
+#chat-form { align-items:flex-end }
+#chat-question { min-width:0; flex:1; resize:none; font-size:1rem; line-height:1.4; max-height:22dvh }
+@media(max-width:79.99rem) {
+  .workspace:has(#chat-panel:not([hidden])) { grid-template-columns:minmax(0,1fr) }
+  .workspace:has(#chat-panel:not([hidden])) #page-scroll { display:none }
+  #chat-panel { border:0; padding-inline:max(1rem,env(safe-area-inset-left)) max(1rem,env(safe-area-inset-right)) }
+}
+@media(max-height:30rem) {
+  #chat-panel { gap:.3rem; padding-block:.3rem }
+  #chat-question { height:2.8rem }
+  #chat-repo { display:none }
+  #chat-scroll { padding-block:.25rem }
+}
+@media(max-height:16rem) {
+  #chat-panel { grid-template-rows:auto auto minmax(5rem,1fr) auto; overflow:auto }
+}
+@media print {
+  body.workspace { display:block; height:auto; overflow:visible }
+  #page-scroll { display:block !important; overflow:visible }
+  #chat-panel,#chat-dock { display:none }
+}
+#chat-scroll { position:relative }
+#chat-start { margin-top:1rem }
+#chat-panel:has(#chat-settings[hidden]) { grid-template-rows:auto minmax(0,1fr) }

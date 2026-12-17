@@ -149,3 +149,15 @@ test("Cloudflare receives source code and preserves Markdown without reasoning",
     assert.match(request.messages[0].content,/Markdown/);
   }
 });
+test("chat sends only the last three exchanges and blocks secrets in history",async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async()=>ok());
+  const conversation=Array.from({length:5},(_,i)=>({question:"q"+i,answer:"reply",unused:"ignore"}));
+  const ask=()=>api({model:"gemma",question:"Почему?",context:{...context,conversation}});
+  assert.equal((await ask()).status,200);
+  const sent=JSON.parse(JSON.parse(mock.mock.calls[0].arguments[1].body).messages[1].content);
+  assert.deepEqual(sent.context.conversation.map(m=>m.question),["q2","q3","q4"]);
+  assert.equal(sent.context.conversation[0].unused,undefined);
+  conversation[4].question="password=example-dummy-123";
+  assert.equal((await ask()).status,400);
+  assert.equal(mock.mock.callCount(),1);
+});

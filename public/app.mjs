@@ -455,6 +455,7 @@ const accountReady = initAccount();
 privateToggle.addEventListener("change", () => {
   if (privateToggle.checked) setPrivateMode(true);
   else leavePrivateMode();
+  resetChat();
   if (privateToggle.checked && account?.enabled && !account.login) element("sign-in").focus();
   else input.focus();
 });
@@ -478,6 +479,8 @@ async function search(value, privateMode = false) {
   analysisRequest = controller;
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(18000)]);
   currentReport = null;
+  aiModels=[];
+  resetChat();
   result.hidden = true;
   pick.hidden = true;
   options.replaceChildren();
@@ -509,6 +512,7 @@ async function search(value, privateMode = false) {
     report.checkedAt = new Date().toISOString();
     renderReport(report);
     currentReport = report;
+    syncChat();
     if (!privateMode) saveHistory([snapshot(report), ...records]);
     closePrivate.hidden = !privateMode;
     compareButton.hidden = privateMode;
@@ -591,6 +595,7 @@ const review=element("ai-panel");
 let markdown="";
 element("ai-open").addEventListener("click",()=>{
   if (!currentReport || currentReport.privateMode) return;
+  toggleChat(false,false);
   review.showModal();
 });
 element("ai-close").addEventListener("click",()=>review.close());
@@ -660,6 +665,11 @@ async function loadAiStatus(message = "") {
     if (controller.signal.aborted) return;
     renderConnections(config);
     aiModels = config.models ?? [];
+    const previous=chatModel.value;
+    chatModel.replaceChildren(...aiModels.map(m=>new Option(m.label,m.id)));
+    if (aiModels.some(m=>m.id===previous)) chatModel.value=previous;
+    else if (previous) clearChat();
+    syncChat();
     modelSelect.replaceChildren(...aiModels.map(m=>new Option(m.label,m.id)));
     element("model-picker").hidden = !aiModels.length;
     element("access-label").hidden = element("access-code").hidden = element("access-code").disabled = !!aiModels.length;
@@ -671,22 +681,7 @@ async function loadAiStatus(message = "") {
   }
 }
 
-aiForm.addEventListener("submit", async event => {
-  event.preventDefault();
-  const report = currentReport;
-  if (!report || report.privateMode) return;
-  aiRequest?.abort();
-  const controller = new AbortController();
-  aiRequest = controller;
-  const button = element("ai-run");
-  button.disabled = true;
-  clearAnswer();
-  const selected = modelInfo();
-  element("question").disabled = true;
-  modelSelect.disabled = true;
-  element("ai-stop").hidden = false;
-  status("ai-status", selected?.code ? "Читаем публичные исходники…" : "Модель готовит ответ…");
-  try {
+async function sourceFor(report,selected,controller) {
     let source = {};
     if (selected?.code && report.sourceFiles?.length) {
       source = codeSamples.get(report) ?? (account?.login
@@ -695,23 +690,16 @@ aiForm.addEventListener("submit", async event => {
       if (source.snippets?.length) codeSamples.set(report, source);
     }
     controller.signal.throwIfAborted();
-    if (selected?.code && !source.snippets?.length) {
-      status("ai-status", "Не удалось прочитать исходники. Проверьте доступность файлов и лимит GitHub. Запрос к ИИ не отправлен.", true);
-      return;
-    }
-    if (source.snippets?.length) {
-      element("review-count").textContent="Файлы для разбора: "+source.snippets.length+" из "+report.sourceFiles.length+" подходящих";
-      element("review-paths").replaceChildren(...source.snippets.map(file=>
-        textNode("li",file.path+(file.startLine===file.endLine ? " · строка "+file.startLine : " · строки "+file.startLine+"–"+file.endLine)+(file.partial?" · фрагмент":""))));
-      element("review-files").hidden=false;
-    }
-    status("ai-status", "Модель разбирает код…");
+    return source;
+}
+async function sendQuestion(report,source,selected,question,controller,history=[]) {
     const payload = {
         model: selected?.id,
         accessCode: selected ? undefined : element("access-code").value,
-        question: element("question").value,
+        question,
         context: {
           ...source,
+          ...(history.length ? {conversation:history.slice(-3)} : {}),
           privateMode: report.privateMode,
           commit: report.commitSha,
           repo: report.repository.full_name,
@@ -736,14 +724,47 @@ aiForm.addEventListener("submit", async event => {
       if (size() <= 24500) break;
       delete payload.context[field];
     }
+    while (size()>24500 && payload.context.conversation?.length) payload.context.conversation.shift();
     const response = await fetch("/api/ai", {
       method:"POST", headers:{"Content-Type":"application/json"},
       signal:AbortSignal.any([controller.signal,AbortSignal.timeout(51000)]),
       body:JSON.stringify(payload),
     });
     const data = await response.json().catch(() => null);
+    if (!controller.signal.aborted && report===currentReport && data?.free) showFree(data.free);
+    return {response,data};
+}
+
+aiForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const report = currentReport;
+  if (!report || report.privateMode) return;
+  aiRequest?.abort();
+  const controller = new AbortController();
+  aiRequest = controller;
+  const button = element("ai-run");
+  button.disabled = true;
+  clearAnswer();
+  const selected = modelInfo();
+  element("question").disabled = true;
+  modelSelect.disabled = true;
+  element("ai-stop").hidden = false;
+  status("ai-status", selected?.code ? "Читаем публичные исходники…" : "Модель готовит ответ…");
+  try {
+    const source=await sourceFor(report,selected,controller);
+    if (selected?.code && !source.snippets?.length) {
+      status("ai-status", "Не удалось прочитать исходники. Проверьте доступность файлов и лимит GitHub. Запрос к ИИ не отправлен.", true);
+      return;
+    }
+    if (source.snippets?.length) {
+      element("review-count").textContent="Файлы для разбора: "+source.snippets.length+" из "+report.sourceFiles.length+" подходящих";
+      element("review-paths").replaceChildren(...source.snippets.map(file=>
+        textNode("li",file.path+(file.startLine===file.endLine ? " · строка "+file.startLine : " · строки "+file.startLine+"–"+file.endLine)+(file.partial?" · фрагмент":""))));
+      element("review-files").hidden=false;
+    }
+    status("ai-status", "Модель разбирает код…");
+    const {response,data}=await sendQuestion(report,source,selected,element("question").value,controller);
     if (controller.signal.aborted || currentReport !== report) return;
-    if (data?.free) showFree(data.free);
     if (!response.ok || typeof data?.answer !== "string" || !data.answer.trim()) {
       if ([401,403,404,429,503].includes(response.status)) return void loadAiStatus(data?.error);
       status("ai-status", data?.error || "Не удалось получить ответ. Попробуйте позже.", true);
@@ -783,6 +804,120 @@ function showActivity(report) {
   panel.querySelector(".chart-note").textContent =
     "Основная ветка · UTC · Размер выборки: " + dates.length + (dates.length === 100 ? " (последние 100)" : "");
 }
+const chat=element("chat-panel");
+const chatModel=element("chat-model");
+const chatInput=element("chat-question");
+const chatLog=element("chat-log");
+const chatScroll=element("chat-scroll");
+const chatOpen=element("chat-open");
+const turns=[];
+let chatRequest=null;
+function chatBusy(busy) {
+  chatModel.disabled=chatInput.disabled=busy;
+  element("chat-send").hidden=busy;
+  element("chat-stop").hidden=!busy;
+}
+function clearChat() {
+  chatRequest?.abort();
+  chatRequest=null;
+  turns.length=0;
+  chatLog.replaceChildren();
+  chatInput.value="";
+  status("chat-status","");
+  chatBusy(false);
+}
+function toggleChat(open, focus=true) {
+  chat.hidden=!open;
+  element("chat-dock").hidden=open || privateToggle.checked || location.protocol==="file:";
+  chatOpen.setAttribute("aria-expanded",String(open));
+  if (focus) {
+    const target=chatInput.disabled || element("chat-form").hidden ? element("chat-close") : chatInput;
+    (open ? target : chatOpen).focus({preventScroll:true});
+  }
+}
+function syncChat() {
+  const valid=currentReport && !currentReport.privateMode && !privateToggle.checked;
+  const ready=valid && aiModels.length>0;
+  element("chat-repo").textContent=valid ? currentReport.repository.full_name : "RepoScope";
+  element("chat-hint").textContent=!valid ? "Сначала проанализируйте публичный репозиторий. Затем здесь можно будет задавать вопросы о коде." :
+    !ready ? "Нет доступных моделей. Проверьте подключения и лимиты." :
+    "Модель получит метрики, начало README, фрагменты до пяти публичных файлов и до трёх последних пар сообщений. Не отправляйте секреты.";
+  element("chat-form").hidden=element("chat-settings").hidden=!ready;
+  element("chat-start").hidden=!!valid;
+  element("chat-dock").hidden=!chat.hidden || privateToggle.checked || location.protocol==="file:";
+}
+function resetChat() {
+  clearChat();
+  toggleChat(false,false);
+  syncChat();
+}
+chatOpen.addEventListener("click",()=>{syncChat();toggleChat(true);});
+element("chat-close").addEventListener("click",()=>toggleChat(false));
+element("chat-start").addEventListener("click",()=>{toggleChat(false,false);input.focus();});
+element("chat-clear").addEventListener("click",()=>{clearChat();chatInput.focus();});
+chatModel.addEventListener("change",clearChat);
+element("chat-stop").addEventListener("click",()=>chatRequest?.abort());
+globalThis.addEventListener?.("keydown",event=>{
+  if (event.key==="Escape" && !chat.hidden && !review.open) toggleChat(false);
+});
+chatInput.addEventListener("keydown",event=>{
+  if (event.key==="Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    element("chat-form").requestSubmit();
+  }
+});
+function chatStatus(message,error=false) {
+  status("chat-status",message,error);
+  chatScroll.scrollTop=chatScroll.scrollHeight;
+}
+element("chat-form").addEventListener("submit",async event=>{
+  event.preventDefault();
+  const report=currentReport;
+  const question=chatInput.value.trim();
+  const selected=aiModels.find(m=>m.id===chatModel.value);
+  if (!question || !selected || !report || report.privateMode || privateToggle.checked || chatRequest) return;
+  const controller=new AbortController();
+  chatRequest=controller;
+  chatBusy(true);
+  chatInput.value="";
+  const bubble=textNode("p",question);
+  bubble.className="chat-question";
+  chatLog.append(bubble);
+  chatStatus("Читаем код…");
+  try {
+    const source=await sourceFor(report,selected,controller);
+    if (!source.snippets?.length) throw Object.assign(new Error("Не удалось прочитать исходники. Запрос модели не отправлен."),{status:400});
+    chatStatus("Модель готовит ответ…");
+    const {response,data}=await sendQuestion(report,source,selected,question,controller,turns);
+    if (chatRequest!==controller || currentReport!==report) return;
+    if (!response.ok || typeof data?.answer!=="string" || !data.answer.trim()) {
+      throw Object.assign(new Error(data?.error || "Не удалось получить ответ."),{status:response.status});
+    }
+    const reply=document.createElement("article");
+    reply.className="chat-answer";
+    renderMarkdown(reply,data.answer);
+    chatLog.append(reply);
+    turns.push({question,answer:data.answer.slice(0,900)});
+    if (turns.length>3) turns.shift();
+    while (chatLog.childElementCount>40) chatLog.firstElementChild.remove();
+    status("chat-status","");
+    chatScroll.scrollTop=bubble.offsetTop-12;
+  } catch(error) {
+    if (chatRequest!==controller) return;
+    bubble.remove();
+    chatInput.value=question;
+    chatStatus(controller.signal.aborted ? "Ответ остановлен." : error.status ? error.message :
+      error.name==="TimeoutError" ? "Время ожидания истекло." : "Не удалось подключиться. Попробуйте позже.",true);
+  } finally {
+    if (chatRequest===controller) {
+      chatRequest=null;
+      chatBusy(false);
+      if (!chat.hidden && !review.open && (chat.contains(document.activeElement) || document.activeElement===document.body)) chatInput.focus({preventScroll:true});
+    }
+  }
+});
+syncChat();
+
 const requestedRepo = new URLSearchParams(location.search).get("repo");
 if (requestedRepo && requestedRepo.length <= input.maxLength) {
   input.value = requestedRepo;
@@ -842,6 +977,7 @@ async function changeProvider(form,action) {
     if (!res.ok) throw Error();
     if (data.url) return location.assign(data.url);
     if (action==="limits") return void (personalMessage.textContent=creditText(data.credit));
+    clearChat();
     personalMessage.textContent=provider+(action==="connect" ? " · Ключ добавлен в сессию." : " отключён.");
     await refreshConnections(true);
   } catch { personalMessage.textContent="Не удалось выполнить запрос. Проверьте подключение и данные."; }

@@ -19,6 +19,8 @@ class Elem {
   insertCell(){const n=new Elem('td');this.append(n);return n}
   showModal(){this.open=true}
   close(){this.open=false;this.listeners.close?.()}
+  focus(){}
+  contains(){return false}
   scrollIntoView(){}
   click(){this.listeners.click?.()}
 }
@@ -106,3 +108,47 @@ get('question').listeners.input();
 assert.equal(get('ai-answer').hidden,true);
 assert.equal(get('ai-answer').textContent,'');
 console.log("report tests pass");
+const sent=[];
+let reads=0;
+global.fetch=async (url,opts)=>{
+  if(url==="/api/ai"){
+    if(opts.method==="POST"){
+      sent.push(JSON.parse(opts.body));
+      return Response.json({answer:"## Ответ "+sent.length});
+    }
+    return Response.json({enabled:true,models:[{id:"gemma",label:"Gemma",provider:"Cloudflare",code:true}]});
+  }
+  if(url.includes("/git/trees/")) return Response.json({tree:[{type:"blob",size:20,path:"app.js",sha:"b".repeat(40)}]});
+  if(url.includes("/git/blobs/")){
+    reads++;
+    return Response.json({encoding:"base64",content:btoa("const rate=1;")});
+  }
+  if(url.endsWith("/repos/chat/demo"))return Response.json({full_name:"chat/demo",private:false,visibility:"public",default_branch:"main"});
+  return fixture(url,opts);
+};
+submit("chat/demo");
+await wait(100);
+get("chat-open").click();
+assert.equal(get("chat-panel").hidden,false);
+get("chat-model").value="gemma";
+for(let n=0;n<5;n++){
+  get("chat-question").value="Вопрос "+n;
+  await get("chat-form").listeners.submit({preventDefault(){}});
+}
+assert.equal(sent.length,5);
+assert.equal(reads,1);
+assert.equal(sent[0].context.snippets[0].text,"const rate=1;");
+assert.equal(sent[0].context.conversation,undefined);
+assert.equal(sent[4].context.conversation.length,3);
+assert.equal(sent[4].context.conversation[0].question,"Вопрос 1");
+assert.equal(get("chat-log").nodes.length,10);
+get("chat-close").click();
+assert.equal(get("chat-panel").hidden,true);
+get("chat-open").click();
+assert.equal(get("chat-log").nodes.length,10);
+get("chat-model").listeners.change();
+assert.equal(get("chat-log").nodes.length,0);
+get("private-mode").checked=true;
+get("private-mode").listeners.change();
+assert.equal(get("chat-panel").hidden,true);
+assert.equal(get("chat-dock").hidden,true);
