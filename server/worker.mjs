@@ -231,15 +231,19 @@ async function modelAnswer(choice, source, question, context, state, pool) {
   } catch { return json({error:"Данные могут содержать секрет или имеют неверный формат. Запрос к ИИ не отправлен."},400); }
   if (new TextEncoder().encode(input).length > 26000) return json({error:"Слишком большой контекст."},413);
   // Narrow the context only after every input field has passed the secret scan.
+  let evidence=[];
   if (question.trim() && Array.isArray(compact.snippets)) {
-    const named=compact.snippets.filter(file=>typeof file?.path==="string" && file.path && question.includes(file.path));
-    if (named.length && sourceEvidence(question,named).length) {
+    const primary=question.split(/(?:если (?:этого )?файла нет|if (?:the )?file is missing)/i,1)[0];
+    const matchingFiles=text=>compact.snippets.filter(file=>typeof file?.path==="string" && file.path && text.includes(file.path));
+    let named=matchingFiles(primary);
+    if (!named.length) named=matchingFiles(question);
+    evidence=sourceEvidence(question,named.length ? named : compact.snippets);
+    if (named.length && evidence.length) {
       delete compact.snippets;
       compact.snippets=named;
       input=JSON.stringify({context:compact,question:question.trim()});
     }
   }
-  const evidence=sourceEvidence(question,compact.snippets);
   const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(model+"\n"+input));
   const fingerprint = btoa(String.fromCharCode(...new Uint8Array(digest)));
   const hit = aiResults.get(fingerprint);

@@ -179,9 +179,9 @@ test("both Cloudflare models receive the requested source immediately before the
 });
 test("literal questions reject invented values without another provider call",async t=>{
   const text="  github:[24,240,6], download:[36,360,20],";
-  const question="Назови точные массивы rules.github и rules.download из server/guard.mjs";
+  const question="Назови точные массивы rules.github и rules.download из server/guard.mjs. Если файла нет, укажи значение MAX_BODY_BYTES из server/worker.mjs.";
   const guard={path:"server/guard.mjs",text:"const rules = {\n"+text+"\n};",startLine:7};
-  const snippets=[guard,{path:"server/login.mjs",text:'const route="/auth/github";'}];
+  const snippets=[guard,{path:"server/worker.mjs",text:"const MAX_BODY_BYTES = 28_000;"},{path:"server/login.mjs",text:'const route="/auth/github";'}];
   const valid="`server/guard.mjs:8`\n\n```js\n"+text+"\n```\n\nЛимиты запросов.";
   let content='rules.github = ["/auth/github"]';
   const mock=t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content}}]}));
