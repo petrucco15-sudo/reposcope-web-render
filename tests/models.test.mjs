@@ -165,15 +165,46 @@ test("both Cloudflare models receive the requested source immediately before the
   const mock=t.mock.method(globalThis,"fetch",async()=>ok());
   const guard={path:"server/guard.mjs",text:"github:[24,240,6], download:[36,360,20]"};
   const other={path:"server/login.mjs",text:'const route="/auth/github";'};
-  const question="Что задано в server/guard.mjs для github?";
+  const question="Какое значение в server/guard.mjs для github?";
   for (const model of ["gemma","flash"]) {
     const response=await api({model,question,context:{...context,snippets:[guard,other],conversation:[{question:"test",answer:"ok"}]}});
     assert.equal(response.status,200);
     const sent=JSON.parse(mock.mock.calls.at(-1).arguments[1].body);
     const input=JSON.parse(sent.messages[1].content);
-    assert.deepEqual(input.context.snippets,[other,guard]);
+    assert.deepEqual(input.context.snippets,[guard]);
     assert.equal(Object.keys(input.context).at(-1),"snippets");
     assert.equal(input.question,question);
   }
   assert.equal(mock.mock.callCount(),2);
+});
+test("literal questions reject invented values without another provider call",async t=>{
+  const text="  github:[24,240,6], download:[36,360,20],";
+  const question="Назови точные массивы rules.github и rules.download из server/guard.mjs";
+  const guard={path:"server/guard.mjs",text:"const rules = {\n"+text+"\n};",startLine:7};
+  const snippets=[guard,{path:"server/login.mjs",text:'const route="/auth/github";'}];
+  const valid="`server/guard.mjs:8`\n\n```js\n"+text+"\n```\n\nЛимиты запросов.";
+  let content='rules.github = ["/auth/github"]';
+  const mock=t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content}}]}));
+  for (const model of ["gemma","flash"]) {
+    for (const reply of ['rules.github = ["/auth/github"]',valid.replace(":8",":9"),valid+" [1,2,3]",valid]) {
+      content=reply;
+      const response=await api({model,question,context:{...context,snippets,description:model+mock.mock.callCount()}});
+      const {answer}=await response.json();
+      if (reply===valid) assert.equal(answer,valid);
+      else {
+        assert.match(answer,/Совпадения в исходниках/);
+        assert.ok(answer.includes(text.trim()));
+        assert.ok(answer.includes("server/guard.mjs:8"));
+        assert.doesNotMatch(answer,/auth|1,2,3/);
+      }
+      const sent=JSON.parse(mock.mock.calls.at(-1).arguments[1].body);
+      assert.equal(sent.temperature,0.1);
+      assert.match(sent.messages[0].content,/строку определения целиком/);
+      assert.deepEqual(JSON.parse(sent.messages[1].content).context.snippets,[guard]);
+    }
+  }
+  assert.equal(mock.mock.callCount(),8);
+  const unsafe=await api({model:"flash",question,context:{...context,snippets:[guard,{path:"other.js",text:"password=fictional-example"}]}});
+  assert.equal(unsafe.status,400);
+  assert.equal(mock.mock.callCount(),8);
 });
