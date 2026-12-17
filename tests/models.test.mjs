@@ -161,3 +161,19 @@ test("chat sends only the last three exchanges and blocks secrets in history",as
   assert.equal((await ask()).status,400);
   assert.equal(mock.mock.callCount(),1);
 });
+test("both Cloudflare models receive the requested source immediately before the question",async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async()=>ok());
+  const guard={path:"server/guard.mjs",text:"github:[24,240,6], download:[36,360,20]"};
+  const other={path:"server/login.mjs",text:'const route="/auth/github";'};
+  const question="Что задано в server/guard.mjs для github?";
+  for (const model of ["gemma","flash"]) {
+    const response=await api({model,question,context:{...context,snippets:[guard,other],conversation:[{question:"test",answer:"ok"}]}});
+    assert.equal(response.status,200);
+    const sent=JSON.parse(mock.mock.calls.at(-1).arguments[1].body);
+    const input=JSON.parse(sent.messages[1].content);
+    assert.deepEqual(input.context.snippets,[other,guard]);
+    assert.equal(Object.keys(input.context).at(-1),"snippets");
+    assert.equal(input.question,question);
+  }
+  assert.equal(mock.mock.callCount(),2);
+});
