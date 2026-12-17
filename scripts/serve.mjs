@@ -7,7 +7,7 @@ import worker from "../dist/server/index.js";
 const login = createLogin(process.env);
 const port = Number(process.env.PORT ?? 8787);
 const host = process.argv.includes("--public") ? "0.0.0.0" : "127.0.0.1";
-const personal = personalAI(process.env.SITE_URL || (host==="127.0.0.1" ? "http://127.0.0.1:"+port : "https://reposcope-5z6p.onrender.com"),worker);
+const personal = personalAI(process.env.SITE_URL || (host==="127.0.0.1" ? "http://127.0.0.1:"+port : "https://reposcope-5z6p.onrender.com"),worker,process.env);
 createServer(async (req, res) => {
   try {
     const method = req.method;

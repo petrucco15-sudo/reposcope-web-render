@@ -698,6 +698,7 @@ aiForm.addEventListener("submit", async event => {
     });
     const data = await response.json().catch(() => null);
     if (controller.signal.aborted || currentReport !== report) return;
+    if (data?.free) showFree(data.free);
     if (!response.ok || typeof data?.answer !== "string" || !data.answer.trim()) {
       if ([401,403,404,429,503].includes(response.status)) return void loadAiStatus(data?.error);
       status("ai-status", data?.error || "Не удалось получить ответ. Попробуйте позже.", true);
@@ -744,7 +745,19 @@ const connections = element("connections");
 const personalMessage = element("personal-message");
 const providerForms = [...connections.querySelectorAll("form")];
 const creditText = value => Number.isFinite(value) ? "OpenRouter · Остаток лимита ключа: "+value+" USD" : "OpenRouter не указал остаток лимита ключа.";
+function showFree(free) {
+  for (const id of ["free-summary","free-report"]) {
+    const node=element(id);
+    node.hidden=!free;
+    if (!free) continue;
+    const since=new Date(free.since).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
+    const count=free.estimate===null ? "Остаток неизвестен" : "Осталось ≈ "+free.estimate.toLocaleString("ru-RU")+" из 10 000 нейронов";
+    node.textContent="Gemma 4 и GLM 4.7 Flash · Без ключа · "+count+" на всех до 03:00 МСК. Оценка по расходу сайта с "+since+" МСК, без учёта других приложений и прошлых запусков.";
+  }
+  element("minute-budget").textContent=free ? "Общий лимит сайта на момент проверки: "+free.requests+" из 30 запросов в минуту доступно." : "";
+}
 function renderConnections(config) {
+  showFree(config.free);
   for (const form of providerForms) {
     const linked = config.connected?.includes(form.dataset.provider);
     form.dataset.action = linked ? "disconnect" : "connect";
@@ -792,7 +805,7 @@ for (const form of providerForms) form.addEventListener("submit",event=>{
 });
 connections.querySelector("[data-limits]").addEventListener("click",event=>changeProvider(event.target.form,"limits"));
 element("refresh-models").onclick = () => refreshConnections(true);
-connections.addEventListener("toggle",()=>{ if (connections.open) void refreshConnections(); });
+if (location.protocol!=="file:" && !requestedRepo) void refreshConnections();
 if (["#connected","#failed"].includes(location.hash)) {
   personalMessage.textContent=location.hash==="#connected" ? "OpenRouter подключён." : "Вход не завершён. Попробуйте снова.";
   history.replaceState(null,"",location.pathname);

@@ -57,9 +57,10 @@
           <button type="button" id="more-repos" hidden>Ещё репозитории</button>
         </div>
       </form>
+      <p class="muted" id="free-summary" hidden></p>
       <details id="connections">
-        <summary>Подключить нейросети</summary>
-        <p>Только для публичных проектов. Расходуются ваши лимиты. Ключи хранятся в памяти сервера до выхода или отключения, максимум час.</p>
+        <summary>Личные ключи и лимиты</summary>
+        <p>Личный ключ Cloudflare заменит общий доступ. При подключении расходуются ваши лимиты. Ключи хранятся в памяти сервера до выхода или отключения, максимум час.</p>
         <form method="post" data-provider="OpenRouter">
           <strong>OpenRouter</strong>
           <button class="outline">Войти через OpenRouter</button>
@@ -77,6 +78,7 @@
           <button class="outline">Подключить</button>
         </form>
         <button class="outline" type="button" id="refresh-models">Обновить модели</button>
+        <p id="minute-budget"></p>
         <p id="personal-info"></p>
         <p id="personal-message" role="status"></p>
       </details>
@@ -138,6 +140,7 @@
       </details>
       <section id="ai-panel" class="panel ai" aria-labelledby="ai-title">
         <h3 id="ai-title">Разбор с ИИ</h3>
+        <p id="free-report" class="muted" hidden></p>
         <p id="ai-status" role="status" aria-live="polite" class="muted">Проверяем подключение…</p>
         <form id="ai-form" hidden>
           <div id="model-picker" hidden>

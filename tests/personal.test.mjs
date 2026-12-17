@@ -63,3 +63,28 @@ test("Cloudflare validates account locally, expires session without inference",a
   assert.equal((await ask(sid,"flash")).status,503);
   assert.equal(mock.mock.callCount(),0);
 });
+test("two free models share a budget but personal tokens and cached answers stay isolated",async t=>{
+  const service=personalAI(origin,worker,{FREE_CF_TOKEN:"shared-test",FREE_CF_ACCOUNT_ID:"c".repeat(32)});
+  const request=async(cookie="",body,path="/api/ai")=>{
+    const data=JSON.stringify(body);
+    return service.route(new Request(origin+path,{method:data?"POST":"GET",body:data,
+      headers:{origin,cookie,"content-type":"application/json","content-length":String(data?.length??0)}}));
+  };
+  const mock=t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content:"ok"}}],usage:{prompt_tokens:1000,completion_tokens:100}}));
+  const config=await (await request()).json();
+  assert.deepEqual(config.models.map(m=>m.id),["gemma","flash"]);
+  assert.deepEqual(config.connected,[]);
+  assert.equal(mock.mock.callCount(),0);
+  assert(!JSON.stringify(config).includes("shared-test"));
+  const body={model:"gemma",context:{repo:"org/demo",privateMode:false}};
+  const first=await request("",body);
+  const sid=cookie(first);
+  assert.equal((await first.json()).free.estimate,9988);
+  assert.equal((await (await request(sid,body)).json()).cached,true);
+  assert.equal((await (await request("",{...body,model:"flash"})).json()).free.requests,28);
+  assert.equal(mock.mock.callCount(),2);
+  await request(sid,{action:"connect",provider:"Cloudflare",key:"personal-test",account:"b".repeat(32)},"/api/personal");
+  assert.equal((await (await request(sid,body)).json()).free,undefined);
+  assert.equal(mock.mock.calls.at(-1).arguments[1].headers.Authorization,"Bearer personal-test");
+  assert.equal((await (await request()).json()).free.requests,28);
+});

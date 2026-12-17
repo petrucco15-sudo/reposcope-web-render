@@ -137,7 +137,7 @@ function stateFor(keys) {
   });
   return states.get(keys);
 }
-async function modelAnswer(choice, source, question, context, state) {
+async function modelAnswer(choice, source, question, context, state, pool) {
   const {aiResults,aiPending,pausedModels,providerLimits} = state;
   const {provider,model,task,id,code} = choice;
   if (provider==="CLODEX" && !model.endsWith(":free")) return json({error:"Доступны только бесплатные модели."},403);
@@ -167,6 +167,8 @@ async function modelAnswer(choice, source, question, context, state) {
   if (pausedModels.get(id)>Date.now()) return busy(Math.ceil((pausedModels.get(id)-Date.now())/1000));
   const retry = providerLimits[provider]();
   if (retry) return busy(retry);
+  const wait = pool?.reserve();
+  if (wait) return busy(wait);
   const call = async () => {
     const signal = AbortSignal.timeout(quick ? 16000 : 35000);
     try {
@@ -207,6 +209,7 @@ async function modelAnswer(choice, source, question, context, state) {
         throw new Error();
       }
       const result = JSON.parse(new TextDecoder().decode(await readLimited(response,128*1024)));
+      pool?.record(id,result.usage);
       const item = result.choices?.[0];
       const answer = finalText(item?.message?.content);
       if (!answer) {
@@ -250,7 +253,7 @@ async function handleAi(request, env) {
         typeof context.repo!=="string" || !/^[\w.-]{1,39}\/[\w.-]{1,100}$/.test(context.repo)) {
       return json({error:"Выберите доступную модель и публичный проект."},400);
     }
-    return modelAnswer(choice,sources[choice.provider],question,context,state);
+    return modelAnswer(choice,sources[choice.provider],question,context,state,choice.provider==="Cloudflare" ? env.freePool : null);
   }
   const config = aiConfig(env);
   if (request.method === "GET") return json({ enabled: Boolean(config) });
