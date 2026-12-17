@@ -52,3 +52,15 @@ test("mask environment references in excerpts, still block literal credentials a
   }
   assert.equal(mock.mock.callCount(),1);
 });
+test("sensitive field names and credentials in model answers do not reach the other side",async t=>{
+  const sample="ghp_"+"x".repeat(32);
+  const mock=t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content:sample}}]}));
+  const env={CF_AI_TOKEN:"test-only",CF_ACCOUNT_ID:"c".repeat(32)};
+  const ask=languages=>worker.fetch(new Request("https://example.test/api/ai",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({model:"gemma",context:{repo:"org/demo",privateMode:false,languages}})}),env);
+  assert.equal((await ask({[sample]:1})).status,400);
+  assert.equal(mock.mock.callCount(),0);
+  const response=await ask(["JS"]);
+  assert.equal(response.status,502);
+  assert.ok(!(await response.text()).includes(sample));
+});

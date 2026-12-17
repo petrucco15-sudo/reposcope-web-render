@@ -8,5 +8,8 @@
     "build": "node scripts/build.mjs",
     "dev": "node scripts/build.mjs && node scripts/serve.mjs",
     "start": "node scripts/serve.mjs --public"
+  },
+  "dependencies": {
+    "@redis/client": "5.12.5"
   }
 }

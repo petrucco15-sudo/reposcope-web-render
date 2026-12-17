@@ -460,6 +460,8 @@ privateToggle.addEventListener("change", () => {
   else input.focus();
 });
 globalThis.addEventListener?.("pagehide", () => {
+  for (const form of providerForms) form.reset();
+  element("access-code").value="";
   if (privateToggle.checked || currentReport?.privateMode) {
     analysisRequest?.abort();
     leavePrivateMode();
@@ -726,7 +728,7 @@ async function sendQuestion(report,source,selected,question,controller,history=[
     }
     while (size()>24500 && payload.context.conversation?.length) payload.context.conversation.shift();
     const response = await fetch("/api/ai", {
-      method:"POST", headers:{"Content-Type":"application/json"},
+      method:"POST", redirect:"error", cache:"no-store", headers:{"Content-Type":"application/json"},
       signal:AbortSignal.any([controller.signal,AbortSignal.timeout(51000)]),
       body:JSON.stringify(payload),
     });
@@ -933,11 +935,12 @@ function showFree(free) {
     const node=element(id);
     node.hidden=!free;
     if (!free) continue;
+    if (free.unavailable) { node.textContent="Счётчик временно недоступен. Бесплатные запросы приостановлены."; continue; }
     const since=new Date(free.since).toLocaleTimeString("ru-RU",{hour:"2-digit",minute:"2-digit",timeZone:"Europe/Moscow"});
     const count=free.estimate===null ? "Остаток неизвестен" : "Осталось ≈ "+free.estimate.toLocaleString("ru-RU")+" из 10 000 нейронов";
-    node.textContent="Gemma 4 и GLM 4.7 Flash · Без ключа · "+count+" на всех до 03:00 МСК. Оценка по расходу сайта с "+since+" МСК, без учёта других приложений и прошлых запусков.";
+    node.textContent="Gemma 4 и GLM 4.7 Flash · Без ключа · "+count+" на всех до 03:00 МСК. Оценка по расходу сайта с "+since+" МСК, без учёта других приложений.";
   }
-  element("minute-budget").textContent=free ? "Общий лимит сайта на момент проверки: "+free.requests+" из 30 запросов в минуту доступно." : "";
+  element("minute-budget").textContent=free ? "До 4 запросов в минуту, 8 за 10 минут и 18 в сутки с одной сети. На весь сайт: до 40 за 10 минут и 2 000 нейронов в час с учётом резерва. Сейчас "+free.requests+" из 30 запросов в минуту доступно." : "";
 }
 function renderConnections(config) {
   showFree(config.free);
@@ -968,11 +971,15 @@ async function changeProvider(form,action) {
   if (connecting) return;
   connecting = true;
   const provider = form.dataset.provider;
-  const payload = {provider,action,key:form.querySelector("[data-token]")?.value.trim(),account:form.querySelector("[data-account]")?.value.trim()};
+  const payload = {provider,action};
+  if (action==="connect") {
+    payload.key=form.querySelector("[data-token]")?.value.trim();
+    payload.account=form.querySelector("[data-account]")?.value.trim();
+  }
   form.reset();
   personalMessage.textContent="Подождите…";
   try {
-    const res = await fetch("/api/personal",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const res = await fetch("/api/personal",{method:"POST",redirect:"error",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
     const data = await res.json();
     if (!res.ok) throw Error();
     if (data.url) return location.assign(data.url);

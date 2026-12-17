@@ -189,7 +189,7 @@ function checkEvidence(answer, evidence) {
     evidence.map(({ref,text})=>"`"+ref+"`\n\n```\n"+text+"\n```").join("\n\n");
 }
 
-async function modelAnswer(choice, source, question, context, state, pool) {
+async function modelAnswer(choice, source, question, context, state, pool, address) {
   const {aiResults,aiPending,pausedModels,providerLimits} = state;
   const {provider,model,task,id,code} = choice;
   if (provider==="CLODEX" && !model.endsWith(":free")) return json({error:"Доступны только бесплатные модели."},403);
@@ -225,7 +225,7 @@ async function modelAnswer(choice, source, question, context, state, pool) {
   let input;
   try {
     input = JSON.stringify({context:compact,question:question.trim() || task},(k,v)=>{
-      if (typeof v==="string" && hasSecret(v)) throw Error();
+      if (hasSecret(k) || (typeof v==="string" && hasSecret(v))) throw Error();
       return v;
     });
   } catch { return json({error:"Данные могут содержать секрет или имеют неверный формат. Запрос к ИИ не отправлен."},400); }
@@ -250,16 +250,22 @@ async function modelAnswer(choice, source, question, context, state, pool) {
   if (hit?.until > Date.now()) return json({answer:hit.answer,cached:true});
   if (aiPending.has(fingerprint)) {
     const result = await aiPending.get(fingerprint);
-    return json(result,result.status || 200);
+    return json(result,result.status || 200,result.retry ? {'Retry-After':String(result.retry)} : {});
   }
   if (provider==="CLODEX" && state.clodexActive>=2) return busy(3);
   if (aiPending.size >= 12) return busy(5);
   if (pausedModels.get(id)>Date.now()) return busy(Math.ceil((pausedModels.get(id)-Date.now())/1000));
   const retry = providerLimits[provider]();
   if (retry) return busy(retry);
-  const wait = pool?.reserve();
-  if (wait) return busy(wait);
+
   const call = async () => {
+    let ticket;
+    if (pool) {
+      const bytes=new TextEncoder().encode(input+reviewPrompt(id,evidence.length>0)).length;
+      try { ticket=await pool.reserve(address,id,bytes); }
+      catch { return {status:503,error:"Счётчик квоты недоступен. Запрос модели не отправлен."}; }
+      if (ticket.retry) return {status:429,retry:ticket.retry,error:"Достигнут лимит бесплатных запросов. Повторите позже или подключите личный ключ."};
+    }
     const signal = AbortSignal.timeout(45000);
     try {
       const response = await fetch(base + "/chat/completions", {
@@ -277,6 +283,7 @@ async function modelAnswer(choice, source, question, context, state, pool) {
       const remaining = response.headers.get("x-ratelimit-remaining-requests") ?? response.headers.get("x-ratelimit-remaining");
       if (/^[0-9]{1,12}$/.test(remaining)) state.remaining[provider]=Number(remaining);
       else delete state.remaining[provider];
+      if ([400,401,403,404,413,422,429].includes(response.status)) await ticket?.record({prompt_tokens:0,completion_tokens:0});
       if ([401,403,404].includes(response.status)) {
         pausedModels.set(id,Date.now()+60000);
         return {status:response.status,error:response.status===404 ? "Модель недоступна." : "Проверьте ключ и права доступа к модели."};
@@ -299,9 +306,10 @@ async function modelAnswer(choice, source, question, context, state, pool) {
         throw new Error();
       }
       const result = JSON.parse(new TextDecoder().decode(await readLimited(response,128*1024)));
-      pool?.record(id,result.usage);
+      await ticket?.record(result.usage);
       const item = result.choices?.[0];
       const answer = checkEvidence(finalText(item?.message?.content),evidence);
+      if (answer && hasSecret(answer)) return {status:502,error:"Ответ скрыт, так как может содержать секрет."};
       if (!answer) {
         console.warn("AI empty",id);
         throw new Error();
@@ -324,10 +332,10 @@ async function modelAnswer(choice, source, question, context, state, pool) {
   });
   aiPending.set(fingerprint,pending);
   const result = await pending;
-  return json(result,result.status || 200);
+  return json(result,result.status || 200,result.retry ? {'Retry-After':String(result.retry)} : {});
 }
 
-async function handleAi(request, env) {
+async function handleAi(request, env, address) {
   const sources = providers(env);
   const state = stateFor(env);
   const {pausedModels} = state;
@@ -343,7 +351,7 @@ async function handleAi(request, env) {
         typeof context.repo!=="string" || !/^[\w.-]{1,39}\/[\w.-]{1,100}$/.test(context.repo)) {
       return json({error:"Выберите доступную модель и публичный проект."},400);
     }
-    return modelAnswer(choice,sources[choice.provider],question,context,state,choice.provider==="Cloudflare" ? env.freePool : null);
+    return modelAnswer(choice,sources[choice.provider],question,context,state,choice.provider==="Cloudflare" ? env.freePool : null,address);
   }
   const config = aiConfig(env);
   if (request.method === "GET") return json({ enabled: Boolean(config) });
@@ -432,10 +440,10 @@ async function readLimited(response, maximum) {
 }
 
 export default {
-  async fetch(request, env = {}) {
+  async fetch(request, env = {}, address="") {
     const url = new URL(request.url);
     const path = url.pathname;
-    if (path === "/api/ai") return handleAi(request, env);
+    if (path === "/api/ai") return handleAi(request, env, address);
     if (path === "/api/health") {
       if (request.method === "GET") return json({ status: "ok" });
       if (request.method === "HEAD") return new Response(null, { headers: { ...HEADERS, "Cache-Control": "no-store" } });

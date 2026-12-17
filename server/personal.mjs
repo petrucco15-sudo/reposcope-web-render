@@ -1,3 +1,4 @@
+import {quota} from "./quota.mjs";
 import {randomBytes, createHash} from "node:crypto";
 
 const random = () => randomBytes(32).toString("base64url");
@@ -6,43 +7,8 @@ const fields = new Map([
   ["Cloudflare", "CF_AI_TOKEN"], ["CLODEX", "CLODEX_FREE_API_KEY"], ["OpenRouter", "OPENROUTER_API_KEY"]
 ]);
 
-// Shared across browser sessions. Never expose the credentials in config responses.
-function freePool(env) {
-  if (!valid(env.FREE_CF_TOKEN) || !/^[a-f0-9]{32}$/i.test(env.FREE_CF_ACCOUNT_ID ?? "")) return null;
-  let day, spent, incomplete, resetAt=0, calls=0;
-  const started = Date.now();
-  function update() {
-    const now = Date.now();
-    const today = Math.floor(now/86400000);
-    if (day!==today) { day=today; spent=0; incomplete=false; }
-    if (now>=resetAt) { resetAt=now+60000; calls=0; }
-  }
-  return {
-    CF_AI_TOKEN:env.FREE_CF_TOKEN, CF_ACCOUNT_ID:env.FREE_CF_ACCOUNT_ID,
-    reserve() {
-      update();
-      if (calls>=30) return Math.ceil((resetAt-Date.now())/1000) || 1;
-      calls++;
-      return 0;
-    },
-    record(id,usage) {
-      update();
-      const {prompt_tokens:input,completion_tokens:output}=usage ?? {};
-      if (!Number.isFinite(input) || !Number.isFinite(output)) { incomplete=true; return; }
-      // Cloudflare Workers AI pricing in neurons per million tokens.
-      const [a,b]=id==="gemma" ? [9091,27273] : [5500,36400];
-      spent+=(input*a+output*b)/1e6;
-    },
-    status() {
-      update();
-      return {requests:30-calls,resetAt,limit:10000,estimate:incomplete ? null : Math.max(0,Math.floor(10000-spent)),
-        since:Math.max(started,day*86400000)};
-    }
-  };
-}
-
 export function personalAI(site, worker, env={}) {
-  const pool=freePool(env);
+  const pool=valid(env.FREE_CF_TOKEN) && /^[a-f0-9]{32}$/i.test(env.FREE_CF_ACCOUNT_ID ?? "") ? quota(env) : null;
   const sharedKeys=new WeakMap();
   const origin = new URL(site).origin;
   const secure = origin.startsWith("https:");
@@ -63,14 +29,14 @@ export function personalAI(site, worker, env={}) {
   }
   function forget(headers) {
     const session = find(headers);
-    if (session) { sessions.delete(session.id); guests.delete(session.id); }
+    if (session) { session.keys={}; delete session.flow; sessions.delete(session.id); guests.delete(session.id); }
   }
   const timer = setInterval(()=>{
     for (const map of [sessions,guests]) for (const [id,s] of map) if (s.until <= Date.now()) map.delete(id);
   },60000);
   timer.unref();
 
-  async function route(req) {
+  async function route(req, address="") {
     const url = new URL(req.url);
     let s = find(req.headers);
     const headers = {"Cache-Control":"no-store","Referrer-Policy":"no-referrer"};
@@ -85,12 +51,12 @@ export function personalAI(site, worker, env={}) {
       }
       let keys=s?.keys ?? {};
       if (shared) {
-        if (!sharedKeys.has(keys)) sharedKeys.set(keys,{...keys,CF_AI_TOKEN:pool.CF_AI_TOKEN,CF_ACCOUNT_ID:pool.CF_ACCOUNT_ID,freePool:pool});
+        if (!sharedKeys.has(keys)) sharedKeys.set(keys,{...keys,CF_AI_TOKEN:env.FREE_CF_TOKEN,CF_ACCOUNT_ID:env.FREE_CF_ACCOUNT_ID,freePool:pool});
         keys=sharedKeys.get(keys);
       }
-      const result = await worker.fetch(req,keys);
+      const result = await worker.fetch(req,keys,address);
       if (req.method!=="GET" && !shared) return result;
-      const out = {...await result.json(),free:shared ? pool.status() : undefined};
+      const out = {...await result.json(),free:shared ? await pool.status() : undefined};
       if (req.method!=="GET") {
         if (result.headers.has("retry-after")) headers["Retry-After"]=result.headers.get("retry-after");
         return Response.json(out,{status:result.status,headers:{...Object.fromEntries(result.headers),...headers}});
@@ -128,7 +94,10 @@ export function personalAI(site, worker, env={}) {
         delete s.keys[field];
         if (provider==="Cloudflare") delete s.keys.CF_ACCOUNT_ID;
         if (provider==="OpenRouter") { s.version++; delete s.flow; delete s.credit; delete s.nextCheck; }
-        if (!Object.keys(s.keys).length && !s.flow) forget(req.headers);
+        if (!Object.keys(s.keys).length && !s.flow) {
+          forget(req.headers);
+          headers["Set-Cookie"]=name+"=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax"+(secure?"; Secure":"");
+        }
       }
       return reply({});
     }

@@ -43,7 +43,7 @@ const server=createServer({headersTimeout:10000,requestTimeout:20000,keepAliveTi
       headers: req.headers,
       ...(method === "GET" || method === "HEAD" ? {} : { body: req, duplex: "half" }),
     });
-    const response = url.pathname==="/api/ai" || url.pathname.startsWith("/api/personal") ? await personal.route(request) : await worker.fetch(request, {});
+    const response = url.pathname==="/api/ai" || url.pathname.startsWith("/api/personal") ? await personal.route(request,process.env.RENDER==="true" ? req.headers["cf-connecting-ip"] : req.socket.remoteAddress) : await worker.fetch(request, {});
     res.writeHead(response.status, Object.fromEntries(response.headers));
     res.end(Buffer.from(await response.arrayBuffer()));
   } catch (error) {

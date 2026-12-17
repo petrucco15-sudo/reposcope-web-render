@@ -90,3 +90,23 @@ test("two free models share a budget but personal tokens and cached answers stay
   assert.equal(mock.mock.calls.at(-1).arguments[1].headers.Authorization,"Bearer personal-test");
   assert.equal((await (await request()).json()).free.requests,28);
 });
+test("missing production quota store fails closed before AI, personal keys stay usable",async t=>{
+  const service=personalAI(origin,worker,{RENDER:"true",FREE_CF_ACCOUNT_ID:"c".repeat(32),FREE_CF_TOKEN:"shared-test"});
+  const mock=t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content:"ok"}}]}));
+  const post=(path,payload,sid="")=>{
+    const body=JSON.stringify(payload);
+    return service.route(new Request(origin+path,{method:"POST",body,headers:{
+      origin,cookie:sid,"content-type":"application/json","content-length":String(body.length)}}));
+  };
+  const ai={model:"flash",context:{repo:"org/demo",privateMode:false}};
+  const rejected=await post("/api/ai",ai);
+  assert.equal(rejected.status,503);
+  assert.equal((await rejected.json()).free.unavailable,true);
+  assert.equal(mock.mock.callCount(),0);
+  const sid=cookie(await post("/api/personal",{action:"connect",provider:"Cloudflare",key:"test-personal",account:"b".repeat(32)}));
+  assert.equal((await post("/api/ai",ai,sid)).status,200);
+  const removed=await post("/api/personal",{action:"disconnect",provider:"Cloudflare"},sid);
+  assert.match(removed.headers.get("set-cookie"),/Max-Age=0/);
+  assert.equal((await post("/api/ai",ai,sid)).status,503);
+  assert.equal(mock.mock.callCount(),1);
+});
