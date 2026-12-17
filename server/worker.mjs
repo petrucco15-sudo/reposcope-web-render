@@ -2,10 +2,11 @@ const MAX_BODY_BYTES = 28_000;
 const HEADERS = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
+  "Cross-Origin-Opener-Policy":"same-origin",
   "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
-  "X-Frame-Options": "SAMEORIGIN",
+  "X-Frame-Options": "DENY",
   "Cross-Origin-Resource-Policy": "same-origin",
-  "Content-Security-Policy": "default-src 'self'; connect-src 'self' https://api.github.com; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'",
+  "Content-Security-Policy": "default-src 'self'; connect-src 'self' https://api.github.com; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 };
 
 function json(data, status = 200, headers = {}) {
@@ -137,13 +138,22 @@ function stateFor(keys) {
   });
   return states.get(keys);
 }
+// Block common secrets in questions, README text and source excerpts before sending.
+function hasSecret(text) {
+  return /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----|\b(?:gh[pousr]_[a-z0-9]{20,}|github_pat_[\w]{24,}|sk-[\w-]{20,}|AKIA[A-Z0-9]{16}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{8,})|\bBearer\s+[\w.~-]{16,}|(?:password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret)\b["']?\s*[:=]\s*["']?[^\s"'`$,;{}<>]{8,}|\w+:\/\/[^\s/:@]{1,100}:[^\s/@]{3,}@/i.test(text);
+}
+
 async function modelAnswer(choice, source, question, context, state, pool) {
   const {aiResults,aiPending,pausedModels,providerLimits} = state;
   const {provider,model,task,id,code} = choice;
   if (provider==="CLODEX" && !model.endsWith(":free")) return json({error:"Доступны только бесплатные модели."},403);
   const [base,key] = source;
   const quick = id==="flash" || id==="clodex-glm";
-  const compact = { ...context, readme: String(context.readme ?? "").slice(0, quick ? 800 : 2200) };
+  if (context.readme!=null && typeof context.readme!=="string") return json({error:"Неверный формат README."},400);
+  const compact = {readme:(context.readme ?? "").slice(0,quick ? 800 : 2200)};
+  for (const field of ["repo","commit","description","languages","stars","forks","license","branch","score","contributorsInSampleUpTo100","ci","hasTests","archived","issuesEnabled","issues","pullRequests","lastCommit","files","snippets"]) {
+    if (Object.hasOwn(context,field)) compact[field]=context[field];
+  }
   if (Array.isArray(context.score?.breakdown)) {
     const {total, preliminary, breakdown} = context.score;
     delete compact.score;
@@ -153,9 +163,16 @@ async function modelAnswer(choice, source, question, context, state, pool) {
       .map(([label,,,description])=>({label,description}));
   }
   if (!code) { delete compact.files; delete compact.snippets; }
-  const input = JSON.stringify({context:compact, question:question.trim() || task});
+  let input;
+  try {
+    input = JSON.stringify({context:compact,question:question.trim() || task},(k,v)=>{
+      if (typeof v==="string" && hasSecret(v)) throw Error();
+      return v;
+    });
+  } catch { return json({error:"Данные могут содержать секрет или имеют неверный формат. Запрос к ИИ не отправлен."},400); }
   if (new TextEncoder().encode(input).length > 16000) return json({error:"Слишком большой контекст."},413);
-  const fingerprint = JSON.stringify([model,input]);
+  const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(model+"\n"+input));
+  const fingerprint = btoa(String.fromCharCode(...new Uint8Array(digest)));
   const hit = aiResults.get(fingerprint);
   if (hit?.until > Date.now()) return json({answer:hit.answer,cached:true});
   if (aiPending.has(fingerprint)) {
@@ -192,7 +209,7 @@ async function modelAnswer(choice, source, question, context, state, pool) {
         return {status:response.status,error:response.status===404 ? "Модель недоступна." : "Проверьте ключ и права доступа к модели."};
       }
       if (!response.ok) {
-        const failure = await response.json().catch(()=>({}));
+        const failure = await readLimited(response,16384).then(bytes=>JSON.parse(new TextDecoder().decode(bytes))).catch(()=>({}));
         console.warn("AI upstream",id,response.status,Number(failure?.errors?.[0]?.code ?? failure?.error?.code));
         if ([402,429].includes(response.status)) {
           const message = String(failure?.error?.message ?? "");
@@ -213,7 +230,7 @@ async function modelAnswer(choice, source, question, context, state, pool) {
       const item = result.choices?.[0];
       const answer = finalText(item?.message?.content);
       if (!answer) {
-        console.warn("AI empty",id,item?.finish_reason,result.usage?.completion_tokens, Object.keys(result));
+        console.warn("AI empty",id);
         throw new Error();
       }
       if (item.finish_reason==="length") return {answer:answer+"\n\nОтвет сокращён по лимиту модели."};

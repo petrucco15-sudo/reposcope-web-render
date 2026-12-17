@@ -14,6 +14,17 @@ function reply(res, status, data, extra = {}) {
   res.end(JSON.stringify(data));
 }
 
+// Do not forward raw GitHub account, permission, release body or contact fields.
+function publicFields(report) {
+  const {full_name,private:isPrivate,visibility,default_branch,description,stargazers_count,
+    forks_count,has_issues,archived,license}=report.repository;
+  report.repository={full_name,private:isPrivate,visibility,default_branch,description,
+    stargazers_count,forks_count,has_issues,archived,license:license && {name:license.name,spdx_id:license.spdx_id}};
+  report.contributors=report.contributors?.map(({login,name,contributions})=>({login,name,contributions}));
+  report.releases=report.releases?.map(({name,tag_name,published_at})=>({name,tag_name,published_at}));
+  return report;
+}
+
 export function createLogin(env) {
   const { GITHUB_CLIENT_ID: id, GITHUB_CLIENT_SECRET: secret, GITHUB_APP_SLUG: slug } = env;
   const origin = new URL(env.SITE_URL || "https://reposcope-5z6p.onrender.com").origin;
@@ -39,8 +50,7 @@ export function createLogin(env) {
   return async function login(req,res,url) {
     const cookies = new Map((req.headers.cookie || "").split(/;\s*/).map(s=>s.split("=")));
     const sid = cookies.get("__Host-reposcope");
-    sweep();
-    const session = sessions.get(sid);
+    const session = sessions.get(sid)?.until>Date.now() ? sessions.get(sid) : null;
     const path = url.pathname;
     const send = (status,data,extra) => reply(res,status,data,extra);
     const go = (Location, set) => send(303,{}, {Location, "Set-Cookie":set});
@@ -61,9 +71,9 @@ export function createLogin(env) {
       const code = url.searchParams.get("code");
       const clear = cookie("rs-login","",0);
       const fail = () => go("/analyzer?login=failed",clear);
-      if (!entry || entry.state !== url.searchParams.get("state")) return fail();
+      if (!entry || entry.until<=Date.now() || entry.state !== url.searchParams.get("state")) return fail();
       pending.delete(key);
-      if (!code || sessions.size >= 2000) return fail();
+      if (!code || code.length>1024 || sessions.size >= 2000) return fail();
       try {
         const response = await fetch("https://github.com/login/oauth/access_token", {
           method:"POST",redirect:"error",signal:AbortSignal.timeout(10000),headers:{Accept:"application/json"},
@@ -129,7 +139,10 @@ export function createLogin(env) {
           } else {
             const privateMode = path === "/auth/analyze";
             result = await analyzeSession(target,signal,session.token,privateMode);
-            if (!privateMode) session.publicReport = {name:result.repository.full_name,files:result.sourceFiles || []};
+            session.publicReport = privateMode ? null : {name:result.repository.full_name,files:result.sourceFiles || []};
+            publicFields(result);
+            delete result.sourceFiles;
+            if (!privateMode) result.sourceFiles=session.publicReport.files.map(({path})=>({path}));
           }
         }
       } else return send(404,{});

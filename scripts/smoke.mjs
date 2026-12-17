@@ -37,10 +37,10 @@ async function readPage(path) {
   const headers = response.headers;
   assert.equal(headers.get("x-content-type-options"), "nosniff");
   assert.equal(headers.get("referrer-policy"), "no-referrer");
-  assert.equal(headers.get("x-frame-options"), "SAMEORIGIN");
+  assert.equal(headers.get("x-frame-options"), "DENY");
   assert.equal(headers.get("cross-origin-resource-policy"), "same-origin");
   assert.match(headers.get("permissions-policy"), /camera=\(\)/);
-  assert.match(headers.get("content-security-policy"), /frame-ancestors 'self'/);
+  assert.match(headers.get("content-security-policy"), /frame-ancestors 'none'/);
   return response.text();
 }
 const html = await readPage("/");

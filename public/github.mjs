@@ -15,7 +15,7 @@ export function parseTarget(value) {
   }
   const [owner, name, ...rest] = path.replace(/^\/|\/$/g, "").split("/");
   if (!OWNER.test(owner) || rest.length || (name !== undefined &&
-      (!REPO.test(name) || name === "." || name === ".." || !name.replace(/\.git$/i, "")))) {
+      (!REPO.test(name) || name === "." || name === ".." || ["",".",".."].includes(name.replace(/\.git$/i, ""))))) {
     throw new Error("Укажите имя в формате владелец/репозиторий или ссылку на репозиторий GitHub.");
   }
   return { owner, repo: name?.replace(/\.git$/i, "") };
@@ -41,7 +41,7 @@ async function github(path, signal, token) {
     response = await fetch(API + path, {
       headers,
       credentials: "omit", referrerPolicy: "no-referrer",
-      ...(token ? {redirect:"error",cache:"no-store"} : {}),
+      redirect:"error", cache:"no-store",
       signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
     });
   } catch (error) {
@@ -51,19 +51,16 @@ async function github(path, signal, token) {
   if (!response) throw new Error("Не удалось связаться с GitHub.");
   if (!response.ok) throw new GitHubError(response);
   if (response.status === 204) return { body: [], link: "" };
-  if (path.endsWith("/git/trees/HEAD?recursive=1")) {
-    // Limit decompressed bytes, even if the upstream does not send Content-Length.
-    let bytes = 0;
-    const stream = response.body.pipeThrough(new TransformStream({
-      transform(chunk, controller) {
-        bytes += chunk.byteLength;
-        if (bytes > 5 * 1024 * 1024) throw new Error("Слишком большое дерево файлов.");
-        controller.enqueue(chunk);
-      },
-    }));
-    return { body: await new Response(stream).json(), link: "" };
-  }
-  return { body: await response.json(), link: response.headers.get("link") ?? "" };
+  // Limit decompressed bytes, even if the upstream does not send Content-Length.
+  let bytes = 0;
+  const stream = response.body.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength;
+      if (bytes > 5 * 1024 * 1024) throw new Error("Слишком большой ответ GitHub.");
+      controller.enqueue(chunk);
+    },
+  }));
+  return { body: await new Response(stream).json(), link: response.headers.get("link") ?? "" };
 }
 
 export async function listRepos(owner, page, signal, token) {

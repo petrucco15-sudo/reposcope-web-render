@@ -49,23 +49,24 @@ export function personalAI(site, worker, env={}) {
   if (!secure && !["localhost","127.0.0.1"].includes(new URL(site).hostname)) throw Error("HTTPS required");
   const name = secure ? "__Host-rs-ai" : "rs-ai";
   const sessions = new Map();
-  function createSession(headers) {
-      const s = {id:random(),keys:{},until:Date.now()+3600000,version:0};
-      sessions.set(s.id,s);
+  const guests = new Map();
+  function createSession(headers,guest=false) {
+      const s = {id:random(),keys:{},until:Date.now()+(guest?900000:3600000),version:0};
+      (guest ? guests : sessions).set(s.id,s);
       headers["Set-Cookie"] = name+"="+s.id+"; Path=/; HttpOnly; SameSite=Lax"+(secure?"; Secure":"");
       return s;
   }
   function find(headers) {
     const id = headers.get("cookie")?.split(/; */).find(v=>v.startsWith(name+"="))?.slice(name.length+1);
-    const session = sessions.get(id);
+    const session = sessions.get(id) ?? guests.get(id);
     return session?.until > Date.now() ? session : null;
   }
   function forget(headers) {
     const session = find(headers);
-    if (session) sessions.delete(session.id);
+    if (session) { sessions.delete(session.id); guests.delete(session.id); }
   }
   const timer = setInterval(()=>{
-    for (const [id,s] of sessions) if (s.until <= Date.now()) sessions.delete(id);
+    for (const map of [sessions,guests]) for (const [id,s] of map) if (s.until <= Date.now()) map.delete(id);
   },60000);
   timer.unref();
 
@@ -79,8 +80,8 @@ export function personalAI(site, worker, env={}) {
     if (url.pathname==="/api/ai") {
       const shared=pool && !s?.keys.CF_AI_TOKEN;
       if (shared && !s && req.method==="POST") {
-        if (sessions.size>=2000) return fail(503);
-        s=createSession(headers);
+        if (guests.size>=500) guests.delete(guests.keys().next().value);
+        s=createSession(headers,true);
       }
       let keys=s?.keys ?? {};
       if (shared) {
@@ -145,8 +146,9 @@ export function personalAI(site, worker, env={}) {
     }
     if (action!=="connect" || (provider!=="OpenRouter" && !valid(key)) ||
         (provider==="Cloudflare" && (typeof account!=="string" || !/^[a-f0-9]{32}$/i.test(account)))) return fail();
-    if (!s) {
+    if (!s || guests.has(s.id)) {
       if (sessions.size>=2000) return fail(503);
+      if (s) guests.delete(s.id);
       s=createSession(headers);
     }
     if (provider==="OpenRouter") {

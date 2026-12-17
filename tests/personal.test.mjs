@@ -83,8 +83,10 @@ test("two free models share a budget but personal tokens and cached answers stay
   assert.equal((await (await request(sid,body)).json()).cached,true);
   assert.equal((await (await request("",{...body,model:"flash"})).json()).free.requests,28);
   assert.equal(mock.mock.callCount(),2);
-  await request(sid,{action:"connect",provider:"Cloudflare",key:"personal-test",account:"b".repeat(32)},"/api/personal");
-  assert.equal((await (await request(sid,body)).json()).free,undefined);
+  const newSid=cookie(await request(sid,{action:"connect",provider:"Cloudflare",key:"personal-test",account:"b".repeat(32)},"/api/personal"));
+  assert.notEqual(newSid,sid);
+  assert.deepEqual((await (await request(sid)).json()).connected,[]);
+  assert.equal((await (await request(newSid,body)).json()).free,undefined);
   assert.equal(mock.mock.calls.at(-1).arguments[1].headers.Authorization,"Bearer personal-test");
   assert.equal((await (await request()).json()).free.requests,28);
 });

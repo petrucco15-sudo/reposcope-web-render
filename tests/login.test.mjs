@@ -43,7 +43,9 @@ test("OAuth binds state and PKCE, isolates sessions and invalidates logout",asyn
     if(path==="/user")return Response.json({login:"alex"});
     if(path==="/user/installations")return Response.json({installations:[{id:7}]});
     if(path==="/user/installations/7/repositories")return Response.json({repositories:[{private:true,full_name:"alex/test"}]});
-    if(path==="/repos/alex/test")return Response.json({full_name:"alex/test",private:true});
+    if(path==="/repos/alex/test")return Response.json({full_name:"alex/test",private:true,permissions:{admin:true},owner:{email:"unused@example.test"}});
+    if(path.endsWith("/contributors")) return Response.json([{login:"dev",email:"unused@example.test",contributions:5}]);
+    if(path.endsWith("/releases")) return Response.json([{tag_name:"v1",body:"internal details"}]);
     return Response.json([]);
   });
   const result=await send(callback,cookie);
@@ -59,6 +61,8 @@ test("OAuth binds state and PKCE, isolates sessions and invalidates logout",asyn
   assert.deepEqual((await send("projects",sid,"POST")).data.projects,["alex/test"]);
   const report=await send("analyze",sid,"POST","alex/test");
   assert.equal(report.data.privateMode,true);
+  assert.doesNotMatch(JSON.stringify(report.data),/unused@example|internal details|permissions/);
+  assert.equal(report.data.contributors[0].login,"dev");
   assert(!JSON.stringify(report.data).includes(token));
   await send("logout",sid,"POST");
   assert.equal((await send("analyze",sid,"POST","alex/test")).status,401);
