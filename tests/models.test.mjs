@@ -15,7 +15,7 @@ test("only configured models, no provider credentials in config", async () => {
   for (const secret of Object.values(env)) assert(!JSON.stringify(config).includes(secret));
   assert.deepEqual((await (await api(null,{GROQ_API_KEY:"key"})).json()).models.map(m=>m.id),["deep","architecture"]);
 });
-test("all five routes use fixed models, selected key and only explicit code modes", async t=>{
+test("all five routes use fixed models, selected key and pass source excerpts", async t=>{
   const mock=t.mock.method(globalThis,"fetch",async()=>ok());
   for (const [model,host,key,upstream] of [
     ["gemma-or","openrouter.ai","or-test","google/gemma-4-26b-a4b-it:free"],
@@ -30,7 +30,7 @@ test("all five routes use fixed models, selected key and only explicit code mode
     assert.equal(new URL(url).hostname,host);
     assert.equal(opts.headers.Authorization,"Bearer "+key);
     assert.equal(JSON.parse(opts.body).model,upstream);
-    assert.equal(opts.body.includes("sample-code"),host==="api.groq.com");
+    assert.equal(opts.body.includes("sample-code"),true);
   }
 });
 test("private reports and unknown models never leave the site",async t=>{
@@ -84,7 +84,7 @@ test("CLODEX only uses fixed free routes, no key leaks or paid substitutions",as
     assert.equal(url,"https://clodex.xyz/v1/chat/completions");
     assert.equal(opts.headers.Authorization,"Bearer "+config.CLODEX_FREE_API_KEY);
     assert.equal(JSON.parse(opts.body).model,["glm-5.3-flash:free","deepseek-v4.1-flash:free","minimax-m3.1-flash:free"][index]);
-    assert.equal(opts.body.includes("sample-code"),index!==0);
+    assert.equal(opts.body.includes("sample-code"),true);
   }
 });
 test("no paid fallback when CLODEX quota runs out",async t=>{
@@ -123,4 +123,29 @@ test("guest blob failures do not use server credentials or fallback",async t=>{
   assert.equal(url,"https://api.github.com/repos/org/demo/git/blobs/"+sha);
   assert.equal(opts.headers.Authorization,undefined);
   assert.equal(opts.credentials,"omit");
+});
+test("source sampling keeps line ranges, skips long prologue and limits file reads",async t=>{
+  const raw="// licence\n".repeat(150)+"function run() {\n  return true;\n}";
+  const mock=t.mock.method(globalThis,"fetch",async()=>Response.json({encoding:"base64",content:btoa(raw)}));
+  const sourceFiles=Array.from({length:8},(_,i)=>({path:"src/"+i+".js",sha:String(i).repeat(40)}));
+  const data=await codeContext({repository:{private:false,full_name:"org/demo"},sourceFiles},new AbortController().signal);
+  assert.equal(mock.mock.callCount(),5);
+  assert.equal(data.snippets.length,5);
+  assert.equal(data.snippets[0].startLine,151);
+  assert.equal(data.snippets[0].endLine,153);
+  assert.match(data.snippets[0].text,/return true/);
+});
+test("Cloudflare receives source code and preserves Markdown without reasoning",async t=>{
+  const md="## Проверки\n\n- **Файл**: src/main.js";
+  const mock=t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content:"<think>internal</think>"+md}}]}));
+  const settings={CF_AI_TOKEN:"test-only",CF_ACCOUNT_ID:"c".repeat(32)};
+  const config=await (await api(null,settings)).json();
+  for (const {id,code} of config.models) {
+    assert.equal(code,true);
+    const res=await api({model:id,context:{...context,snippets:[{path:"src/main.js",text:"function run() {}",startLine:1,endLine:1}]}},settings);
+    assert.equal((await res.json()).answer,md);
+    const request=JSON.parse(mock.mock.calls.at(-1).arguments[1].body);
+    assert.match(request.messages[1].content,/function run/);
+    assert.match(request.messages[0].content,/Markdown/);
+  }
 });

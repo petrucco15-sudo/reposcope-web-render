@@ -1,3 +1,4 @@
+import { renderMarkdown } from "./markdown.mjs";
 import { plot, dayMs } from "./chart.mjs";
 import { analyze, codeContext, listRepos, parseTarget } from "./github.mjs";
 
@@ -219,7 +220,7 @@ const closePrivate = button("Закрыть отчёт", () => {
   input.focus();
 });
 closePrivate.id = "close-private";
-actions.append(originalLink, exportButton, compareButton, closePrivate);
+actions.append(element("ai-open"), originalLink, exportButton, compareButton, closePrivate);
 const checks = document.createElement("section");
 checks.id = "checks";
 checks.className = "panel";
@@ -511,7 +512,10 @@ async function search(value, privateMode = false) {
     if (!privateMode) saveHistory([snapshot(report), ...records]);
     closePrivate.hidden = !privateMode;
     compareButton.hidden = privateMode;
-    element("ai-panel").hidden = privateMode;
+    element("ai-open").hidden = privateMode || location.protocol==="file:";
+    element("review-repo").textContent=privateMode ? "" : report.repository.full_name;
+    element("question").value="";
+    clearAnswer();
     historyPanel.open = false;
     const url = new URL(location.href);
     if (url.searchParams.has("repo")) {
@@ -583,16 +587,46 @@ more.addEventListener("click", async () => {
   }
 });
 
+const review=element("ai-panel");
+let markdown="";
+element("ai-open").addEventListener("click",()=>{
+  if (!currentReport || currentReport.privateMode) return;
+  review.showModal();
+});
+element("ai-close").addEventListener("click",()=>review.close());
+review.addEventListener("close",()=>{
+  if (!element("ai-stop").hidden) element("ai-stop").click();
+});
+element("copy-md").addEventListener("click",async()=>{
+  if (!markdown) return;
+  try {
+    await navigator.clipboard.writeText(markdown);
+    element("copy-md").textContent="Скопировано";
+    setTimeout(()=>{element("copy-md").textContent="Копировать Markdown";},1800);
+  } catch { status("ai-status","Браузер запретил копирование. Можно скачать файл Markdown.",true); }
+});
+element("save-md").addEventListener("click",()=>{
+  if (!markdown || !currentReport || currentReport.privateMode) return;
+  const link=document.createElement("a");
+  link.download=currentReport.repository.full_name.replace("/","-")+"-review.md";
+  link.href=URL.createObjectURL(new Blob([markdown],{type:"text/markdown;charset=utf-8"}));
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+});
 const modelSelect = element("ai-model");
 let aiModels = [];
 const codeSamples = new WeakMap();
 function modelInfo() {
   const selected = aiModels.find(m => m.id === modelSelect.value);
-  const extra = selected?.code ? " Также отправятся до 24 путей файлов и фрагменты до трёх публичных исходников." : "";
+  const extra = selected?.code ? " Для разбора отправятся до 24 путей и фрагменты до пяти публичных файлов. Код не запускается." : "";
   element("ai-data").textContent = (selected?.provider ?? "Провайдер") + " получит вопрос, метрики и начало публичного README." + extra;
   return selected;
 }
 function clearAnswer() {
+  markdown="";
+  element("review-output").hidden=true;
+  element("review-files").hidden=true;
+  element("review-paths").replaceChildren();
   answer.hidden = true;
   answer.textContent = "";
   status("ai-status", "");
@@ -615,7 +649,7 @@ async function loadAiStatus(message = "") {
   modelSelect.disabled = element("question").disabled = false;
   const controller = new AbortController();
   aiRequest = controller;
-  answer.hidden = true;
+  clearAnswer();
   aiForm.hidden = true;
   element("ai-run").disabled = false;
   status("ai-status", "Проверяем подключение…");
@@ -646,8 +680,7 @@ aiForm.addEventListener("submit", async event => {
   aiRequest = controller;
   const button = element("ai-run");
   button.disabled = true;
-  answer.hidden = true;
-  answer.textContent = "";
+  clearAnswer();
   const selected = modelInfo();
   element("question").disabled = true;
   modelSelect.disabled = true;
@@ -663,15 +696,17 @@ aiForm.addEventListener("submit", async event => {
     }
     controller.signal.throwIfAborted();
     if (selected?.code && !source.snippets?.length) {
-      status("ai-status", "Нет доступных фрагментов кода. Выберите обзор по метрикам или попробуйте позже. Запрос к ИИ не отправлен.", true);
+      status("ai-status", "Не удалось прочитать исходники. Проверьте доступность файлов и лимит GitHub. Запрос к ИИ не отправлен.", true);
       return;
     }
-    status("ai-status", "Модель готовит ответ…");
-    const response = await fetch("/api/ai", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal: AbortSignal.any([controller.signal, AbortSignal.timeout(41000)]),
-      body: JSON.stringify({
+    if (source.snippets?.length) {
+      element("review-count").textContent="Файлы для разбора: "+source.snippets.length+" из "+report.sourceFiles.length+" подходящих";
+      element("review-paths").replaceChildren(...source.snippets.map(file=>
+        textNode("li",file.path+(file.startLine===file.endLine ? " · строка "+file.startLine : " · строки "+file.startLine+"–"+file.endLine)+(file.partial?" · фрагмент":""))));
+      element("review-files").hidden=false;
+    }
+    status("ai-status", "Модель разбирает код…");
+    const payload = {
         model: selected?.id,
         accessCode: selected ? undefined : element("access-code").value,
         question: element("question").value,
@@ -692,9 +727,19 @@ aiForm.addEventListener("submit", async event => {
           issues: report.issueCount,
           pullRequests: report.pullCount,
           lastCommit: report.lastCommit,
-          readme: report.readme.slice(0, selected ? 2200 : 6000),
+          readme: report.readme.slice(0, selected ? 1400 : 6000),
         },
-      }),
+    };
+    // Keep source excerpts intact. Drop secondary metadata first for large Unicode reports.
+    const size = () => new TextEncoder().encode(JSON.stringify(payload)).length;
+    for (const field of ["readme","description","files","score"]) {
+      if (size() <= 24500) break;
+      delete payload.context[field];
+    }
+    const response = await fetch("/api/ai", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      signal:AbortSignal.any([controller.signal,AbortSignal.timeout(51000)]),
+      body:JSON.stringify(payload),
     });
     const data = await response.json().catch(() => null);
     if (controller.signal.aborted || currentReport !== report) return;
@@ -705,9 +750,12 @@ aiForm.addEventListener("submit", async event => {
       return;
     }
     if (Number.isFinite(data.remaining)) element("personal-message").textContent = selected.provider+" · Осталось запросов: "+data.remaining;
-    answer.textContent = data.answer;
+    markdown=data.answer;
+    renderMarkdown(answer,markdown);
+    element("review-output").hidden=false;
+    element("review-output").scrollIntoView({block:"start"});
     answer.hidden = false;
-    status("ai-status", selected?.code ? "Проверено фрагментов кода: " + source.snippets.length : "");
+    status("ai-status", selected?.code ? (data.cached ? "Повторный ответ из кэша." : "Разбор готов.") : "");
   } catch (error) {
     if (!controller.signal.aborted) status("ai-status", error.name==="TimeoutError"
       ? "Время ожидания истекло. Попробуйте позже."

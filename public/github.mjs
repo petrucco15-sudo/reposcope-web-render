@@ -298,11 +298,15 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
     ...testEvidence(tree?.body),
   };
   if (!privateMode && Array.isArray(tree?.body?.tree)) {
-    const priority = path => /(^|\/)(index|main|app|server|worker|lib)\./i.test(path) ? 0 : 1;
+    const priority = path => {
+      if (/(^|\/)(tests?|spec|examples?|docs?|scripts)\/|\.(spec|test)\./i.test(path)) return 3;
+      if (/(^|\/)(main|app|server|worker|lib|index)\./i.test(path)) return 0;
+      return /(^|\/)(src|lib|app|server|core|services)\//i.test(path) ? 1 : 2;
+    };
     report.sourceFiles = tree.body.tree.filter(f => f.type === "blob" && f.size > 0 && f.size < 100000 &&
       /^[0-9a-f]{40}$/.test(f.sha) && f.path.length < 110 &&
-      /\.(m?js|tsx?|jsx|py|go|rs|java|cpp|cs|rb|php|kt|swift|c)$/i.test(f.path) &&
-      !/(^|\/)(vendor|node_modules|dist|build|fixtures|generated|coverage)\/|\.min\.|secret|credential/i.test(f.path))
+      /\.([cm]?js|tsx?|jsx|py|go|rs|java|cpp|cs|rb|php|kt|swift|c|h|hpp|vue|svelte|dart|scala|lua|sh|ex|exs|zig|sql|html|css)$/i.test(f.path) &&
+      !/(^|\/)(vendor|node_modules|dist|build|fixtures|generated|coverage|third_party|migrations)\/|\.min\.|secret|credential|password|private[_-]?key|\.d\.ts$|(^|\/)\./i.test(f.path))
       .sort((a,b)=>priority(a.path)-priority(b.path) || a.path.length-b.path.length)
       .slice(0,24).map(({path,sha})=>({path,sha}));
   }
@@ -314,11 +318,27 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
 export async function codeContext(report, signal, token) {
   if (report.privateMode || report.repository.private !== false) return {};
   const files = report.sourceFiles ?? [];
-  const samples = await Promise.all(files.slice(0, 3).map(async ({path,sha}) => {
+  const selected=files.slice(0,5);
+  const budget=Math.floor(11000/Math.max(1,selected.length));
+  const encoder=new TextEncoder();
+  const samples = await Promise.all(selected.map(async ({path,sha}) => {
     try {
       const {body} = await github("/repos/" + report.repository.full_name + "/git/blobs/" + sha, signal, token);
-      const text = decodeReadme(body).slice(0, 1150);
-      if (text && !text.includes("\0")) return {path,text};
+      const raw=decodeReadme(body);
+      if (!raw.trim() || raw.includes("\0")) return;
+      const lines=raw.split(/\r?\n/);
+      // Skip long import and licence prologues when they would crowd out implementation.
+      const definition=lines.findIndex(line=>/^\s*(?:(?:export|default|public|private|static|async|pub)\s+)*(?:def|function|class|fn|func|impl|struct|interface|enum|trait|const|let|var)\s+\w/.test(line));
+      const start=definition>8 && encoder.encode(lines.slice(0,definition).join("\n")).length>budget/3 ? definition : 0;
+      const excerpt=[];
+      let bytes=0;
+      for (const line of lines.slice(start,start+200)) {
+        bytes+=encoder.encode(JSON.stringify(line)).length;
+        if (bytes>budget) break;
+        excerpt.push(line);
+      }
+      const text=excerpt.join("\n");
+      if (text.trim()) return {path,startLine:start+1,endLine:start+excerpt.length,partial:excerpt.length<lines.length,text};
     } catch { /* Missing blobs do not invalidate the metrics. */ }
   }));
   signal.throwIfAborted();

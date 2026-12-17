@@ -138,8 +138,13 @@
         <summary>README</summary>
         <pre id="readme"></pre>
       </details>
-      <section id="ai-panel" class="panel ai" aria-labelledby="ai-title">
-        <h3 id="ai-title">Разбор с ИИ</h3>
+      <button type="button" class="primary" id="ai-open" aria-haspopup="dialog" aria-controls="ai-panel">Разбор кода с ИИ</button>
+      <dialog id="ai-panel" class="ai" aria-labelledby="ai-title">
+        <header class="review-head">
+          <div><h2 id="ai-title">Разбор кода с ИИ</h2><small id="review-repo"></small></div>
+          <button type="button" class="outline" id="ai-close" aria-label="Закрыть окно разбора">Закрыть</button>
+        </header>
+        <div class="review-body">
         <p id="free-report" class="muted" hidden></p>
         <p id="ai-status" role="status" aria-live="polite" class="muted">Проверяем подключение…</p>
         <form id="ai-form" hidden>
@@ -149,14 +154,22 @@
           </div>
           <p class="muted" id="ai-data">Модели передаются вопрос, метрики и начало публичного README.</p>
           <label for="question">Вопрос о проекте</label>
-          <textarea id="question" maxlength="600" rows="3" placeholder="Например, что улучшить в документации?"></textarea>
+          <textarea id="question" maxlength="600" rows="3" placeholder="Например, как обрабатываются ошибки? Оставьте пустым для полного разбора выборки."></textarea>
           <label id="access-label" for="access-code">Код доступа к ИИ</label>
           <input type="password" id="access-code" maxlength="256" required autocomplete="off">
-          <button type="submit" class="primary" id="ai-run">Разобрать проект</button>
+          <button type="submit" class="primary" id="ai-run">Разобрать код</button>
           <button type="button" class="outline" id="ai-stop" hidden>Остановить</button>
         </form>
-        <p id="ai-answer" class="ai-answer" hidden></p>
-      </section>
+        <details id="review-files" hidden><summary id="review-count"></summary><ul id="review-paths"></ul></details>
+        <div id="review-output" hidden>
+          <div class="review-tools"><strong>Результат</strong>
+            <button type="button" class="outline" id="copy-md">Копировать Markdown</button>
+            <button type="button" class="outline" id="save-md">Скачать .md</button>
+          </div>
+          <article id="ai-answer" class="ai-answer" hidden></article>
+        </div>
+        </div>
+      </dialog>
     </section>
     </div>
   </main>

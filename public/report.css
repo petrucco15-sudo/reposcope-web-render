@@ -120,3 +120,45 @@ main:has(#result:not([hidden])) .intro::before { display:none }
 
 #public-account { justify-content:flex-start; font-size:.9rem; color:#c3d2e8 }
 #public-login { color:#91bbff; text-underline-offset:.2rem }
+
+#ai-open { grid-column:1/-1 }
+body:has(#ai-panel[open]) { overflow:hidden }
+#ai-panel {
+  margin:auto; padding:0; color:inherit; background:#0e151f;
+  border:1px solid #32425a; border-radius:1.15rem; width:min(48rem,94vw);
+  max-height:90dvh; overscroll-behavior:contain; box-shadow:0 28px 100px #0009;
+}
+#ai-panel::backdrop { background:#030810ce; backdrop-filter:blur(5px) }
+.review-head,.review-tools { display:flex; align-items:center; gap:.65rem; flex-wrap:wrap }
+.review-head { position:sticky; top:0; z-index:1; background:#121d2b; border-bottom:1px solid var(--border); padding:1rem 1.4rem; justify-content:space-between }
+.review-head div { min-width:0; flex:1 }
+#ai-title { font-size:1.28rem; margin:0; letter-spacing:-.03em }
+#review-repo { color:var(--blue); overflow-wrap:anywhere }
+.review-body { padding:clamp(1rem,3vw,1.5rem); text-align:left }
+#ai-panel form { max-width:none }
+#ai-panel textarea,#ai-panel select { width:100%; min-width:0; font-size:1rem }
+#ai-panel .muted,#review-files { font-size:.9rem; line-height:1.55 }
+#ai-panel .outline { margin:0; font-size:.85rem; padding:.55rem .85rem }
+#ai-data,#review-files { margin-block:.85rem }
+#review-files summary { cursor:pointer; color:var(--blue) }
+#review-paths { font: .85rem/1.65 var(--mono); overflow-wrap:anywhere; padding-left:1.25rem }
+#review-output { scroll-margin-top:6rem; margin-top:1.25rem; border-top:1px solid var(--border); padding-top:1rem }
+.review-tools strong { margin-right:auto }
+#ai-answer { white-space:normal; line-height:1.7; max-width:100%; font-size:1rem }
+#ai-answer :is(h3,h4) { margin:1.3rem 0 .45rem; line-height:1.35; color:#d5e6ff }
+#ai-answer :is(p,ul,ol,pre,blockquote,div) { margin:.7rem 0 }
+#ai-answer :is(ul,ol) { padding-left:1.4rem; list-style:revert }
+#ai-answer li { margin:.4rem 0 }
+#ai-answer :is(pre,div) { overflow:auto; max-width:100% }
+#ai-answer code { font: .9em/1.55 var(--mono); color:#aed6ff; background:#1b2a40; border-radius:.3rem; padding:.1em .3em }
+#ai-answer pre { padding:1rem; background:#070d15; border-radius:.7rem; white-space:pre }
+#ai-answer pre code { background:none; padding:0 }
+#ai-answer blockquote { border-left:3px solid var(--blue); padding-left:1rem; color:#bcd1f0 }
+#ai-answer table { border-collapse:collapse; width:100% }
+#ai-answer :is(th,td) { border:1px solid var(--border); padding:.55rem; text-align:left; min-width:7rem }
+@media(max-width:540px) {
+  #ai-panel { max-height:96dvh; width:96vw }
+  .review-head { padding:.85rem }
+  .review-tools strong { flex-basis:100% }
+  #ai-panel .outline { font-size:.8rem; padding:.5rem }
+}

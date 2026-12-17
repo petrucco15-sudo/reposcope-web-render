@@ -16,6 +16,7 @@ const files = [
   ["report.css", "text/css; charset=utf-8"],
   ["index.html", "text/html; charset=utf-8"],
   ["style.css", "text/css; charset=utf-8"],
+  ["markdown.mjs", "text/javascript; charset=utf-8"],
   ["app.mjs", "text/javascript; charset=utf-8"],
   ["github.mjs", "text/javascript; charset=utf-8"],
   ["icon.png", "image/png", true],
@@ -62,7 +63,7 @@ await writeFile("dist/server/index.js", "const assets = " + JSON.stringify(asset
 const inline = (file) => assets["/" + file][1];
 for (const [page, output, modules] of [
   ["index.html", "RepoScope.html", ["chart.mjs", "home.mjs"]],
-  ["analyzer.html", "Analyzer.html", ["github.mjs", "chart.mjs", "app.mjs"]],
+  ["analyzer.html", "Analyzer.html", ["github.mjs", "chart.mjs", "markdown.mjs", "app.mjs"]],
 ]) {
   const embedded = modules.map(file => inline(file).replace(/^import .*?;\s*/gm, "")).join("\n");
   const preview = inline(page)

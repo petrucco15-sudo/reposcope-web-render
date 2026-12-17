@@ -62,7 +62,7 @@ test("AI caps simultaneous requests and releases capacity on failure", async t =
 test("only the final answer is displayed and code indentation survives",async t=>{
   let content = "<THINK>internal</THINK>\n## **Вывод**\nВывод\n\n\n\x60\x60\x60js\n  a();\n  a();\n\x60\x60\x60";
   t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content,reasoning:"hidden"}}]}));
-  assert.deepEqual(await (await ask()).json(),{answer:"Вывод\n\n\x60\x60\x60js\n  a();\n  a();\n\x60\x60\x60"});
+  assert.deepEqual(await (await ask()).json(),{answer:"## **Вывод**\nВывод\n\n\x60\x60\x60js\n  a();\n  a();\n\x60\x60\x60"});
   content="<analysis>unfinished";
   assert.equal((await ask()).status,502);
   content="<|channel|>analysis<|message|>private<|end|><|start|>assistant<|channel|>final<|message|>Ответ<|return|>";

@@ -83,6 +83,7 @@ console.log("OK — главная, анализатор, форма, canonical,
 
 const paths = new Set([...(html + analyzer).matchAll(/\b(?:href|src)="(\/[^"]*)"/g)].map(m => m[1]));
 paths.add("/chart.mjs");
+paths.add("/markdown.mjs");
 paths.add("/github.mjs"); // Imported by app.mjs, never linked directly from HTML.
 for (const path of paths) {
   if (path.startsWith("/downloads/") || path.startsWith("/#")) continue;

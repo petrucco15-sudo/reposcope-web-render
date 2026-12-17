@@ -17,6 +17,8 @@ class Elem {
   replaceWith(){}
   insertRow(){const n=new Elem('tr');this.append(n);return n}
   insertCell(){const n=new Elem('td');this.append(n);return n}
+  showModal(){this.open=true}
+  close(){this.open=false;this.listeners.close?.()}
   scrollIntoView(){}
   click(){this.listeners.click?.()}
 }
@@ -89,9 +91,13 @@ global.fetch = async (url, opts) => {
 submit('a/b');
 await wait(100);
 get('ai-model').value='flash';
+get('ai-open').click();
+assert.equal(get('ai-panel').open,true);
+get('ai-close').click();
+assert.equal(get('ai-panel').open,false);
 const ask = () => get('ai-form').listeners.submit({preventDefault(){}});
 await ask();
-assert.equal(get('ai-answer').textContent,'Проверено');
+assert.equal(get('ai-answer').nodes[0].nodes[0],'Проверено');
 assert.equal(get('ai-status').textContent,'');
 get('ai-model').listeners.change();
 assert.equal(get('ai-answer').textContent,'');
