@@ -168,6 +168,14 @@ async function modelAnswer(choice, source, question, context, state, pool) {
       .map(([label,,,description])=>({label,description}));
   }
   if (!code) { delete compact.files; delete compact.snippets; }
+  // Mask unquoted environment references in code only. Scan the rest as usual.
+  if (code && Array.isArray(compact.snippets)) {
+    compact.snippets=compact.snippets.map(file=>{
+      if (typeof file?.text!=="string") return file;
+      const text=file.text.replace(/([:=][ \t]*)(?:process\.)?env\.[A-Z_][A-Z0-9_]*(?=[ \t]*(?:[,;}]|$))/gm,"$1<env>");
+      return {...file,text};
+    });
+  }
   let input;
   try {
     input = JSON.stringify({context:compact,question:question.trim() || task},(k,v)=>{

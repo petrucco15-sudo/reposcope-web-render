@@ -40,3 +40,15 @@ test("secret detection stops outgoing AI requests and avoids reflecting sensitiv
   }
   assert.equal(mock.mock.callCount(),0);
 });
+test("mask environment references in excerpts, still block literal credentials and fallback values",async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content:"ok"}}]}));
+  const env={CF_AI_TOKEN:"test-only",CF_ACCOUNT_ID:"c".repeat(32)};
+  const ask=text=>worker.fetch(new Request("https://example.test/api/ai",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({model:"gemma",context:{repo:"org/demo",privateMode:false,snippets:[{path:"worker.mjs",text}]}})}),env);
+  assert.equal((await ask("return { apiKey: env.AI_API_KEY, model: env.AI_MODEL };")).status,200);
+  assert.match(mock.mock.calls[0].arguments[1].body, /apiKey: <env>/);
+  for (const text of ['apiKey: "test-credential-123"','apiKey: env.AI_API_KEY || "test-credential-123"','apiKey: env.AI_API_KEY, password: "example-only"']) {
+    assert.equal((await ask(text)).status,400);
+  }
+  assert.equal(mock.mock.callCount(),1);
+});
