@@ -9,15 +9,15 @@ export function renderMarkdown(root, source) {
   };
   function inline(parent, text) {
     let offset = 0;
-    for (const match of text.matchAll(/\x60([^\x60\n]+)\x60|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*/g)) {
+    for (const match of text.matchAll(/\x60([^\x60\n]+)\x60|\*\*([^*\n]+)\*\*|\*(?!\s)([^*\n]+?)(?<!\s)\*/g)) {
       if (match.index > offset) parent.append(text.slice(offset,match.index));
       add(parent,match[1] ? "code" : match[2] ? "strong" : "em",match[1] ?? match[2] ?? match[3]);
       offset = match.index + match[0].length;
     }
     if (offset < text.length) parent.append(text.slice(offset));
   }
-  const lines = source.split(/\r?\n/);
-  const cells = line => line.trim().replace(/^\||\|$/g,"").split("|").map(s=>s.trim());
+  const lines = String(source ?? "").split(/\r?\n/);
+  const cells = line => line.trim().replace(/^\||\|$/g,"").split(/(?<!\\)\|/).map(s=>s.replace(/\\\|/g,"|").trim());
   let list, kind;
   for (let i=0; i<lines.length; i++) {
     const line=lines[i].trim();
@@ -30,13 +30,20 @@ export function renderMarkdown(root, source) {
     }
     list=null;
     if (!line) continue;
-    if (/^\x60{3}/.test(line)) {
+    const fence = /^(\x60{3,}|~{3,})\s*([A-Za-z0-9_.+-]{1,24})?/.exec(line);
+    if (fence) {
+      const ch = fence[1][0];
+      const len = fence[1].length;
+      const closeRe = new RegExp("^\\s*" + (ch === "~" ? "~" : "\\x60") + "{" + len + ",}\\s*$");
       const block=[];
-      while (++i<lines.length && !/^\s*\x60{3}\s*$/.test(lines[i])) block.push(lines[i]);
-      add(add(root,"pre"),"code",block.join("\n"));
+      while (++i<lines.length && !closeRe.test(lines[i])) block.push(lines[i]);
+      const pre = add(root,"pre");
+      if (fence[2] && pre.setAttribute) pre.setAttribute("data-lang", fence[2]);
+      add(pre,"code",block.join("\n"));
       continue;
     }
-    if (line.includes("|") && lines[i+1]?.includes("|") && cells(lines[i+1]).every(s=>/^:?-{3,}:?$/.test(s))) {
+    const sep = lines[i+1]?.includes("|") ? cells(lines[i+1]) : null;
+    if (line.includes("|") && sep && sep.length > 0 && sep.every(s=>/^:?-{1,}:?$/.test(s))) {
       const table=add(add(root,"div"),"table");
       const row=(parent,tag,raw)=>{
         const tr=add(parent,"tr");
@@ -45,13 +52,13 @@ export function renderMarkdown(root, source) {
       row(add(table,"thead"),"th",line);
       const body=add(table,"tbody");
       i++;
-      while(lines[i+1]?.includes("|")) row(body,"td",lines[++i]);
+      while(lines[i+1]?.trim() && lines[i+1].includes("|")) row(body,"td",lines[++i]);
       continue;
     }
     const heading=/^(#{1,6})\s+(.+)/.exec(line);
     if (heading) inline(add(root,heading[1].length<=2?"h3":"h4"),heading[2]);
     else if (/^[-*_]{3,}$/.test(line)) add(root,"hr");
-    else if (line.startsWith("> ")) inline(add(root,"blockquote"),line.slice(2));
+    else if (/^>\s?(.*)$/.test(line)) inline(add(root,"blockquote"),line.replace(/^>\s?/,""));
     else inline(add(root,"p"),line);
   }
 }

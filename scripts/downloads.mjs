@@ -12,11 +12,32 @@ const allowed = new Set([...desktopFiles, extensionFile, firefoxFile, "SHA256SUM
 export const directory = new URL("../downloads/", import.meta.url);
 
 function byteRange(header, size) {
-  const match = /^bytes=(\d*)-(\d*)$/.exec(header);
+  if (typeof header !== "string" || size <= 0) return null;
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
   if (!match || (!match[1] && !match[2])) return null;
-  const start = match[1] ? Number(match[1]) : Math.max(0, size - Number(match[2]));
-  const end = match[1] && match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
-  return start <= end ? { start, end } : null;
+  let start, end;
+  if (match[1]) {
+    start = Number(match[1]);
+    end = match[2] ? Math.min(size - 1, Number(match[2])) : size - 1;
+  } else {
+    const suffix = Number(match[2]);
+    if (!suffix) return null;
+    start = Math.max(0, size - suffix);
+    end = size - 1;
+  }
+  return Number.isSafeInteger(start) && Number.isSafeInteger(end) && start >= 0 && start <= end && start < size
+    ? { start, end }
+    : null;
+}
+
+function ifRangeMatches(header, etag, mtimeMs) {
+  if (typeof header !== "string" || !header.trim()) return true;
+  const value = header.trim();
+  if (value.startsWith("W/")) return false;
+  if (value.startsWith('"')) return value === etag;
+  const parsed = Date.parse(value);
+  if (Number.isNaN(parsed)) return false;
+  return parsed === Math.trunc(mtimeMs / 1000) * 1000;
 }
 
 // Large archives never enter the generated Worker bundle or the JS heap.
@@ -29,24 +50,36 @@ export async function serveDownload(req, res, pathname) {
   let file;
   try {
     file = await open(new URL(name, directory), "r");
-    const { size } = await file.stat();
-    const range = req.method === "GET" && req.headers.range;
-    const bytes = range ? byteRange(range, size) : { start: 0, end: size - 1 };
-    if (!bytes) return res.writeHead(416, { "Content-Range": "bytes */" + size }).end();
-    const { start, end } = bytes;
+    const { size, mtimeMs } = await file.stat();
+    const etag = `"${size.toString(16)}-${Math.trunc(mtimeMs).toString(16)}"`;
+    const rawRange = req.headers?.range;
+    const useRange = Boolean(rawRange && ifRangeMatches(req.headers?.["if-range"], etag, mtimeMs));
     const type = name.endsWith(".zip") ? "application/zip" :
       name.endsWith(".tar.gz") ? "application/gzip" : "text/plain; charset=utf-8";
-    res.writeHead(range ? 206 : 200, {
+    const baseHeaders = {
       "Content-Type": type,
       "Content-Disposition": 'attachment; filename="' + name + '"',
-      "Content-Length": end - start + 1,
       "Accept-Ranges": "bytes",
-      ...(range ? { "Content-Range": `bytes ${start}-${end}/${size}` } : {}),
+      "ETag": etag,
       "Cache-Control": "public, max-age=0, must-revalidate",
       "X-Content-Type-Options": "nosniff",
-    });
-    if (req.method === "HEAD") return res.end();
-    await pipeline(file.createReadStream({ start, end }), res);
+    };
+    if (useRange) {
+      const bytes = byteRange(rawRange, size);
+      if (!bytes) return res.writeHead(416, { "Content-Range": "bytes */" + size, "ETag": etag }).end();
+      const { start, end } = bytes;
+      res.writeHead(206, {
+        ...baseHeaders,
+        "Content-Length": end - start + 1,
+        "Content-Range": `bytes ${start}-${end}/${size}`,
+      });
+      if (req.method === "HEAD") return res.end();
+      await pipeline(file.createReadStream({ start, end }), res);
+      return;
+    }
+    res.writeHead(200, { ...baseHeaders, "Content-Length": size });
+    if (req.method === "HEAD" || size === 0) return res.end();
+    await pipeline(file.createReadStream({ start: 0, end: size - 1 }), res);
   } catch (error) {
     if (res.destroyed) return;
     if (res.headersSent) return res.destroy();

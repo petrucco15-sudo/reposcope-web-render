@@ -17,8 +17,8 @@
   <!-- masthead -->
   <main class="shell">
     <section id="analysis" class="intro" aria-labelledby="heading">
-      <h1 id="heading">Анализатор репозиториев</h1>
-      <p class="lead">Вставьте ссылку на проект GitHub или выберите публичный репозиторий из профиля.</p>
+      <h1 id="heading">Анализатор репозиториев GitHub</h1>
+      <p class="lead">Вставьте ссылку на проект, <code>owner/repo</code> или имя автора — за секунды покажем Health Score, активность, CI, стек и разбор кода с ИИ.</p>
       <form id="lookup" class="lookup" autocomplete="off">
         <div class="account-row" id="public-account">
           <span id="github-quota">Без входа действует лимит вашего IP.</span>
@@ -26,11 +26,11 @@
           <button type="button" class="outline" id="public-logout" hidden>Выйти</button>
         </div>
         <label class="private-toggle"><input type="checkbox" id="private-mode" aria-controls="private-access"> Приватный репозиторий</label>
-        <label class="sr" for="repository">Ссылка на GitHub или имя репозитория</label>
+        <label class="sr" for="repository">Ссылка на GitHub, owner/repo или имя профиля</label>
         <div class="lookup-row search">
           <div class="search-field">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg>
-            <input id="repository" name="repo" placeholder="Ссылка на GitHub или owner/repo" maxlength="300" required autocapitalize="off" autocomplete="off" spellcheck="false">
+            <input id="repository" name="repo" placeholder="Ссылка на GitHub, owner/repo или автор" maxlength="300" required autocapitalize="off" autocomplete="off" spellcheck="false">
           </div>
           <div id="private-access" hidden>
             <div id="account" hidden>
@@ -39,10 +39,10 @@
                 <div class="account-row"><strong id="account-name"></strong><button type="button" id="sign-out">Выйти</button></div>
                 <label for="my-projects">Мои приватные репозитории</label>
                 <select id="my-projects"></select>
-                <div class="account-row"><a id="install" target="_blank" rel="noopener noreferrer">Выбрать проекты на GitHub ↗</a><button type="button" id="reload-projects">Обновить</button></div>
+                <div class="account-row"><a id="install" target="_blank" rel="noopener noreferrer">Выбрать проекты на GitHub ↗</a><button type="button" id="reload-projects">Обновить список</button></div>
                 <p id="project-status" role="status"></p>
               </div>
-              <p>При входе через GitHub сервер RepoScope читает доступные вам проекты. Отчёт не сохраняется в истории и не отправляется ИИ.</p>
+              <p>Приватный режим: сервер RepoScope читает только выбранные вами проекты от вашего имени. Отчёт остаётся на этой вкладке — он не сохраняется в истории и не отправляется в ИИ.</p>
             </div>
             <p id="auth-unavailable">Вход через GitHub недоступен. Откройте онлайн-версию RepoScope или обновите страницу.</p>
           </div>
@@ -50,18 +50,18 @@
         </div>
         <p id="status" role="status" aria-live="polite" class="status"></p>
         <div id="pick" class="picker" hidden>
-          <label for="repo-select">Репозитории профиля</label>
+          <label id="pick-label" for="repo-select">Репозитории профиля</label>
           <div class="lookup-row">
             <select id="repo-select"></select>
             <button type="button" id="pick-repo">Открыть</button>
           </div>
-          <button type="button" id="more-repos" hidden>Ещё репозитории</button>
+          <button type="button" id="more-repos" hidden>Загрузить ещё</button>
         </div>
       </form>
       <p class="muted" id="free-summary" hidden></p>
       <details id="connections">
-        <summary>Личные ключи и лимиты</summary>
-        <p>Личный ключ Cloudflare заменит общий доступ. При подключении расходуются ваши лимиты. Ключи хранятся в памяти сервера до выхода или отключения, максимум час.</p>
+        <summary id="connections-summary">Личные ключи и лимиты</summary>
+        <p>Подключите личный ключ, если нужен свой лимит или дополнительные модели. Ключ Cloudflare заменяет общий бесплатный пул. Все ключи хранятся только в памяти сервера до выхода или отключения (максимум 1 час).</p>
         <form method="post" data-provider="OpenRouter">
           <strong>OpenRouter</strong>
           <button class="outline">Войти через OpenRouter</button>
@@ -69,7 +69,7 @@
         </form>
         <form method="post" data-provider="Cloudflare" autocomplete="off">
           <strong>Cloudflare</strong>
-          <input data-account placeholder="Account ID" aria-label="Cloudflare Account ID" required pattern="[a-fA-F0-9]{32}">
+          <input data-account placeholder="Account ID (32 символа hex)" aria-label="Cloudflare Account ID" required pattern="[a-fA-F0-9]{32}">
           <input data-token type="password" placeholder="Токен Workers AI" aria-label="Токен Workers AI" autocomplete="off" required minlength="8" maxlength="512">
           <button class="outline">Подключить</button>
         </form>
@@ -87,6 +87,23 @@
     </section>
     <!-- projects -->
     <div id="overview">
+    <section id="report-skeleton" class="report-skeleton" aria-hidden="true" hidden>
+      <div class="skeleton-head">
+        <div class="skeleton-line title"></div>
+        <div class="skeleton-line short"></div>
+      </div>
+      <div class="skeleton-metrics">
+        <div class="skeleton-card"><div class="skeleton-line short"></div><div class="skeleton-line medium"></div></div>
+        <div class="skeleton-card"><div class="skeleton-line short"></div><div class="skeleton-line medium"></div></div>
+        <div class="skeleton-card"><div class="skeleton-line short"></div><div class="skeleton-line medium"></div></div>
+        <div class="skeleton-card"><div class="skeleton-line short"></div><div class="skeleton-line medium"></div></div>
+        <div class="skeleton-card"><div class="skeleton-line short"></div><div class="skeleton-line medium"></div></div>
+      </div>
+      <div class="skeleton-grid">
+        <div class="skeleton-card"><div class="skeleton-ring"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div><div class="skeleton-bar"></div></div>
+        <div class="skeleton-card"><div class="skeleton-line medium"></div><div class="skeleton-block"></div></div>
+      </div>
+    </section>
     <section id="result" class="result" aria-labelledby="repo-title" hidden>
       <header class="repo-header">
         <div>
@@ -136,7 +153,7 @@
         </section>
       </div>
       <details class="panel readme">
-        <summary>README</summary>
+        <summary id="readme-summary">README</summary>
         <pre id="readme"></pre>
       </details>
       <button type="button" class="primary" id="ai-open" aria-haspopup="dialog" aria-controls="ai-panel">Разбор кода с ИИ</button>
@@ -155,7 +172,13 @@
           </div>
           <p class="muted" id="ai-data">Модели передаются вопрос, метрики и начало публичного README.</p>
           <label for="question">Вопрос о проекте</label>
-          <textarea id="question" maxlength="600" rows="3" placeholder="Например, как обрабатываются ошибки? Оставьте пустым для полного разбора выборки."></textarea>
+          <div id="ai-prompts" class="prompt-chips" role="group" aria-label="Быстрые вопросы">
+            <button type="button" class="chat-chip" data-prompt="Объясни архитектуру проекта, ключевые модули и точку входа.">Архитектура</button>
+            <button type="button" class="chat-chip" data-prompt="Как в коде обрабатываются ошибки и какие потенциальные риски видны в выборке?">Ошибки и риски</button>
+            <button type="button" class="chat-chip" data-prompt="Проверь валидацию входных данных и возможные проблемы безопасности в выбранных файлах.">Безопасность</button>
+            <button type="button" class="chat-chip" data-prompt="С каких файлов лучше начать изучение этого репозитория новому разработчику?">С чего начать</button>
+          </div>
+          <textarea id="question" maxlength="600" rows="3" placeholder="Например: как устроена обработка ошибок? Оставьте пустым для полного обзора выборки. Ctrl+Enter — отправить."></textarea>
           <label id="access-label" for="access-code">Код доступа к ИИ</label>
           <input type="password" id="access-code" maxlength="256" required autocomplete="off">
           <button type="submit" class="primary" id="ai-run">Разобрать код</button>
@@ -194,11 +217,16 @@
     <div id="chat-scroll">
       <p class="muted" id="chat-hint">Задайте вопрос о коде. Модель получит фрагменты до пяти публичных файлов и последние три пары сообщений.</p>
       <button id="chat-start" class="outline" type="button" hidden>Выбрать репозиторий</button>
+      <div id="chat-prompts" class="chat-prompts prompt-chips" hidden role="group" aria-label="Примеры вопросов">
+        <button type="button" class="chat-chip" data-prompt="С каких файлов лучше начать чтение кода?">С чего начать?</button>
+        <button type="button" class="chat-chip" data-prompt="Как устроен главный модуль и поток данных?">Главный модуль</button>
+        <button type="button" class="chat-chip" data-prompt="Какие потенциальные риски или слабые места видны в выбранных файлах?">Слабые места</button>
+      </div>
       <div id="chat-log" role="log" aria-label="Переписка" aria-live="polite"></div>
       <p id="chat-status" role="status"></p>
     </div>
     <form id="chat-form" autocomplete="off">
-      <textarea id="chat-question" aria-label="Вопрос о коде" maxlength="600" rows="2" placeholder="Спросите о коде…" required></textarea>
+      <textarea id="chat-question" aria-label="Вопрос о коде" maxlength="600" rows="2" placeholder="Спросите о коде… (Enter — отправить, Shift+Enter — перенос)" required></textarea>
       <button class="primary" type="submit" id="chat-send" aria-label="Отправить" title="Отправить">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20V4m-7 7 7-7 7 7"/></svg>
       </button>

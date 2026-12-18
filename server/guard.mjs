@@ -16,6 +16,25 @@ function group(path,method) {
   if (path.startsWith("/api/") || path.startsWith("/auth/")) return "api";
   return "assets";
 }
+function normalizeAddress(ip) {
+  if (typeof ip !== "string") return "";
+  const family = isIP(ip);
+  if (family === 4) return ip;
+  if (family !== 6) return "";
+  const canonical = new URL("http://[" + ip + "]").hostname.slice(1, -1);
+  const p = canonical.split(":");
+  if (p.length === 5 && p[0] === "" && p[1] === "" && p[2] === "ffff") {
+    const n = parseInt(p[3], 16) * 65536 + parseInt(p[4], 16);
+    return [24, 16, 8, 0].map(bits => (n >>> bits) & 255).join(".");
+  }
+  if (p.length === 4 && p[0] === "" && p[1] === "" && p[2] === "ffff" && isIP(p[3]) === 4) return p[3];
+  const [a, b] = canonical.split("::");
+  const head = a ? a.split(":") : [], tail = b ? b.split(":") : [];
+  return [...head, ...Array(8 - head.length - tail.length).fill("0"), ...tail].slice(0, 4).join(":");
+}
+
+const MAX_CLIENTS = 10000;
+
 export function createGuard(render=false) {
   const salt=randomBytes(32);
   const clients=new Map(), totals={}, active={};
@@ -25,7 +44,13 @@ export function createGuard(render=false) {
     const reject=(status,error,retry=0)=>({status,error,retry});
     if (req.url.length>4096) return reject(414,"Слишком длинный адрес.");
     if (!["GET","HEAD","POST"].includes(method)) return reject(405,"Метод не поддерживается.");
-    const size=Number(req.headers["content-length"] || 0);
+    const rawLength=req.headers["content-length"];
+    let size=0;
+    if (rawLength!==undefined && rawLength!=="") {
+      if (typeof rawLength!=="string" || !/^\d+$/.test(rawLength.trim())) return reject(400,"Некорректная длина запроса.");
+      size=Number(rawLength.trim());
+      if (!Number.isSafeInteger(size)) return reject(413,"Слишком большой запрос.");
+    }
     const max=method!=="POST" ? 0 : path==="/api/ai" ? 28000 : path==="/api/personal" ? 2048 : 512;
     if (size>max || (!max && req.headers["transfer-encoding"])) return reject(413,"Слишком большой запрос.");
     if (req.headers["content-encoding"] && req.headers["content-encoding"]!=="identity") return reject(415,"Сжатые запросы не поддерживаются.");
@@ -39,15 +64,24 @@ export function createGuard(render=false) {
     }
     const kind=group(path,method);
     const [perClient,globalMax,concurrency]=rules[kind];
-    const retry=Math.ceil((until-now)/1000);
-    const busy=seconds=>reject(429,"Слишком много запросов. Повторите позже.",seconds);
+    const retry=Math.max(1,Math.ceil((until-now)/1000));
+    const busy=seconds=>reject(429,`Слишком много запросов. Повторите через ${seconds} с.`,seconds);
     if ((active[kind] || 0)>=concurrency) return busy(3);
     if (totals[kind]>=globalMax) return busy(retry);
-    const address=render ? req.headers["cf-connecting-ip"] : req.socket.remoteAddress;
-    if (typeof address==="string" && isIP(address)) {
+    const address=normalizeAddress(render ? req.headers["cf-connecting-ip"] : req.socket?.remoteAddress);
+    if (address) {
       const id=createHmac("sha256",salt).update(address).digest("base64url");
-      const counts=clients.get(id) ?? {};
-      if ((counts[kind] || 0)>=perClient) return busy(retry);
+      let counts=clients.get(id);
+      if (!counts) {
+        while (clients.size>=MAX_CLIENTS-1) clients.delete(clients.keys().next().value);
+        counts={};
+      } else {
+        clients.delete(id);
+      }
+      if ((counts[kind] || 0)>=perClient) {
+        clients.set(id,counts);
+        return busy(retry);
+      }
       counts[kind]=(counts[kind] || 0)+1;
       clients.set(id,counts);
     }

@@ -7,16 +7,73 @@
   <script type="module" src="popup.mjs"></script>
 </head>
 <body>
-  <header><img alt="" src="brand.svg" width="28" height="28"><span>Repo<b>Scope</b></span></header>
-  <h1 id="name">Проверка репозитория</h1>
-  <p role="status" id="status">Получаем данные GitHub…</p>
-  <section id="report" hidden>
-    <div class="summary"><strong id="score"></strong><span>Health Score<br><span id="ai-mention" hidden><span class="ai-badge">Нейросети</span><small id="ai-source"></small></span><span id="coverage"></span></span></div>
-    <p id="warning"></p>
-    <dl id="details"></dl>
-    <p id="commit"></p>
-  </section>
-  <button id="retry" hidden>Повторить проверку</button>
-  <a id="open" target="_blank" rel="noopener noreferrer">Открыть RepoScope</a>
+  <header class="topbar">
+    <div class="brand">
+      <img alt="" src="brand.svg" width="24" height="24">
+      <span>Repo<b>Scope</b></span>
+    </div>
+    <button id="refresh" type="button" class="icon-btn" aria-label="Обновить данные" title="Обновить данные" hidden>
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>
+      </svg>
+    </button>
+  </header>
+
+  <main>
+    <div class="repo-head">
+      <h1 id="name">Проверка репозитория</h1>
+      <p id="meta" class="meta" hidden></p>
+    </div>
+
+    <p role="status" aria-live="polite" id="status">Получаем данные GitHub…</p>
+
+    <div id="skeleton" class="skeleton-wrap" aria-hidden="true" hidden>
+      <div class="sk-card">
+        <div class="sk sk-ring"></div>
+        <div class="sk-lines">
+          <div class="sk sk-line w-60"></div>
+          <div class="sk sk-line w-85"></div>
+        </div>
+      </div>
+      <div class="sk-stats">
+        <div class="sk sk-stat"></div>
+        <div class="sk sk-stat"></div>
+        <div class="sk sk-stat"></div>
+      </div>
+      <div class="sk-list">
+        <div class="sk sk-row"></div>
+        <div class="sk sk-row"></div>
+        <div class="sk sk-row"></div>
+        <div class="sk sk-row"></div>
+      </div>
+    </div>
+
+    <section id="report" hidden>
+      <div class="summary">
+        <strong id="score" class="score-gauge"></strong>
+        <div class="summary-info">
+          <div class="summary-title">
+            <span>Health Score</span>
+            <span id="grade" class="grade-pill" hidden></span>
+          </div>
+          <div id="ai-mention" hidden>
+            <span class="ai-badge">Нейросети</span>
+            <small id="ai-source"></small>
+          </div>
+          <span id="coverage"></span>
+        </div>
+      </div>
+
+      <div id="stats" class="stats" hidden></div>
+      <p id="warning"></p>
+      <dl id="details"></dl>
+      <p id="commit"></p>
+    </section>
+
+    <div class="actions">
+      <button id="retry" type="button" hidden>Повторить проверку</button>
+      <a id="open" target="_blank" rel="noopener noreferrer">Открыть RepoScope</a>
+    </div>
+  </main>
 </body>
 </html>

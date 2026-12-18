@@ -22,9 +22,19 @@ const files = [
   ["icon.png", "image/png", true],
 ];
 
-const siteRoot = new URL(process.env.SITE_URL || "https://reposcope-5z6p.onrender.com").origin + "/";
+const rawSite = process.env.SITE_URL || "https://reposcope-5z6p.onrender.com";
+let siteUrl;
+try {
+  siteUrl = new URL(rawSite);
+} catch {
+  throw new Error("Invalid SITE_URL: " + rawSite);
+}
+if (!["https:", "http:"].includes(siteUrl.protocol) || siteUrl.username || siteUrl.password) {
+  throw new Error("Unsupported SITE_URL: " + rawSite);
+}
+const siteRoot = siteUrl.origin + "/";
 const assets = {};
-await rm("dist/server", { recursive: true, force: true });
+await rm("dist", { recursive: true, force: true });
 await mkdir("dist/server", { recursive: true });
 for (const [file, type, binary] of files) {
   const path = "public/" + file;
@@ -33,7 +43,7 @@ for (const [file, type, binary] of files) {
   if (file.endsWith(".html")) {
     const active = file === "index.html" ? "/" : "/analyzer";
     const navigation = header.replace(`<a href="${active}">`, `<a href="${active}" aria-current="page">`);
-    content = source.replace("__SITE_ROOT__", siteRoot).replace("  <!-- masthead -->", navigation.trimEnd())
+    content = source.replaceAll("__SITE_ROOT__", siteRoot).replace("  <!-- masthead -->", navigation.trimEnd())
       .replace("    <!-- projects -->", projects.trimEnd());
   }
   assets["/" + file] = [type, content, Boolean(binary)];
@@ -60,12 +70,20 @@ await writeFile("dist/server/index.js", "const assets = " + JSON.stringify(asset
 
 // A portable preview in the distribution archive, alongside the downloads folder.
 // Embed modules so that opening a local HTML file does not require an HTTP server.
-const inline = (file) => assets["/" + file][1];
+const IMPORT_RE = /^[ \t]*import\s+(?:(?:[\w$*,\s{}]+?)\s+from\s+)?["'][^"'\r\n]+["']\s*;?[ \t]*(?:\r?\n|$)/gm;
+const inline = (file) => {
+  const entry = assets["/" + file];
+  if (!entry) throw new Error("Missing built asset: " + file);
+  return entry[1];
+};
 for (const [page, output, modules] of [
   ["index.html", "RepoScope.html", ["chart.mjs", "home.mjs"]],
   ["analyzer.html", "Analyzer.html", ["github.mjs", "chart.mjs", "markdown.mjs", "app.mjs"]],
 ]) {
-  const embedded = modules.map(file => inline(file).replace(/^import .*?;\s*/gm, "")).join("\n");
+  const embedded = modules
+    .map(file => inline(file).replace(IMPORT_RE, ""))
+    .join("\n")
+    .replace(/<\/(script)/gi, "<\\/$1");
   const preview = inline(page)
     .replace(/<link rel="stylesheet" href="\/(.*?)">/g, (_, file) => "<style>" + inline(file) + "</style>")
     .replace(/\/(manrope-[a-z]+-wght-normal.woff2)/g, (_, file) => "data:font/woff2;base64," + inline(file))

@@ -32,13 +32,69 @@ function status(id, message, error = false) {
 }
 
 function githubLink(label, url) {
-  const link = textNode("a", label);
-  const target = new URL(url);
+  let target;
+  try { target = new URL(url); } catch { return textNode("span", label); }
   if (target.origin !== "https://github.com") return textNode("span", label);
+  const link = textNode("a", label);
   link.href = target.href;
   link.target = "_blank";
   link.rel = "noopener noreferrer";
   return link;
+}
+
+const GITHUB_SUBPAGES = new Set([
+  "tree", "blob", "issues", "pull", "pulls", "actions", "releases", "commits",
+  "commit", "wiki", "discussions", "security", "pulse", "graphs", "network",
+  "stargazers", "forks", "tags", "branches", "compare", "milestones", "labels",
+  "projects", "packages", "settings", "insights", "watchers", "activity",
+]);
+
+function normalizeUserInput(raw) {
+  const trimmed = String(raw ?? "").trim();
+  if (!trimmed) return "";
+  if (/^@[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(trimmed)) return trimmed.slice(1);
+  const ssh = /^git@github\.com:([^/\s]+)\/([^/\s#?]+?)(?:\.git)?\/?$/i.exec(trimmed);
+  if (ssh) return ssh[1] + "/" + ssh[2];
+  if (/^(?:https?:\/\/|(?:www\.)?github\.com\/)/i.test(trimmed)) {
+    try {
+      const url = new URL(trimmed.includes("://") ? trimmed : "https://" + trimmed);
+      if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password && !url.port &&
+          ["github.com", "www.github.com"].includes(url.hostname)) {
+        const parts = url.pathname.replace(/^\/|\/$/g, "").split("/").filter(Boolean);
+        if (parts.length >= 2 && (parts.length === 2 || GITHUB_SUBPAGES.has(parts[2].toLowerCase()))) {
+          return parts[0] + "/" + parts[1].replace(/\.git$/i, "");
+        }
+        if (parts.length === 1) return parts[0];
+      }
+    } catch { /* Let parseTarget report the validation error. */ }
+  }
+  return trimmed;
+}
+
+function formatRelative(value) {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) return "";
+  const days = Math.floor((Date.now() - time) / 86_400_000);
+  if (days < 0) return "";
+  if (days === 0) return "сегодня";
+  if (days === 1) return "вчера";
+  if (days < 30) return days + " дн. назад";
+  if (days < 365) return Math.floor(days / 30) + " мес. назад";
+  const years = Math.floor(days / 365);
+  return years === 1 ? "больше года назад" : years + " г. назад";
+}
+
+function scoreTier(ratio) {
+  return ratio >= 0.75 ? "high" : ratio >= 0.45 ? "mid" : "low";
+}
+
+function scoreVerdict(total, archived) {
+  if (archived) return "проект в архиве";
+  if (total == null) return "недостаточно данных";
+  if (total >= 85) return "отличная поддержка";
+  if (total >= 65) return "хорошая поддержка";
+  if (total >= 45) return "умеренная поддержка";
+  return "слабые признаки поддержки";
 }
 
 function renderRows(id, rows, empty) {
@@ -147,6 +203,25 @@ function renderHistory() {
     selectors.append(select);
     return select;
   });
+  if (records.length >= 2) {
+    const swap = button("⇄ Поменять", () => {
+      const first = selects[0].selectedIndex;
+      selects[0].selectedIndex = selects[1].selectedIndex;
+      selects[1].selectedIndex = first;
+      compare();
+    });
+    swap.title = "Поменять столбцы местами";
+    selectors.append(swap);
+  }
+  const recheck = button("Повторить проверку", () => {
+    const item = records[selects[0].selectedIndex];
+    if (!item) return;
+    input.value = item.name;
+    element("analysis").scrollIntoView({ block: "start" });
+    void search(item.name);
+  });
+  recheck.title = "Заново проанализировать выбранный слева репозиторий";
+  selectors.append(recheck);
   function compare() {
     const items = [...new Set(selects.map(select => records[select.selectedIndex]))];
     const rows = [
@@ -169,6 +244,7 @@ function renderHistory() {
       ["Предупреждения", r => r.score.warnings.join(" ") || "—"],
     ];
     table.replaceChildren();
+    let diffCount = 0;
     for (const [label, read] of rows) {
       const row = table.insertRow();
       const title = textNode("th", label);
@@ -176,22 +252,26 @@ function renderHistory() {
       row.append(title);
       const values = items.map(item => read(item) ?? "—");
       for (const value of values) row.insertCell().textContent = value;
-      if (items.length === 2 && values[0] !== values[1]) row.className = "changed";
+      if (items.length === 2 && values[0] !== values[1]) {
+        row.className = "changed";
+        diffCount += 1;
+      }
     }
     hint.textContent = items.length === 1 ? "Для сравнения выберите две разные проверки."
       : items[0].score.version !== items[1].score.version || items.some(r => r.score.coverage < 100 || r.score.total == null)
-        ? "Методика различается или данных недостаточно для прямого сравнения баллов." : "";
+        ? "Методика различается или данных недостаточно для прямого сравнения баллов."
+        : diffCount ? "Отличий в таблице: " + diffCount + " (подсвечены цветом)." : "Показатели выбранных проверок совпадают.";
   }
   const clear = button("Очистить историю", () => {
     if (confirm("Удалить все сохранённые проверки из этого браузера?")) {
       saveHistory([]);
-      compareButton.hidden = true;
+      syncCompareButton();
     }
   });
   historyPanel.replaceChildren(summary, note, selectors, hint, table, clear);
   compare();
+  syncCompareButton();
 }
-renderHistory();
 
 const compareButton = button("История и сравнение", () => {
   historyPanel.open = true;
@@ -199,6 +279,12 @@ const compareButton = button("История и сравнение", () => {
   historyPanel.querySelector("summary").focus({preventScroll: true});
 });
 compareButton.setAttribute("aria-controls", "history");
+function syncCompareButton() {
+  compareButton.textContent = records.length ? "История и сравнение (" + records.length + ")" : "История и сравнение";
+  compareButton.hidden = !records.length || Boolean(currentReport?.privateMode);
+}
+renderHistory();
+
 const actions = document.createElement("div");
 actions.className = "report-actions";
 const originalLink = element("github-link");
@@ -215,12 +301,27 @@ const exportButton = button("Скачать JSON", () => {
   setTimeout(() => URL.revokeObjectURL(link.href), 30000);
 });
 exportButton.id = "export-report";
+const copyLink = button("Копировать ссылку", async () => {
+  if (!currentReport || currentReport.privateMode || location.protocol === "file:") return;
+  try {
+    const share = new URL(location.href);
+    share.searchParams.set("repo", currentReport.repository.full_name);
+    share.hash = "";
+    await navigator.clipboard.writeText(share.href);
+    copyLink.textContent = "Ссылка скопирована ✓";
+    setTimeout(() => { copyLink.textContent = "Копировать ссылку"; }, 1800);
+  } catch {
+    status("status", "Браузер запретил доступ к буферу обмена.", true);
+  }
+});
+copyLink.id = "copy-link";
+copyLink.hidden = true;
 const closePrivate = button("Закрыть отчёт", () => {
   leavePrivateMode();
   input.focus();
 });
 closePrivate.id = "close-private";
-actions.append(element("ai-open"), originalLink, exportButton, compareButton, closePrivate);
+actions.append(element("ai-open"), originalLink, exportButton, copyLink, compareButton, closePrivate);
 const checks = document.createElement("section");
 checks.id = "checks";
 checks.className = "panel";
@@ -231,14 +332,16 @@ function renderChecks(report) {
   const ciText = "Последний запуск GitHub Actions в основной ветке — " + ciLabel(ci).toLowerCase() +
     (ci?.checked ? ". Успешных среди завершённых — " + ci.passed + " из " + ci.checked : "") + ".";
   const runStatus = textNode("p", ciText);
-  if (ci?.url?.startsWith("https://github.com/")) runStatus.append(" ", githubLink("Открыть запуск", ci.url));
+  if (ci?.url?.startsWith("https://github.com/")) runStatus.append(" ", githubLink("Открыть запуск ↗", ci.url));
   const tests = textNode("p", "Признаки тестов — " + testLabel(hasTests).toLowerCase() + ". ");
   if (testPath && report.commitSha) {
     tests.append(githubLink(testPath, "https://github.com/" + report.repository.full_name + "/blob/" +
       report.commitSha + "/" + testPath.split("/").map(encodeURIComponent).join("/")), " ");
   }
   tests.append("RepoScope не запускает код.");
-  checks.replaceChildren(...score.warnings.map(text => textNode("strong", text)), runStatus, tests);
+  const warnings = [...score.warnings];
+  if (report.rateLimited) warnings.push("Часть сведений недоступна из-за лимита GitHub API — повторите позже или войдите через GitHub.");
+  checks.replaceChildren(...warnings.map(text => textNode("strong", text)), runStatus, tests);
 }
 
 function renderReport(report) {
@@ -246,9 +349,11 @@ function renderReport(report) {
   element("repo-title").textContent = repo.full_name;
   element("github-link").href = "https://github.com/" + repo.full_name;
   element("description").textContent = repo.description ?? "";
+  const relativeCommit = formatRelative(report.lastCommit);
   element("repo-info").textContent = [
     repo.default_branch,
     repo.license?.spdx_id === "NOASSERTION" ? repo.license.name : repo.license?.spdx_id,
+    relativeCommit ? "обновлён " + relativeCommit : "",
     repo.archived ? "В архиве" : "",
   ].filter(Boolean).join(" · ");
 
@@ -257,31 +362,53 @@ function renderReport(report) {
     ["Форки", formatNumber(repo.forks_count)],
     ["Открытые issues", repo.has_issues === false ? "Отключены" : formatNumber(report.issueCount)],
     ["Открытые PR", formatNumber(report.pullCount)],
-    ["Последний коммит", formatDate(report.lastCommit)],
+    ["Последний коммит", formatDate(report.lastCommit), relativeCommit ? "Обновлён " + relativeCommit : ""],
   ];
-  element("metrics").replaceChildren(...metrics.map(([label, value]) => {
+  element("metrics").replaceChildren(...metrics.map(([label, value, hintText]) => {
     const item = document.createElement("div");
-    item.append(textNode("dt", label), textNode("dd", value));
+    const dd = textNode("dd", value);
+    if (hintText) dd.title = hintText;
+    item.append(textNode("dt", label), dd);
     return item;
   }));
 
   const { score } = report;
-  element("ai-mention").hidden = !report.aiMentions.length;
-  element("ai-source").textContent = report.aiMentions.join(" · ");
+  const mentions = Array.isArray(report.aiMentions) ? report.aiMentions : [];
+  element("ai-mention").hidden = !mentions.length;
+  element("ai-source").textContent = mentions.join(" · ");
   element("score-number").textContent = score?.total ?? "—";
-  element("score-ring").style.setProperty("--score", (score?.total ?? 0) + "%");
+  const ring = element("score-ring");
+  ring.style.setProperty("--score", (score?.total ?? 0) + "%");
+  if (score?.total == null) delete ring.dataset.tier;
+  else ring.dataset.tier = scoreTier(score.total / 100);
   const rating = score.total == null ? "Без оценки" :
     (score.preliminary ? "Предварительно " : "") + score.total + " из 100";
-  element("score-caption").textContent = rating + ". Полнота анализа " + score.coverage +
-    "%.";
+  element("score-caption").textContent = rating + " · " + scoreVerdict(score.total, repo.archived) +
+    ". Полнота анализа " + score.coverage + "%.";
   renderRows("score-breakdown", score.breakdown.map(([label, points, max, explanation]) => {
     const title = textNode("span", label);
     if (explanation) title.append(textNode("small", explanation));
-    return [title, textNode("span", points == null ? "—" : points + " / " + max)];
+    const badge = textNode("span", points == null ? "—" : points + " / " + max);
+    const bar = document.createElement("div");
+    bar.className = "score-bar";
+    bar.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("span");
+    fill.className = "score-bar-fill";
+    if (points != null && max > 0) {
+      const ratio = Math.max(0, Math.min(1, points / max));
+      fill.style.setProperty("--fill", Math.round(ratio * 100) + "%");
+      fill.dataset.tier = scoreTier(ratio);
+    }
+    bar.append(fill);
+    return [title, badge, bar];
   }), "Баллы по критериям недоступны.");
   renderChecks(report);
   showActivity(report);
   renderLanguages(report.languages);
+  const contributorTotal = report.contributors?.length ?? 0;
+  element("contributors-heading").textContent = contributorTotal > 5
+    ? "Участники · топ-5 из " + (contributorTotal >= 100 ? "100+" : contributorTotal)
+    : "Участники";
   renderRows("contributors", (report.contributors ?? []).slice(0, 5).map(user => [
     user.login ? githubLink(user.login, "https://github.com/" + encodeURIComponent(user.login)) : textNode("span", user.name ?? "Без имени"),
     textNode("span", formatNumber(user.contributions) + " комм."),
@@ -291,7 +418,18 @@ function renderReport(report) {
       "/releases/tag/" + encodeURIComponent(release.tag_name)),
     textNode("span", formatDate(release.published_at)),
   ]), report.releases ? "Релизы не опубликованы." : "GitHub не предоставил список релизов.");
-  element("readme").textContent = report.readme || (report.hasReadme
+  const readmeText = report.readme || "";
+  const readmeSummary = element("readme-summary");
+  if (readmeSummary) {
+    if (readmeText) {
+      const kb = (new TextEncoder().encode(readmeText).length / 1024).toFixed(1).replace(".", ",");
+      readmeSummary.textContent = "README · " + kb + " КБ" + (readmeText.length >= 16000 ? " (фрагмент)" : "");
+    } else {
+      readmeSummary.textContent = report.hasReadme ? "README · доступен на GitHub"
+        : report.hasReadme === false ? "README · не найден" : "README";
+    }
+  }
+  element("readme").textContent = readmeText || (report.hasReadme
     ? "Откройте репозиторий на GitHub, чтобы прочитать README."
     : report.hasReadme === false ? "README не найден." : "GitHub не предоставил README.");
   result.hidden = false;
@@ -326,14 +464,18 @@ async function loadProfilePage(signal) {
   signal.throwIfAborted();
   if (activeProfile !== profile) return;
   for (const repo of page.repositories) options.add(new Option(repo, repo));
-  pick.hidden = options.length === 0;
+  const count = options.length ?? options.nodes?.length ?? 0;
+  pick.hidden = count === 0;
   more.hidden = !page.hasNext;
+  const pickLabel = element("pick-label");
+  if (pickLabel) pickLabel.textContent = "Репозитории профиля @" + activeProfile.owner + (count ? " · " + count : "");
   activeProfile.page += 1;
-  status("status", options.length ? "" : "Публичных репозиториев не найдено.");
+  status("status", count ? "Выберите репозиторий из списка ниже и нажмите «Открыть» (или Enter)." : "Публичных репозиториев не найдено.");
 }
 
 const cancel = button("Отменить", () => {
   analysisRequest?.abort();
+  if (element("report-skeleton")) element("report-skeleton").hidden = true;
   status("status", "Анализ отменён.");
 });
 cancel.id = "cancel-analysis";
@@ -387,7 +529,7 @@ async function listProjects() {
     for (const repo of projects) select.add(new Option(repo,repo));
     select.hidden = !projects.length;
     status("project-status", projects.length ? "Если проекта нет в списке, вставьте его ссылку выше." :
-      "Выберите проекты на GitHub, затем вернитесь сюда и нажмите «Обновить».");
+      "Выберите проекты на GitHub, затем вернитесь сюда и нажмите «Обновить список».");
   } catch (e) { status("project-status", e.message, true); }
   finally { listing = false; element("reload-projects").disabled = false; }
 }
@@ -447,7 +589,9 @@ function leavePrivateMode() {
     currentReport = null;
     for (const id of ["repo-title", "description", "repo-info", "metrics", "checks", "contributors",
       "releases", "languages", "readme", "score-breakdown", "ai-source"]) element(id).replaceChildren();
-    originalLink.removeAttribute("href");
+    originalLink.removeAttribute?.("href");
+    copyLink.hidden = true;
+    syncCompareButton();
   }
 }
 setPrivateMode(false);
@@ -477,6 +621,7 @@ async function search(value, privateMode = false) {
   privateToggle.disabled = true;
   analysisRequest?.abort();
   aiRequest?.abort();
+  if (element("ai-panel").open) element("ai-panel").close();
   const controller = new AbortController();
   analysisRequest = controller;
   const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(18000)]);
@@ -484,6 +629,8 @@ async function search(value, privateMode = false) {
   aiModels=[];
   resetChat();
   result.hidden = true;
+  if (element("report-skeleton")) element("report-skeleton").hidden = true;
+  copyLink.hidden = true;
   pick.hidden = true;
   options.replaceChildren();
   more.hidden = true;
@@ -498,14 +645,19 @@ async function search(value, privateMode = false) {
   try {
     await accountReady;
     signal.throwIfAborted();
-    const target = parseTarget(value);
+    const cleaned = normalizeUserInput(value);
+    const target = parseTarget(cleaned);
+    if (cleaned && cleaned !== String(value ?? "").trim() && input.value === value) input.value = cleaned;
     if (privateMode && !target.repo) throw new Error("Укажите владельца и название проекта, например owner/repo.");
     if (!target.repo) {
+      status("status", "Загружаем репозитории @" + target.owner + "…");
       profile = { owner: target.owner, page: 1 };
       await loadProfilePage(signal);
       if (!pick.hidden) options.focus();
       return;
     }
+    status("status", "Загружаем данные " + target.owner + "/" + target.repo + " из GitHub…");
+    if (element("report-skeleton")) element("report-skeleton").hidden = false;
     const report = privateMode || account?.login
       ? await authRequest(privateMode ? "analyze" : "public", target.owner + "/" + target.repo, signal)
       : await analyze(target, signal, true);
@@ -517,16 +669,21 @@ async function search(value, privateMode = false) {
     syncChat();
     if (!privateMode) saveHistory([snapshot(report), ...records]);
     closePrivate.hidden = !privateMode;
-    compareButton.hidden = privateMode;
+    copyLink.hidden = privateMode || location.protocol === "file:";
+    syncCompareButton();
     element("ai-open").hidden = privateMode || location.protocol==="file:";
     element("review-repo").textContent=privateMode ? "" : report.repository.full_name;
     element("question").value="";
     clearAnswer();
     historyPanel.open = false;
     const url = new URL(location.href);
-    if (url.searchParams.has("repo")) {
-      if (privateMode) url.searchParams.delete("repo");
-      else url.searchParams.set("repo", report.repository.full_name);
+    if (privateMode) {
+      if (url.searchParams.has("repo")) {
+        url.searchParams.delete("repo");
+        try { history.replaceState(null, "", url); } catch { /* The report is still usable. */ }
+      }
+    } else if (location.protocol !== "file:") {
+      url.searchParams.set("repo", report.repository.full_name);
       // Some local-file browsers disallow changing the query string.
       try { history.replaceState(null, "", url); } catch { /* The report is still usable. */ }
     }
@@ -543,10 +700,13 @@ async function search(value, privateMode = false) {
     pick.hidden = true;
     const message = !privateMode && error.status === 404
       ? "Публичный проект или профиль не найден. Проверьте ссылку или выберите «Приватный репозиторий»."
+      : !privateMode && error.rateLimited && account?.enabled && !account.login
+        ? "Лимит GitHub API для вашего IP исчерпан. Войдите через GitHub выше, чтобы увеличить лимит, или попробуйте позже."
       : error instanceof SyntaxError || error instanceof TypeError ? "Не удалось получить данные проекта." : error.message;
     status("status", signal.aborted ? "GitHub не ответил вовремя. Повторите запрос." : message, true);
   } finally {
     if (analysisRequest === controller) {
+      if (element("report-skeleton")) element("report-skeleton").hidden = true;
       privateToggle.disabled = false;
       run.disabled = false;
       cancel.hidden = true;
@@ -554,15 +714,17 @@ async function search(value, privateMode = false) {
   }
 }
 
-input.addEventListener("input", () => input.setCustomValidity(""));
+input.addEventListener("input", () => input.setCustomValidity?.(""));
 form.addEventListener("submit", event => {
   event.preventDefault();
+  const cleaned = normalizeUserInput(input.value);
+  if (cleaned && cleaned !== input.value.trim()) input.value = cleaned;
   if (privateToggle.checked) {
     try {
       if (!parseTarget(input.value).repo) throw new Error("Укажите владельца и название проекта, например owner/repo.");
     } catch (error) {
-      input.setCustomValidity(error.message);
-      input.reportValidity();
+      input.setCustomValidity?.(error.message);
+      input.reportValidity?.();
       return;
     }
   }
@@ -577,18 +739,30 @@ for (const example of document.querySelectorAll(".projects [data-repo]")) {
     void search(input.value);
   });
 }
-element("pick-repo").addEventListener("click", () => {
+function openPickedRepo() {
+  if (!options.value) return;
   input.value = options.value;
   void search(input.value);
+}
+element("pick-repo").addEventListener("click", openPickedRepo);
+options.addEventListener("dblclick", openPickedRepo);
+options.addEventListener("keydown", event => {
+  if (event.key === "Enter") {
+    event.preventDefault();
+    openPickedRepo();
+  }
 });
 more.addEventListener("click", async () => {
-  more.disabled = true;
   const active = analysisRequest;
+  if (!active) return;
+  more.disabled = true;
+  more.textContent = "Загружаем ещё…";
   try {
     await loadProfilePage(AbortSignal.any([active.signal, AbortSignal.timeout(18000)]));
   } catch (error) {
     if (!active.signal.aborted) status("status", error.message, true);
   } finally {
+    more.textContent = "Загрузить ещё";
     if (analysisRequest === active) more.disabled = false;
   }
 });
@@ -601,6 +775,9 @@ element("ai-open").addEventListener("click",()=>{
   review.showModal();
 });
 element("ai-close").addEventListener("click",()=>review.close());
+review.addEventListener("click",event=>{
+  if (event.target===review) review.close();
+});
 review.addEventListener("close",()=>{
   if (!element("ai-stop").hidden) element("ai-stop").click();
 });
@@ -645,12 +822,27 @@ modelSelect.addEventListener("change", () => {
 element("question").addEventListener("input", () => {
   if (!answer.hidden) clearAnswer();
 });
+element("question").addEventListener("keydown", event => {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
+    event.preventDefault();
+    aiForm.requestSubmit?.();
+  }
+});
+for (const chip of element("ai-prompts").querySelectorAll("button[data-prompt]")) {
+  chip.addEventListener("click", () => {
+    const field = element("question");
+    if (field.disabled) return;
+    field.value = chip.dataset.prompt;
+    if (!answer.hidden) clearAnswer();
+    field.focus();
+  });
+}
 element("ai-stop").addEventListener("click", () => {
   aiRequest?.abort();
   status("ai-status","Ожидание остановлено.");
 });
 
-async function loadAiStatus(message = "") {
+async function loadAiStatus(message = "", isError = false) {
   aiRequest?.abort();
   element("ai-stop").hidden = true;
   modelSelect.disabled = element("question").disabled = false;
@@ -677,9 +869,9 @@ async function loadAiStatus(message = "") {
     element("access-label").hidden = element("access-code").hidden = element("access-code").disabled = !!aiModels.length;
     modelInfo();
     aiForm.hidden = !config.enabled;
-    status("ai-status", message || (config.enabled ? "" : config.connected?.length ? "Модели временно недоступны. Нажмите «Обновить модели» в настройках нейросетей." : "Подключите нейросеть в начале страницы."));
+    status("ai-status", message || (config.enabled ? "" : config.connected?.length ? "Модели временно недоступны. Нажмите «Обновить модели» в настройках нейросетей." : "Подключите нейросеть в начале страницы."), isError && Boolean(message));
   } catch {
-    if (!controller.signal.aborted) status("ai-status", "ИИ сейчас недоступен.");
+    if (!controller.signal.aborted) status("ai-status", "ИИ сейчас недоступен.", true);
   }
 }
 
@@ -768,11 +960,11 @@ aiForm.addEventListener("submit", async event => {
     const {response,data}=await sendQuestion(report,source,selected,element("question").value,controller);
     if (controller.signal.aborted || currentReport !== report) return;
     if (!response.ok || typeof data?.answer !== "string" || !data.answer.trim()) {
-      if ([401,403,404,429,503].includes(response.status)) return void loadAiStatus(data?.error);
+      if ([401,403,404,429,503].includes(response.status)) return void loadAiStatus(data?.error, true);
       status("ai-status", data?.error || "Не удалось получить ответ. Попробуйте позже.", true);
       return;
     }
-    if (Number.isFinite(data.remaining)) element("personal-message").textContent = selected.provider+" · Осталось запросов: "+data.remaining;
+    if (Number.isFinite(data.remaining)) element("personal-message").textContent = (selected?.provider ?? "ИИ")+" · Осталось запросов: "+data.remaining;
     markdown=data.answer;
     renderMarkdown(answer,markdown);
     element("review-output").hidden=false;
@@ -814,10 +1006,22 @@ const chatScroll=element("chat-scroll");
 const chatOpen=element("chat-open");
 const turns=[];
 let chatRequest=null;
+function resizeChatInput() {
+  if (!chatInput.style || !Number.isFinite(chatInput.scrollHeight)) return;
+  chatInput.style.height = "auto";
+  chatInput.style.height = Math.min(chatInput.scrollHeight, 180) + "px";
+}
+function syncChatPrompts() {
+  const prompts = element("chat-prompts");
+  if (!prompts) return;
+  const ready = Boolean(currentReport && !currentReport.privateMode && !privateToggle.checked && aiModels.length > 0);
+  prompts.hidden = !ready || turns.length > 0 || Boolean(chatRequest);
+}
 function chatBusy(busy) {
   chatModel.disabled=chatInput.disabled=busy;
   element("chat-send").hidden=busy;
   element("chat-stop").hidden=!busy;
+  syncChatPrompts();
 }
 function clearChat() {
   chatRequest?.abort();
@@ -825,6 +1029,7 @@ function clearChat() {
   turns.length=0;
   chatLog.replaceChildren();
   chatInput.value="";
+  if (chatInput.style) chatInput.style.height = "";
   status("chat-status","");
   chatBusy(false);
 }
@@ -841,12 +1046,14 @@ function syncChat() {
   const valid=currentReport && !currentReport.privateMode && !privateToggle.checked;
   const ready=valid && aiModels.length>0;
   element("chat-repo").textContent=valid ? currentReport.repository.full_name : "RepoScope";
+  chatOpen.title = valid ? "Открыть чат по " + currentReport.repository.full_name : "Открыть чат с ИИ";
   element("chat-hint").textContent=!valid ? "Сначала проанализируйте публичный репозиторий. Затем здесь можно будет задавать вопросы о коде." :
     !ready ? "Нет доступных моделей. Проверьте подключения и лимиты." :
     "Модель получит метрики, начало README, фрагменты до пяти публичных файлов и до трёх последних пар сообщений. Не отправляйте секреты.";
   element("chat-form").hidden=element("chat-settings").hidden=!ready;
   element("chat-start").hidden=!!valid;
   element("chat-dock").hidden=!chat.hidden || privateToggle.checked || location.protocol==="file:";
+  syncChatPrompts();
 }
 function resetChat() {
   clearChat();
@@ -861,13 +1068,29 @@ chatModel.addEventListener("change",clearChat);
 element("chat-stop").addEventListener("click",()=>chatRequest?.abort());
 globalThis.addEventListener?.("keydown",event=>{
   if (event.key==="Escape" && !chat.hidden && !review.open) toggleChat(false);
+  if (event.key==="/" && !event.ctrlKey && !event.metaKey && !event.altKey && !review.open && chat.hidden) {
+    const active = document.activeElement;
+    const tag = active?.tagName?.toUpperCase();
+    if (tag==="INPUT" || tag==="TEXTAREA" || tag==="SELECT" || active?.isContentEditable) return;
+    event.preventDefault();
+    input.focus();
+    input.select?.();
+  }
 });
+chatInput.addEventListener("input", resizeChatInput);
 chatInput.addEventListener("keydown",event=>{
   if (event.key==="Enter" && !event.shiftKey && !event.isComposing) {
     event.preventDefault();
-    element("chat-form").requestSubmit();
+    element("chat-form").requestSubmit?.();
   }
 });
+for (const chip of element("chat-prompts").querySelectorAll("button[data-prompt]")) {
+  chip.addEventListener("click", () => {
+    chatInput.value = chip.dataset.prompt;
+    resizeChatInput();
+    element("chat-form").requestSubmit?.();
+  });
+}
 function chatStatus(message,error=false) {
   status("chat-status",message,error);
   chatScroll.scrollTop=chatScroll.scrollHeight;
@@ -882,13 +1105,14 @@ element("chat-form").addEventListener("submit",async event=>{
   chatRequest=controller;
   chatBusy(true);
   chatInput.value="";
+  if (chatInput.style) chatInput.style.height = "";
   const bubble=textNode("p",question);
   bubble.className="chat-question";
   chatLog.append(bubble);
-  chatStatus("Читаем код…");
+  chatStatus(selected.code ? "Читаем код…" : "Модель готовит ответ…");
   try {
     const source=await sourceFor(report,selected,controller);
-    if (!source.snippets?.length) throw Object.assign(new Error("Не удалось прочитать исходники. Запрос модели не отправлен."),{status:400});
+    if (selected.code && !source.snippets?.length) throw Object.assign(new Error("Не удалось прочитать исходники. Запрос модели не отправлен."),{status:400});
     chatStatus("Модель готовит ответ…");
     const {response,data}=await sendQuestion(report,source,selected,question,controller,turns);
     if (chatRequest!==controller || currentReport!==report) return;
@@ -906,8 +1130,9 @@ element("chat-form").addEventListener("submit",async event=>{
     chatScroll.scrollTop=bubble.offsetTop-12;
   } catch(error) {
     if (chatRequest!==controller) return;
-    bubble.remove();
+    bubble.remove?.();
     chatInput.value=question;
+    resizeChatInput();
     chatStatus(controller.signal.aborted ? "Ответ остановлен." : error.status ? error.message :
       error.name==="TimeoutError" ? "Время ожидания истекло." : "Не удалось подключиться. Попробуйте позже.",true);
   } finally {
@@ -940,10 +1165,21 @@ function showFree(free) {
     const count=free.estimate===null ? "Остаток неизвестен" : "Осталось ≈ "+free.estimate.toLocaleString("ru-RU")+" из 10 000 нейронов";
     node.textContent="Gemma 4 и GLM 4.7 Flash · Без ключа · "+count+" на всех до 03:00 МСК. Оценка по расходу сайта с "+since+" МСК, без учёта других приложений.";
   }
-  element("minute-budget").textContent=free ? "До 4 запросов в минуту, 8 за 10 минут и 18 в сутки с одной сети. На весь сайт: до 40 за 10 минут и 2 000 нейронов в час с учётом резерва. Сейчас "+free.requests+" из 30 запросов в минуту доступно." : "";
+  element("minute-budget").textContent=free && !free.unavailable && Number.isFinite(free.requests)
+    ? "До 4 запросов в минуту, 8 за 10 минут и 18 в сутки с одной сети. На весь сайт: до 40 за 10 минут и 2 000 нейронов в час с учётом резерва. Сейчас "+free.requests+" из 30 запросов в минуту доступно."
+    : "";
 }
 function renderConnections(config) {
   showFree(config.free);
+  const summaryNode = element("connections-summary");
+  if (summaryNode) {
+    const connected = config.connected ?? [];
+    summaryNode.textContent = connected.length
+      ? "Личные ключи и лимиты · подключено: " + connected.join(", ")
+      : config.free && !config.free.unavailable
+        ? "Личные ключи и лимиты · общий бесплатный доступ"
+        : "Личные ключи и лимиты";
+  }
   for (const form of providerForms) {
     const linked = config.connected?.includes(form.dataset.provider);
     form.dataset.action = linked ? "disconnect" : "connect";
@@ -964,7 +1200,7 @@ async function refreshConnections(changed = false) {
     const res = await fetch("/api/ai");
     if (!res.ok) throw Error();
     renderConnections(await res.json());
-  } catch { personalMessage.textContent="Не удалось проверить подключения."; }
+  } catch { if (changed || connections.open) personalMessage.textContent="Не удалось проверить подключения."; }
 }
 let connecting = false;
 async function changeProvider(form,action) {
@@ -980,14 +1216,14 @@ async function changeProvider(form,action) {
   personalMessage.textContent="Подождите…";
   try {
     const res = await fetch("/api/personal",{method:"POST",redirect:"error",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
-    const data = await res.json();
-    if (!res.ok) throw Error();
+    const data = await res.json().catch(() => null);
+    if (!res.ok || !data) throw new Error(data?.error || "Не удалось выполнить запрос. Проверьте подключение и данные.");
     if (data.url) return location.assign(data.url);
     if (action==="limits") return void (personalMessage.textContent=creditText(data.credit));
     clearChat();
     personalMessage.textContent=provider+(action==="connect" ? " · Ключ добавлен в сессию." : " отключён.");
     await refreshConnections(true);
-  } catch { personalMessage.textContent="Не удалось выполнить запрос. Проверьте подключение и данные."; }
+  } catch (error) { personalMessage.textContent=error.message || "Не удалось выполнить запрос. Проверьте подключение и данные."; }
   finally { connecting=false; }
 }
 for (const form of providerForms) form.addEventListener("submit",event=>{

@@ -3,17 +3,26 @@ const OWNER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/;
 const REPO = /^[A-Za-z0-9_.-]{1,100}$/;
 
 export function parseTarget(value) {
-  const input = value.trim();
+  const input = String(value ?? "").trim();
   let path = input;
-  if (/^(?:https?:\/\/|(?:www\.)?github\.com\/)/i.test(input)) {
-    const url = new URL(input.includes("://") ? input : "https://" + input);
+  if (/^@[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$/.test(input)) {
+    path = input.slice(1);
+  } else if (/^git@github\.com:/i.test(input)) {
+    path = input.slice("git@github.com:".length);
+  } else if (/^(?:https?:\/\/|(?:www\.)?github\.com\/)/i.test(input)) {
+    let url;
+    try {
+      url = new URL(input.includes("://") ? input : "https://" + input);
+    } catch {
+      throw new Error("Укажите ссылку на github.com.");
+    }
     if (!["https:", "http:"].includes(url.protocol) || url.username || url.password ||
         url.port || !["github.com", "www.github.com"].includes(url.hostname)) {
       throw new Error("Укажите ссылку на github.com.");
     }
     path = url.pathname;
   }
-  const [owner, name, ...rest] = path.replace(/^\/|\/$/g, "").split("/");
+  const [owner, name, ...rest] = path.replace(/^\/+|\/+$/g, "").split("/");
   if (!OWNER.test(owner) || rest.length || (name !== undefined &&
       (!REPO.test(name) || name === "." || name === ".." || ["",".",".."].includes(name.replace(/\.git$/i, ""))))) {
     throw new Error("Укажите имя в формате владелец/репозиторий или ссылку на репозиторий GitHub.");
