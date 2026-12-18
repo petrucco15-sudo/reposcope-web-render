@@ -208,3 +208,26 @@ test("literal questions reject invented values without another provider call",as
   assert.equal(unsafe.status,400);
   assert.equal(mock.mock.callCount(),8);
 });
+test("server supplies exact citations, preserving prose or nearby comments when a model misquotes", async t=>{
+  const {readFile}=await import("node:fs/promises");
+  const path="server/guard.mjs";
+  const text=(await readFile(path,"utf8")).split("\n").slice(0,12).join("\n");
+  const question="Из server/guard.mjs приведи точные массивы rules.github и rules.download. Одним предложением поясни смысл трёх чисел по комментарию.";
+  const explanation="Первые два числа ограничивают запросы за минуту для клиента и процесса, третье ограничивает число одновременных задач.";
+  let content=explanation;
+  const mock=t.mock.method(globalThis,"fetch",async()=>Response.json({choices:[{message:{content}}]}));
+  for (const model of ["gemma","flash"]) {
+    for (const reply of [explanation,"wrong.js:9 [1,2,3]"]) {
+      content=reply;
+      const response=await api({model,question,context:{...context,snippets:[{path,text,startLine:1}],description:reply}});
+      const {answer}=await response.json();
+      const request=JSON.parse(mock.mock.calls.at(-1).arguments[1].body);
+      assert.deepEqual(JSON.parse(request.messages[1].content).evidenceRefs,["server/guard.mjs:8"]);
+      assert.ok(answer.includes(text.split("\n")[7].trim()));
+      assert.ok(answer.includes("server/guard.mjs:8"));
+      assert.ok(answer.includes(reply===explanation ? explanation : "Per-minute request budgets"));
+      assert.doesNotMatch(answer,/wrong.js|1,2,3/);
+    }
+  }
+  assert.equal(mock.mock.callCount(),4);
+});

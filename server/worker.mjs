@@ -153,7 +153,7 @@ function reviewPrompt(id, exact) {
     "Единственное доказательство реализации — text в snippets. files содержит только пути. README описывает намерения. Используй facts для метрик. Отсутствие сведений о CI или тестах не означает их отсутствия. Баллы не показывают срок или размер команды.",
     "Подтверждай выводы ссылками `путь:строка`. Первая строка text имеет номер startLine. Не выдумывай строки, значения, единицы, причины, результаты запуска или недоступный код. Если доказательств мало, назови конкретное ограничение. Не распространяй выводы на весь проект.",
     exact
-      ? "Сначала найди определения запрошенных имён. Приведи каждую строку определения целиком без изменений в блоке кода с указанием `путь:строка` перед блоком. Затем кратко поясни смысл по коду и комментариям. Не добавляй примеры, догадки или альтернативные значения. Если определения нет, скажи об этом."
+      ? "Сервер автоматически вставит точную строку определения целиком и ссылку для каждой строки из evidenceRefs. Не повторяй код, пути, номера или значения. Если нужно объяснение, верни только краткое пояснение словами по комментариям и логике этих строк, без цифр, цитат и Markdown-разметки. Не добавляй примеры или догадки. Если пояснение не запрошено или нет подтверждения, верни только знак —."
       : "Для узкого вопроса дай прямой ответ. Для общего разбора до 500 слов используй ## Что делает код, ## Ключевые наблюдения, ## Что улучшить, ## Как проверить. Для каждой проблемы укажи свидетельство, последствие, исправление и проверку. Помечай гипотезы и примеры изменений. Не объявляй поведение багом без подтверждения требований."
   ].join("\n");
 }
@@ -172,7 +172,15 @@ function sourceEvidence(question, snippets) {
       if (line.length>500 || line.includes("```")) continue;
       const fields=line.matchAll(/(?:^|[\s,{;])["']?([\w$]+)["']?\s*(?::|=(?!=|>))/g);
       if (![...fields].some(m=>names.has(m[1]))) continue;
-      evidence.push({ref:file.path+":"+(start+i),text:line.trim()});
+      // Include a nearby declaration comment if the provider cannot explain a line.
+      const comments=[];
+      for(let j=i-1;j>=Math.max(0,i-6);j--){
+        const previous=lines[j].trim();
+        if (!previous || previous.includes("```") || previous.length>300) break;
+        if (/^(?:\/\/|#)\s/.test(previous)) comments.unshift(previous);
+        else if (comments.length || /[;}]/.test(previous)) break;
+      }
+      evidence.push({ref:file.path+":"+(start+i),text:line.trim(),comments});
       if (evidence.length===6) return evidence;
     }
   }
@@ -181,12 +189,19 @@ function sourceEvidence(question, snippets) {
 
 function checkEvidence(answer, evidence) {
   if (!evidence.length) return answer;
+  const source=evidence.map(({ref,text})=>"`"+ref+"`\n\n```\n"+text+"\n```").join("\n\n");
+  // A correct verbatim citation is also acceptable if a model follows the
+  // requested formatting instead of returning just the explanation.
   const lines=new Set(answer.split(/\r?\n/).map(line=>line.trim()));
   const cited=evidence.every(({ref,text})=>answer.includes("`"+ref+"`") && lines.has(text));
   const arrays=answer.match(/\[[^\[\]\n]{1,500}\]/g) ?? [];
   if (cited && arrays.every(value=>evidence.some(row=>row.text.includes(value)))) return answer;
-  return "Цитату модели не удалось подтвердить. Совпадения в исходниках:\n\n"+
-    evidence.map(({ref,text})=>"`"+ref+"`\n\n```\n"+text+"\n```").join("\n\n");
+  if (answer.length<=600 && /^[\p{L}\s.,!?:;()—–-]+$/u.test(answer) && /[а-яё]{3,}/i.test(answer)) {
+    return source+"\n\n**Пояснение модели**\n\n"+answer;
+  }
+  const comments=[...new Set(evidence.flatMap(row=>row.comments))];
+  const note=comments.length ? "\n\n**Комментарии в исходниках**\n\n```\n"+comments.join("\n")+"\n```" : "";
+  return (answer==="—" ? "" : "Совпадения в исходниках\n\n")+source+note;
 }
 
 async function modelAnswer(choice, source, question, context, state, pool, address) {
@@ -238,10 +253,13 @@ async function modelAnswer(choice, source, question, context, state, pool, addre
     let named=matchingFiles(primary);
     if (!named.length) named=matchingFiles(question);
     evidence=sourceEvidence(question,named.length ? named : compact.snippets);
-    if (named.length && evidence.length) {
-      delete compact.snippets;
-      compact.snippets=named;
-      input=JSON.stringify({context:compact,question:question.trim()});
+    if (evidence.length) {
+      if (named.length) {
+        delete compact.snippets;
+        compact.snippets=named;
+      }
+      input=JSON.stringify({context:compact,evidenceRefs:evidence.map(row=>row.ref),question:question.trim()});
+      if (new TextEncoder().encode(input).length>26000) input=JSON.stringify({context:compact,question:question.trim()});
     }
   }
   const digest = await crypto.subtle.digest("SHA-256",new TextEncoder().encode(model+"\n"+input));
