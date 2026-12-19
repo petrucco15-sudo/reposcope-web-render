@@ -333,6 +333,26 @@ async function loadProfilePage(signal) {
   status("status", count ? "Выберите репозиторий из списка ниже и нажмите «Открыть» (или Enter)." : "Публичных репозиториев не найдено.");
 }
 
+function combinedTimeoutSignal(parent, ms) {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    const timer = AbortSignal.timeout(ms);
+    if (!parent) return timer;
+    if (typeof AbortSignal.any === "function") return AbortSignal.any([parent, timer]);
+  }
+  const controller = new AbortController();
+  const onAbort = () => controller.abort(parent?.reason);
+  if (parent) {
+    if (parent.aborted) controller.abort(parent.reason);
+    else parent.addEventListener("abort", onAbort, { once: true });
+  }
+  const id = setTimeout(() => controller.abort(new DOMException("Timeout", "TimeoutError")), ms);
+  controller.signal.addEventListener("abort", () => {
+    clearTimeout(id);
+    parent?.removeEventListener?.("abort", onAbort);
+  }, { once: true });
+  return controller.signal;
+}
+
 const cancel = button("Отменить", () => {
   analysisRequest?.abort();
   if (element("report-skeleton")) element("report-skeleton").hidden = true;
@@ -340,7 +360,14 @@ const cancel = button("Отменить", () => {
 });
 cancel.id = "cancel-analysis";
 cancel.hidden = true;
-element("status").after(cancel);
+const retryButton = button("Повторить", () => {
+  if (!input.value.trim()) return;
+  void search(input.value, privateToggle.checked);
+});
+retryButton.id = "retry-analysis";
+retryButton.className = "outline";
+retryButton.hidden = true;
+element("status").after(cancel, retryButton);
 
 const privateToggle = element("private-mode");
 const publicPlaceholder = input.placeholder;
@@ -508,13 +535,14 @@ async function search(value, privateMode = false) {
   aiPanel.closeReview();
   const controller = new AbortController();
   analysisRequest = controller;
-  const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(18000)]);
+  const signal = combinedTimeoutSignal(controller.signal, 35000);
   currentReport = null;
   aiPanel.resetModels();
   aiPanel.resetChat();
   result.hidden = true;
   if (element("report-skeleton")) element("report-skeleton").hidden = true;
   copyLink.hidden = true;
+  retryButton.hidden = true;
   pick.hidden = true;
   options.replaceChildren();
   more.hidden = true;
@@ -588,6 +616,7 @@ async function search(value, privateMode = false) {
         ? "Лимит GitHub API для вашего IP исчерпан. Войдите через GitHub выше, чтобы увеличить лимит, или попробуйте позже."
       : error instanceof SyntaxError || error instanceof TypeError ? "Не удалось получить данные проекта." : error.message;
     status("status", signal.aborted ? "GitHub не ответил вовремя. Повторите запрос." : message, true);
+    retryButton.hidden = !input.value.trim();
   } finally {
     if (analysisRequest === controller) {
       if (element("report-skeleton")) element("report-skeleton").hidden = true;
@@ -642,7 +671,7 @@ more.addEventListener("click", async () => {
   more.disabled = true;
   more.textContent = "Загружаем ещё…";
   try {
-    await loadProfilePage(AbortSignal.any([active.signal, AbortSignal.timeout(18000)]));
+    await loadProfilePage(combinedTimeoutSignal(active.signal, 25000));
   } catch (error) {
     if (!active.signal.aborted) status("status", error.message, true);
   } finally {

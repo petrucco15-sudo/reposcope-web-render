@@ -399,3 +399,32 @@ test("a rate limited activity request marks missing data and skips the head retr
   assert.equal(result.commitDates, undefined);
   assert.equal(calls.filter(url => url.includes("/commits?")).length, 1);
 });
+
+test("guest requests automatically retry transient network drops and 503 responses", async t => {
+  let repoAttempts = 0;
+  t.mock.method(globalThis, "fetch", async url => {
+    const path = new URL(url).pathname;
+    if (path === "/repos/acme/demo") {
+      repoAttempts += 1;
+      if (repoAttempts === 1) throw new TypeError("TLS EOF");
+      if (repoAttempts === 2) return Response.json({}, { status: 503 });
+      return Response.json({ full_name: "acme/demo", default_branch: "main", has_issues: false, license: { spdx_id: "MIT", name: "MIT" } });
+    }
+    if (path.endsWith("/git/trees/HEAD")) return Response.json({ tree: [] });
+    if (path.endsWith("/actions/runs")) return Response.json({ workflow_runs: [] });
+    if (path.endsWith("/readme")) return Response.json({ encoding: "base64", content: btoa("# Demo\n\n## Info\n" + "x".repeat(900)) });
+    return Response.json([]);
+  });
+  const result = await analyze(target, new AbortController().signal, false);
+  assert.equal(repoAttempts, 3);
+  assert.equal(result.repository.full_name, "acme/demo");
+});
+
+test("guest requests reject off-origin redirects", async t => {
+  t.mock.method(globalThis, "fetch", async () => {
+    const res = Response.json({ full_name: "acme/demo" });
+    Object.defineProperty(res, "url", { value: "https://evil.example/repos/acme/demo" });
+    return res;
+  });
+  await assert.rejects(analyze(target, new AbortController().signal, false), /Не удалось связаться с GitHub/);
+});

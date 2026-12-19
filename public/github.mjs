@@ -42,34 +42,106 @@ class GitHubError extends Error {
   }
 }
 
-async function github(path, signal, token) {
+function githubSignal(parent, ms) {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    const timer = AbortSignal.timeout(ms);
+    if (!parent) return { signal: timer, timedOut: () => timer.aborted, cleanup() {} };
+    if (typeof AbortSignal.any === "function") {
+      return { signal: AbortSignal.any([parent, timer]), timedOut: () => timer.aborted && !parent.aborted, cleanup() {} };
+    }
+  }
+  const controller = new AbortController();
+  let didTimeout = false;
+  const onAbort = () => controller.abort(parent?.reason);
+  if (parent) {
+    if (parent.aborted) controller.abort(parent.reason);
+    else parent.addEventListener("abort", onAbort, { once: true });
+  }
+  const timerId = setTimeout(() => {
+    didTimeout = true;
+    controller.abort(new DOMException("Timeout", "TimeoutError"));
+  }, ms);
+  return {
+    signal: controller.signal,
+    timedOut: () => didTimeout && !parent?.aborted,
+    cleanup() {
+      clearTimeout(timerId);
+      parent?.removeEventListener?.("abort", onAbort);
+    },
+  };
+}
+
+function waitDelay(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(signal.reason);
+    const onAbort = () => { clearTimeout(id); reject(signal.reason); };
+    const id = setTimeout(() => {
+      signal?.removeEventListener?.("abort", onAbort);
+      resolve();
+    }, ms);
+    signal?.addEventListener?.("abort", onAbort, { once: true });
+  });
+}
+
+async function github(path, signal, token, retries = token ? 0 : 2) {
   const headers = { Accept: "application/vnd.github+json" };
   if (token) headers.Authorization = "Bearer " + token;
   let response;
-  try {
-    response = await fetch(API + path, {
-      headers,
-      credentials: "omit", referrerPolicy: "no-referrer",
-      redirect:"error", cache:"no-store",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(4500)]),
-    });
-  } catch (error) {
-    if (signal.aborted) throw error;
+  let lastTimedOut = false;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    if (attempt > 0) await waitDelay(350 * attempt, signal);
+    const guard = githubSignal(signal, 10000);
+    response = undefined;
+    lastTimedOut = false;
+    try {
+      response = await fetch(API + path, {
+        headers,
+        credentials: "omit", referrerPolicy: "no-referrer",
+        redirect: token ? "error" : "follow", cache: "no-store",
+        signal: guard.signal,
+      });
+    } catch (error) {
+      if (signal?.aborted) { guard.cleanup(); throw error; }
+      lastTimedOut = guard.timedOut() || error?.name === "TimeoutError";
+    } finally {
+      guard.cleanup();
+    }
+    if (response) {
+      if (!token && response.url && !response.url.startsWith(API + "/")) {
+        throw new Error("Не удалось связаться с GitHub.");
+      }
+      if (!token && attempt < retries && [502, 503, 504].includes(response.status)) continue;
+      break;
+    }
   }
 
-  if (!response) throw new Error("Не удалось связаться с GitHub.");
+  if (!response) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      throw new Error("Нет подключения к интернету. Проверьте сеть и повторите попытку.");
+    }
+    if (lastTimedOut) {
+      throw new Error("GitHub не ответил вовремя (таймаут соединения). Повторите попытку или проверьте сеть/VPN.");
+    }
+    throw new Error("Не удалось связаться с GitHub (api.github.com). Возможно, соединение сброшено сетью, VPN или расширением браузера — попробуйте повторить запрос.");
+  }
   if (!response.ok) throw new GitHubError(response);
   if (response.status === 204) return { body: [], link: "" };
+  const link = response.headers.get("link") ?? "";
   // Limit decompressed bytes, even if the upstream does not send Content-Length.
-  let bytes = 0;
-  const stream = response.body.pipeThrough(new TransformStream({
-    transform(chunk, controller) {
-      bytes += chunk.byteLength;
-      if (bytes > 5 * 1024 * 1024) throw new Error("Слишком большой ответ GitHub.");
-      controller.enqueue(chunk);
-    },
-  }));
-  return { body: await new Response(stream).json(), link: response.headers.get("link") ?? "" };
+  if (response.body?.pipeThrough && typeof TransformStream === "function") {
+    let bytes = 0;
+    const stream = response.body.pipeThrough(new TransformStream({
+      transform(chunk, controller) {
+        bytes += chunk.byteLength;
+        if (bytes > 5 * 1024 * 1024) throw new Error("Слишком большой ответ GitHub.");
+        controller.enqueue(chunk);
+      },
+    }));
+    return { body: await new Response(stream).json(), link };
+  }
+  const text = await response.text();
+  if (new TextEncoder().encode(text).length > 5 * 1024 * 1024) throw new Error("Слишком большой ответ GitHub.");
+  return { body: JSON.parse(text), link };
 }
 
 export async function listRepos(owner, page, signal, token) {
@@ -368,12 +440,16 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
   const mentions = aiMentions(readmeText, contributors?.body);
   // Extra pages are optional and must never invalidate a completed assessment.
   if (!rateLimited && !mentions.length && contributors?.link?.includes('rel="next"') && !signal.aborted) {
-    const scanSignal = AbortSignal.any([signal, AbortSignal.timeout(2000)]);
-    for (let page = 2; page <= 3; page++) {
-      const extra = await optional(get(base + "/contributors?anon=1&per_page=100&page=" + page, scanSignal));
-      if (!extra) break;
-      mentions.push(...aiMentions("", extra.body));
-      if (mentions.length || !extra.link.includes('rel="next"')) break;
+    const scanGuard = githubSignal(signal, 4000);
+    try {
+      for (let page = 2; page <= 3; page++) {
+        const extra = await optional(get(base + "/contributors?anon=1&per_page=100&page=" + page, scanGuard.signal));
+        if (!extra) break;
+        mentions.push(...aiMentions("", extra.body));
+        if (mentions.length || !extra.link.includes('rel="next"')) break;
+      }
+    } finally {
+      scanGuard.cleanup();
     }
   }
   const report = {
