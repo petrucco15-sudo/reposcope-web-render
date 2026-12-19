@@ -122,7 +122,7 @@
           <h3 id="health-heading">Health Score</h3>
           <div class="score-main">
             <div class="score-ring" id="score-ring" aria-hidden="true"><span id="score-number"></span></div>
-            <div><span id="ai-mention" hidden><span class="ai-badge">Использует / создано с ИИ</span><small id="ai-source"></small></span><p id="score-caption"></p></div>
+            <div><span id="ai-mention" hidden><span class="ai-badge" title="Справочная метка, не влияет на Health Score. Показывает ИИ-агентов среди участников и соавторов последних коммитов, а также явные заявления в README.">Разработка с участием ИИ</span><small id="ai-source"></small></span><p id="score-caption"></p></div>
           </div>
           <ul id="score-breakdown" class="data-list"></ul>
         </section>
@@ -146,9 +146,19 @@
           <h3 id="languages-heading">Языки</h3>
           <ul id="languages" class="language-list"></ul>
         </section>
-        <section class="panel" aria-labelledby="contributors-heading">
-          <h3 id="contributors-heading">Участники</h3>
-          <ul id="contributors" class="data-list"></ul>
+        <section class="panel contributors-panel" aria-labelledby="contributors-heading">
+          <div class="panel-head">
+            <h3 id="contributors-heading">Участники</h3>
+            <a id="contributors-all" class="panel-link" target="_blank" rel="noopener noreferrer" hidden>Все на GitHub ↗</a>
+          </div>
+          <div id="contributor-faces" class="contributor-faces" aria-label="Аватары участников" hidden></div>
+          <div id="ai-agents" class="ai-agents">
+            <h4 class="ai-agents-title">ИИ в истории разработки</h4>
+            <ul id="ai-agent-list" class="ai-agent-list"></ul>
+            <p id="ai-agents-note" class="muted"></p>
+          </div>
+          <ul id="contributors" class="data-list contributor-list"></ul>
+          <button type="button" id="contributors-toggle" class="outline" aria-controls="contributors" aria-expanded="false" hidden>Показать всех участников</button>
         </section>
         <section class="panel" aria-labelledby="releases-heading">
           <h3 id="releases-heading">Последние релизы</h3>

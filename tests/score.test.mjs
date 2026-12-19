@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { aiMentions, analyze, healthScore, parseTarget } from "../public/github.mjs";
+import { aiMentions, analyze, detectAiAgents, describeAiAgent, healthScore, matchAiAgent, parseTarget } from "../public/github.mjs";
 
 const now = Date.parse("2026-02-01T00:00:00Z");
 const richReadme = "# Demo\n\n## Overview\n\n" + "Detailed project documentation for testing README depth. ".repeat(16);
@@ -354,8 +354,9 @@ test("AI mentions require usage/authorship context and ignore negations or 'for 
     "Написано с помощью нейросетями",
     "Сделано через DeepSeek",
     "Powered by Gemini",
-    "вайбкодинг проект",
-    "vibe-coded app",
+    "Этот бот я навайбкодил за вечер",
+    "This app was fully vibe-coded with Cursor",
+    "Сделано с помощью вайбкодинга",
   ]) {
     assert.equal(aiMentions(phrase, []).length, 1, phrase);
   }
@@ -368,6 +369,9 @@ test("AI mentions require usage/authorship context and ignore negations or 'for 
     "Hand-coded without AI",
     "![A vibecoded dashboard unslopping itself](img.webp)",
     "unslop is a skill for Claude Code that turns vibecoded, AI-looking UI into a designed interface.",
+    "Try it on the two vibecoded screens in [examples](examples)",
+    "A gallery of vibe-coded landing pages and why they look generic",
+    "вайбкодинг проект",
     "main email available документации cursor: pointer",
     "ChatGPT",
   ]) {
@@ -377,10 +381,120 @@ test("AI mentions require usage/authorship context and ignore negations or 'for 
     assert.equal(aiMentions("", [{login}]).length, login === "github-actions[bot]" ? 0 : 1);
   }
   assert.equal(aiMentions("Created with OpenAI", [{name:"Codex"}]).length, 2);
-  assert.deepEqual(
-    aiMentions("", [{ login: "copilot[bot]" }, { login: "claude[bot]" }, { login: "copilot[bot]" }]),
-    ["Участники · copilot[bot]", "Участники · claude[bot]"],
-  );
+  const deduped = aiMentions("", [{ login: "copilot[bot]", contributions: 4 }, { login: "claude[bot]", contributions: 2 }, { login: "copilot[bot]", contributions: 1 }]);
+  assert.equal(deduped.length, 2);
+  assert.match(deduped[0], /^GitHub Copilot — в списке участников, 5 комм\.$/);
+  assert.match(deduped[1], /^Claude \(Anthropic\)/);
+});
+
+const unslopLikeCommits = [
+  { sha: "d2600d7e17a80dfb845abf767e69b8e2fb9942e7",
+    author: { login: "itzikwo" }, committer: { login: "claude", avatar_url: "https://avatars.githubusercontent.com/u/81847?v=4", html_url: "https://github.com/claude" },
+    commit: { author: { name: "Itzik Woda", email: "itzik@trifold.cloud" }, committer: { name: "Claude", email: "noreply@anthropic.com" },
+      message: "rtl.md: Hebrew type\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\nClaude-Session: https://claude.ai/code/session_014f6" } },
+  { sha: "0f90a51a03e2fcb13e24eda11b32a289f744c823",
+    author: { login: "phla-cubido" }, committer: { login: "phla-cubido" },
+    commit: { author: { name: "Philipp Lauss", email: "p.lauss@cubido.at" }, committer: { name: "Philipp Lauss", email: "p.lauss@cubido.at" },
+      message: "docs(readme): fix path\n\nCo-authored-by: Copilot App <223556219+Copilot@users.noreply.github.com>" } },
+  { sha: "1620642a00000000000000000000000000000000",
+    author: { login: "jmsaham" }, committer: { login: "jmsaham" },
+    commit: { author: { name: "jmsaham", email: "318334025+jmsaham@users.noreply.github.com" }, committer: { name: "jmsaham", email: "318334025+jmsaham@users.noreply.github.com" },
+      message: "README: add Codex install steps\n\nCo-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>" } },
+  { sha: "aaaa000000000000000000000000000000000001",
+    author: { login: "dependabot[bot]" }, committer: { login: "web-flow" },
+    commit: { author: { name: "dependabot[bot]", email: "49699333+dependabot[bot]@users.noreply.github.com" }, committer: { name: "GitHub", email: "noreply@github.com" },
+      message: "Bump vite\n\nCo-authored-by: Claude Dupont <claude.dupont@gmail.com>" } },
+  { sha: "aaaa000000000000000000000000000000000002",
+    author: { login: "heydamir" }, committer: { login: "heydamir" },
+    commit: { author: { name: "Damir", email: "d@x.dev" }, committer: { name: "Damir", email: "d@x.dev" },
+      message: "Polish copy against vibecoded UI and AI slop" } },
+];
+
+test("AI agents are found among commit co-authors and committers, like GitHub's contributor list", () => {
+  const { agents, sample } = detectAiAgents([{ login: "heydamir", contributions: 41 }, { login: "vibecodooor", contributions: 2 }], unslopLikeCommits);
+  assert.deepEqual(sample, { scanned: 5, withAi: 3 });
+  assert.deepEqual(agents.map(agent => agent.id), ["claude", "copilot"]);
+  const [claude, copilot] = agents;
+  assert.equal(claude.commits, 2);
+  assert.deepEqual(claude.roles, { author: 0, coauthor: 2, committer: 1, signature: 0 });
+  assert.deepEqual(claude.models, ["Claude Opus 5.5", "Claude Fable 5.1"]);
+  assert.equal(claude.login, "claude");
+  assert.equal(claude.avatarUrl, "https://avatars.githubusercontent.com/u/81847?v=4");
+  assert.equal(claude.exampleSha, "d2600d7e17a80dfb845abf767e69b8e2fb9942e7");
+  assert.equal(claude.contributor, false);
+  assert.equal(copilot.login, "Copilot");
+  assert.equal(copilot.avatarUrl, "https://avatars.githubusercontent.com/u/223556219?v=4");
+  assert.equal(copilot.profileUrl, "https://github.com/Copilot");
+  assert.equal(describeAiAgent(claude, sample.scanned), "Claude (Anthropic) — в 2 из 5 последних коммитов (соавтор 2, коммитер 1)");
+  assert.equal(describeAiAgent(copilot, sample.scanned), "GitHub Copilot — в 1 из 5 последних коммитов (соавтор 1)");
+});
+
+test("AI agent identities never match humans, ordinary bots or look-alike names", () => {
+  for (const human of [
+    { name: "Claude Dupont", email: "claude.dupont@gmail.com" }, { name: "Claude" }, { login: "devin" }, { name: "Devin" },
+    { name: "Jules" }, { login: "cursor" }, { name: "Cursor" }, { login: "gemini" }, { login: "vibecodooor" },
+    { login: "dependabot[bot]" }, { login: "renovate[bot]" }, { login: "github-actions[bot]" }, { login: "web-flow" },
+    { login: "pre-commit-ci[bot]" }, { login: "allcontributors[bot]" }, { login: "mainframe[bot]" }, { email: "noreply@github.com" },
+  ]) {
+    assert.equal(matchAiAgent(human), null, JSON.stringify(human));
+  }
+  for (const [identity, id] of [
+    [{ login: "claude" }, "claude"], [{ name: "Claude", email: "noreply@anthropic.com" }, "claude"], [{ name: "Claude Sonnet 4" }, "claude"],
+    [{ email: "209825114+claude[bot]@users.noreply.github.com" }, "claude"], [{ login: "Copilot" }, "copilot"],
+    [{ login: "copilot-swe-agent[bot]" }, "copilot"], [{ email: "cursoragent@cursor.com", name: "Cursor Agent" }, "cursor"],
+    [{ login: "chatgpt-codex-connector[bot]" }, "codex"], [{ login: "devin-ai-integration[bot]" }, "devin"],
+    [{ login: "google-labs-jules[bot]" }, "jules"], [{ name: "Ivan Petrov (aider)", email: "ivan@example.ru" }, "aider"],
+    [{ login: "coderabbitai[bot]" }, "coderabbit"], [{ login: "lovable-dev[bot]" }, "lovable"],
+  ]) {
+    assert.equal(matchAiAgent(identity)?.id, id, JSON.stringify(identity));
+  }
+  assert.match(matchAiAgent({ login: "acme-review-ai[bot]" })?.id, /^bot:/);
+});
+
+test("anonymous contributor e-mails detect agents but are never exposed in the report", async t => {
+  const commits = unslopLikeCommits.map(commit => ({ ...commit, commit: { ...commit.commit, committer: { ...commit.commit.committer, date: base.lastCommit } } }));
+  mockGitHub(t, {
+    "/repos/acme/demo/commits": commits,
+    "/repos/acme/demo/contributors": [
+      { login: "sam", type: "User", contributions: 30, avatar_url: "https://avatars.githubusercontent.com/u/1?v=4", html_url: "https://github.com/sam" },
+      { type: "Anonymous", name: "Claude", email: "noreply@anthropic.com", contributions: 3 },
+      { type: "Anonymous", name: "Jane Roe", email: "jane@corp.example", contributions: 1 },
+    ],
+  });
+  const report = await analyze(target, new AbortController().signal, true);
+  assert.equal(JSON.stringify(report).includes("jane@corp.example"), false);
+  assert.equal(JSON.stringify(report.contributors).includes("anthropic.com"), false);
+  assert.deepEqual(report.contributors.map(user => [user.login ?? user.name, user.ai]), [["sam", false], ["Claude", true], ["Jane Roe", false]]);
+  assert.equal(report.contributors[0].avatar_url, "https://avatars.githubusercontent.com/u/1?v=4");
+  assert.deepEqual(report.aiAgents.map(agent => agent.id), ["claude", "copilot"]);
+  assert.equal(report.aiAgents[0].contributor, true);
+  assert.equal(report.aiAgents[0].contributions, 3);
+  assert.deepEqual(report.aiCommitSample, { scanned: 5, withAi: 3 });
+  assert.equal(report.contributorsTruncated, false);
+  assert.match(report.aiMentions[0], /^Claude \(Anthropic\) — в 2 из 5 последних коммитов .*; в списке участников, 3 комм\.$/);
+  const quick = await analyze(target, new AbortController().signal);
+  assert.deepEqual(quick.aiCommitSample, { scanned: 0, withAi: 0 });
+  assert.deepEqual(quick.aiAgents.map(agent => agent.id), ["claude"]);
+});
+
+test("large projects load up to three contributor pages and mark the list as truncated", async t => {
+  const page = (from, count) => Array.from({ length: count }, (_, i) => ({ login: "user" + (from + i), contributions: 500 - from - i }));
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    calls.push(url);
+    const parsed = new URL(url);
+    if (parsed.pathname === "/repos/acme/demo/contributors") {
+      const n = Number(parsed.searchParams.get("page") || 1);
+      const headers = { link: '<https://api.github.com/x?page=' + (n + 1) + '>; rel="next"' };
+      return Response.json(page((n - 1) * 100, 100), { headers });
+    }
+    return Response.json(responses[parsed.pathname] ?? {}, { status: responses[parsed.pathname] === undefined ? 500 : 200 });
+  });
+  const report = await analyze(target, new AbortController().signal, true);
+  assert.equal(report.contributors.length, 300);
+  assert.equal(report.contributorCount, 300);
+  assert.equal(report.contributorsTruncated, true);
+  assert.equal(calls.filter(url => url.includes("/contributors")).length, 3);
 });
 
 test("README and contributor markers leave all rating fields intact", async t => {
@@ -397,7 +511,7 @@ test("README and contributor markers leave all rating fields intact", async t =>
   assert.deepEqual(marked.score, original.score);
 });
 
-test("Russian declensions and slang work in README and contributor names", () => {
+test("Russian declensions and slang work in README, contributor names need a real AI identity", () => {
   const cases = [
     "нейронка нейронки нейронке нейронку нейронкой нейронкою нейронок нейронкам нейронками нейронках",
     "нейросеть нейросети нейросетью нейросетей нейросетям нейросетями нейросетях",
@@ -412,10 +526,11 @@ test("Russian declensions and slang work in README and contributor names", () =>
     "нейросетевой", "Яндекс Алисы", "Сбер Кандинский", "Джи Пи Ти", "ИИ-агент");
   for (const word of cases) {
     assert.equal(aiMentions("Написано с помощью «"+word+"»", [])[0]?.startsWith("README · "), true, word);
-    assert.deepEqual(aiMentions("", [{name:word}]), ["Участники · "+word], word);
+    // A person may be called «Клод» or «Грок»; only bot accounts and agent e-mails mark contributors.
+    assert.deepEqual(aiMentions("", [{name:word}]), [], word);
   }
   assert.deepEqual(aiMentions("Курсор мыши, нейрон мозга, Гражданский кодекс, Алиса в стране чудес, документации, вайб, пилот, сети связи", []), []);
-  assert.deepEqual(aiMentions("Сделано с Дип‑Сиком", []), ["README · Дип‑Сиком"]);
+  assert.deepEqual(aiMentions("Сделано с Дип‑Сиком", []), ["README · «Дип‑Сиком»"]);
 });
 
 test("a rate limited activity request marks missing data and skips the head retry", async t => {

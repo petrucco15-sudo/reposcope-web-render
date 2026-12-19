@@ -101,6 +101,7 @@ paths.add("/connections.mjs");
 paths.add("/ai-panel.mjs");
 paths.add("/theme.mjs");
 paths.add("/motion.mjs");
+paths.add("/contributors.mjs");
 paths.add("/history.css");
 paths.add("/theme-light.css");
 paths.add("/animations.css");

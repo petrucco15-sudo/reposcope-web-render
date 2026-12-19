@@ -20,7 +20,7 @@ function publicFields(report) {
     forks_count,has_issues,archived,license}=report.repository;
   report.repository={full_name,private:isPrivate,visibility,default_branch,description,
     stargazers_count,forks_count,has_issues,archived,license:license && {name:license.name,spdx_id:license.spdx_id}};
-  report.contributors=report.contributors?.map(({login,name,contributions})=>({login,name,contributions}));
+  report.contributors=report.contributors?.map(({login,name,type,contributions,avatar_url,html_url,ai})=>({login,name,type,contributions,avatar_url,html_url,ai}));
   report.releases=report.releases?.map(({name,tag_name,published_at})=>({name,tag_name,published_at}));
   return report;
 }

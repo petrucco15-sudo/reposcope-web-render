@@ -325,7 +325,7 @@ export function initHistory({ resultEl, inputEl, analysisEl, onRecheck, getCurre
         metric: r => versionMismatch ? null : (Number.isFinite(r.score.total) ? r.score.total : null),
         delta: !versionMismatch ? (r => Number.isFinite(r.score.total) ? r.score.total : null) : null,
       },
-      { label: "Нейросети", read: r => Array.isArray(r.aiMentions) ? r.aiMentions.join(" · ") || "Не обнаружены" : "—" },
+      { label: "ИИ в разработке", read: r => Array.isArray(r.aiMentions) ? r.aiMentions.join(" · ") || "Не обнаружен" : "—" },
       { label: "Полнота", read: r => r.score.coverage + "%", metric: r => Number.isFinite(r.score.coverage) ? r.score.coverage : null },
       {
         label: "Звёзды",

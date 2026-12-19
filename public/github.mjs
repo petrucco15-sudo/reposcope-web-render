@@ -196,17 +196,199 @@ const aiTerms = new RegExp(
   "(?<![\\p{L}\\p{N}])(?:" + aiPatterns.map(p => typeof p === "string" ? p : p.source).join("|") +
   ")(?![\\p{L}\\p{N}])", "iu"
 );
-const aiAccount = /^(?:cursor|devin|sweep|jules|claude|chatgpt|codex|gemini|copilot)(?:[-_](?:agent|bot|ai|cli|code|coder|assistant|reviewer|swe))*\[bot\]$/i;
+// AI coding agents are identified by stable account, bot and e-mail identities.
+// A human-looking name alone («Claude Dupont», «Devin», «Jules») is never treated as an agent.
+const NOREPLY = String.raw`@users\.noreply\.github\.com$`;
+const AI_AGENTS = [
+  { id: "claude", label: "Claude", vendor: "Anthropic", login: "claude",
+    avatar: "https://avatars.githubusercontent.com/u/81847?v=4", profile: "https://github.com/claude",
+    logins: /^(?:claude|claude\[bot\]|claude-code\[bot\]|anthropic-claude\[bot\])$/i,
+    emails: new RegExp(String.raw`^(?:noreply|claude)@anthropic\.com$|^\d+\+claude(?:\[bot\])?` + NOREPLY, "i"),
+    names: /^claude[ -](?:code|opus|sonnet|haiku|fable|instant|\d)/i,
+    marker: /generated with \[?claude code|claude\.(?:ai|com)\/(?:code|claude-code)/i },
+  { id: "copilot", label: "GitHub Copilot", vendor: "GitHub",
+    logins: /^(?:copilot|copilot\[bot\]|copilot-swe-agent\[bot\]|github-copilot\[bot\]|copilot-pull-request-reviewer\[bot\])$/i,
+    emails: new RegExp(String.raw`^\d+\+(?:copilot|copilot-swe-agent\[bot\]|github-copilot\[bot\])` + NOREPLY, "i"),
+    names: /^(?:github[ -])?copilot(?:[ -](?:app|agent|coding agent|swe agent|chat))?$/i },
+  { id: "cursor", label: "Cursor Agent", vendor: "Cursor",
+    logins: /^(?:cursor\[bot\]|cursoragent|cursor-agent|cursor-ai\[bot\])$/i,
+    emails: new RegExp(String.raw`^(?:cursoragent|cursor-agent)@cursor\.(?:com|sh|so)$|^\d+\+(?:cursor\[bot\]|cursoragent)` + NOREPLY, "i"),
+    names: /^cursor[ -](?:agent|ai|bot)$/i },
+  { id: "codex", label: "OpenAI Codex", vendor: "OpenAI",
+    logins: /^(?:chatgpt-codex-connector\[bot\]|codex\[bot\]|openai-codex\[bot\])$/i,
+    emails: new RegExp(String.raw`^(?:noreply|codex)@openai\.com$|^\d+\+(?:chatgpt-codex-connector\[bot\]|codex\[bot\])` + NOREPLY, "i"),
+    names: /^(?:openai[ -])?codex(?:[ -](?:cli|agent))?$|^chatgpt(?:[ -]codex)?$/i },
+  { id: "devin", label: "Devin", vendor: "Cognition",
+    logins: /^devin-ai-integration\[bot\]$/i,
+    emails: new RegExp(String.raw`^devin@cognition(?:-labs)?\.ai$|^\d+\+devin-ai-integration\[bot\]` + NOREPLY, "i"),
+    names: /^devin[ -]ai$/i },
+  { id: "jules", label: "Jules", vendor: "Google",
+    logins: /^google-labs-jules\[bot\]$/i,
+    emails: new RegExp(String.raw`^jules@google\.com$|^\d+\+google-labs-jules\[bot\]` + NOREPLY, "i"),
+    names: /^google[ -]labs[ -]jules$/i },
+  { id: "gemini", label: "Gemini", vendor: "Google",
+    logins: /^(?:gemini-code-assist\[bot\]|gemini-cli\[bot\]|google-gemini\[bot\])$/i,
+    emails: new RegExp(String.raw`^\d+\+gemini-(?:code-assist|cli)\[bot\]` + NOREPLY, "i"),
+    names: /^gemini[ -](?:cli|code assist|\d)/i },
+  { id: "antigravity", label: "Google Antigravity", vendor: "Google",
+    logins: /^antigravity(?:-agent)?\[bot\]$/i, names: /^(?:google[ -])?antigravity(?:[ -]agent)?$/i },
+  { id: "aider", label: "Aider", vendor: "Aider", emails: /@aider\.chat$/i, names: /\(aider\)$|^aider(?:[ (/]|$)/i },
+  { id: "openhands", label: "OpenHands", vendor: "All Hands AI",
+    logins: /^(?:openhands-agent|openhands-ai\[bot\]|all-hands-bot)$/i, emails: /^openhands@all-hands\.dev$/i,
+    names: /^openhands(?:[ -]agent)?$/i },
+  { id: "amazonq", label: "Amazon Q Developer", vendor: "AWS",
+    logins: /^amazon-q-developer\[bot\]$/i, names: /^amazon q(?: developer)?$/i },
+  { id: "lovable", label: "Lovable", vendor: "Lovable",
+    logins: /^(?:lovable-dev\[bot\]|gpt-engineer-app\[bot\])$/i,
+    emails: new RegExp(String.raw`^\d+\+(?:lovable-dev|gpt-engineer-app)\[bot\]` + NOREPLY, "i") },
+  { id: "v0", label: "v0", vendor: "Vercel", logins: /^(?:v0\[bot\]|vercel-v0\[bot\])$/i },
+  { id: "replit", label: "Replit Agent", vendor: "Replit", logins: /^replit-agent\[bot\]$/i, names: /^replit[ -]agent$/i },
+  { id: "windsurf", label: "Windsurf", vendor: "Codeium",
+    logins: /^(?:windsurf|codeium)(?:-ai)?\[bot\]$/i, names: /^(?:windsurf|cascade)[ -]agent$/i },
+  { id: "sweep", label: "Sweep", vendor: "Sweep AI", logins: /^sweep-ai\[bot\]$/i },
+  { id: "coderabbit", label: "CodeRabbit", vendor: "CodeRabbit", logins: /^coderabbitai\[bot\]$/i },
+  { id: "sourcery", label: "Sourcery", vendor: "Sourcery", logins: /^sourcery-ai\[bot\]$/i },
+  { id: "qodo", label: "Qodo", vendor: "Qodo", logins: /^(?:qodo-merge-pro|codiumai-pr-agent)\[bot\]$/i },
+];
+// Other bots count only when their account name names an AI role, e.g. «acme-ai[bot]» or «review-gpt[bot]».
+const GENERIC_AI_BOT = /(?:^|[-_])(?:ai|gpt|llm|copilot|agent|codex|claude|gemini|devin)(?=[-_]|\[bot\]$)/i;
+const SAFE_AVATAR = /^https:\/\/avatars\.githubusercontent\.com\/[\w/?=.&-]+$/;
+const SAFE_PROFILE = /^https:\/\/github\.com\/[\w.\[\]/-]+$/;
 
-// Normalize typography without changing the displayed spelling or character offsets.
-function findAI(text) {
-  return aiTerms.exec(text.replace(/[‐‑‒–—−]/g, "-").replace(/[\u00a0\u202f]/g, " "));
+function noreplyIdentity(email) {
+  const match = /^(\d+)\+([^@\s]+)@users\.noreply\.github\.com$/i.exec(String(email ?? ""));
+  if (!match) return null;
+  const login = match[2];
+  return {
+    login,
+    avatar: "https://avatars.githubusercontent.com/u/" + match[1] + "?v=4",
+    profile: /\[bot\]$/i.test(login)
+      ? "https://github.com/apps/" + encodeURIComponent(login.replace(/\[bot\]$/i, ""))
+      : "https://github.com/" + encodeURIComponent(login),
+  };
 }
+
+export function matchAiAgent({ login, email, name } = {}) {
+  const cleanLogin = typeof login === "string" ? login.trim() : "";
+  const cleanEmail = typeof email === "string" ? email.trim() : "";
+  const cleanName = typeof name === "string" ? name.trim() : "";
+  for (const agent of AI_AGENTS) {
+    if ((cleanLogin && agent.logins?.test(cleanLogin)) ||
+        (cleanEmail && agent.emails?.test(cleanEmail)) ||
+        (cleanName && agent.names?.test(cleanName))) return agent;
+  }
+  if (/\[bot\]$/i.test(cleanLogin) && GENERIC_AI_BOT.test(cleanLogin)) {
+    return { id: "bot:" + cleanLogin.toLowerCase(), label: cleanLogin, vendor: "ИИ-бот", generic: true };
+  }
+  return null;
+}
+
+// Combine contributor accounts with authors, committers, Co-authored-by trailers and
+// tool signatures found in a sample of recent commits.
+export function detectAiAgents(contributors, commits) {
+  const found = new Map();
+  const entry = agent => {
+    if (!found.has(agent.id)) {
+      found.set(agent.id, {
+        id: agent.id, label: agent.label, vendor: agent.vendor,
+        login: agent.login ?? null, avatarUrl: agent.avatar ?? null, profileUrl: agent.profile ?? null,
+        contributor: false, contributions: null, models: new Set(), shas: new Set(),
+        roles: { author: 0, coauthor: 0, committer: 0, signature: 0 }, exampleSha: null,
+      });
+    }
+    return found.get(agent.id);
+  };
+  const adopt = (item, { login, avatar, profile }) => {
+    if (login && !item.login) item.login = login;
+    if (avatar && SAFE_AVATAR.test(avatar) && !item.avatarUrl) item.avatarUrl = avatar;
+    if (profile && SAFE_PROFILE.test(profile) && !item.profileUrl) item.profileUrl = profile;
+  };
+  const noteModel = (item, name) => {
+    const value = String(name ?? "").trim().slice(0, 60);
+    if (value && value.toLowerCase() !== item.label.toLowerCase() && item.models.size < 5) item.models.add(value);
+  };
+
+  for (const user of Array.isArray(contributors) ? contributors : []) {
+    const agent = matchAiAgent({ login: user?.login, email: user?.email, name: user?.name });
+    if (!agent) continue;
+    const item = entry(agent);
+    item.contributor = true;
+    item.contributions = (item.contributions ?? 0) + (Number.isFinite(user.contributions) ? user.contributions : 0);
+    adopt(item, { login: user.login, avatar: user.avatar_url, profile: user.html_url });
+  }
+
+  const sample = Array.isArray(commits) ? commits.filter(Boolean) : [];
+  let withAi = 0;
+  for (const commit of sample) {
+    const touched = new Set();
+    const message = String(commit.commit?.message ?? "");
+    for (const [role, person, account] of [
+      ["author", commit.commit?.author, commit.author],
+      ["committer", commit.commit?.committer, commit.committer],
+    ]) {
+      const agent = matchAiAgent({ login: account?.login, email: person?.email, name: person?.name });
+      if (!agent) continue;
+      const item = entry(agent);
+      if (role === "author" || !touched.has(agent.id)) item.roles[role]++;
+      touched.add(agent.id);
+      noteModel(item, person?.name);
+      adopt(item, { login: account?.login, avatar: account?.avatar_url, profile: account?.html_url });
+    }
+    for (const trailer of message.matchAll(/^[ \t]*co-authored-by:[ \t]*(.+?)[ \t]*<([^<>\s]+)>[ \t]*$/gim)) {
+      const [, name, email] = trailer;
+      const identity = noreplyIdentity(email);
+      const agent = matchAiAgent({ login: identity?.login, email, name });
+      if (!agent) continue;
+      const item = entry(agent);
+      if (!touched.has(agent.id + ":co")) item.roles.coauthor++;
+      touched.add(agent.id + ":co");
+      touched.add(agent.id);
+      noteModel(item, name);
+      if (identity) adopt(item, identity);
+    }
+    for (const agent of AI_AGENTS) {
+      if (agent.marker?.test(message) && !touched.has(agent.id)) {
+        entry(agent).roles.signature++;
+        touched.add(agent.id);
+      }
+    }
+    const ids = [...touched].filter(id => !id.endsWith(":co"));
+    if (ids.length) withAi++;
+    for (const id of ids) {
+      const item = found.get(id);
+      if (commit.sha) item.shas.add(commit.sha);
+      if (!item.exampleSha && /^[0-9a-f]{7,40}$/i.test(commit.sha ?? "")) item.exampleSha = commit.sha;
+    }
+  }
+
+  const agents = [...found.values()].map(({ models, shas, ...item }) => ({
+    ...item, models: [...models], commits: shas.size,
+  })).sort((a, b) => (b.commits + (b.contributions ?? 0)) - (a.commits + (a.contributions ?? 0)));
+  return { agents, sample: { scanned: sample.length, withAi } };
+}
+
+export function describeAiAgent(agent, scanned = 0) {
+  const name = agent.vendor && !agent.generic && !agent.label.includes(agent.vendor)
+    ? agent.label + " (" + agent.vendor + ")" : agent.label;
+  const parts = [];
+  if (agent.commits && scanned) {
+    const roles = [
+      ["автор", agent.roles.author], ["соавтор", agent.roles.coauthor],
+      ["коммитер", agent.roles.committer], ["подпись в сообщении", agent.roles.signature],
+    ].filter(([, count]) => count).map(([label, count]) => label + " " + count).join(", ");
+    parts.push("в " + agent.commits + " из " + scanned + " последних коммитов (" + roles + ")");
+  }
+  if (agent.contributor) parts.push("в списке участников" + (agent.contributions ? ", " + agent.contributions + " комм." : ""));
+  return name + (parts.length ? " — " + parts.join("; ") : "");
+}
+
 
 const aiNegation = /(?<![\p{L}\p{N}])(?:без\s+(?:использования\s+|применения\s+|помощи\s+)?(?:ии|ai|нейро\w*|гпт|gpt|chatgpt|llm|ллм)|не\s+использует(?:ся)?\s+(?:ии|ai|нейро\w*|llm)|no\s+ai(?:\s+used)?|without\s+(?:any\s+)?ai|ai[- ]?free|written\s+by\s+hand|hand[- ]?coded|написан[аоы]?\s+вручную|сделан[аоы]?\s+вручную|ручками)(?![\p{L}\p{N}])/iu;
 const aiVibeSlop = /(?<![\p{L}\p{N}])(?:нейрослоп\w*|ии[- ]?слоп\w*|(?:за|на|по|с|про)?вайб[- ]?код(?:инг\w*|ер\w*|ить|ил[аио]?|им|ишь|ит|ят|ю|ено|ен[аы]?|енн[а-яё]+)?|vibe[- ]?cod(?:e|ing|er|ed)|ai[- ]?slop)(?![\p{L}\p{N}])/iu;
 const aiUsageCue = /(?<![\p{L}\p{N}])(?:написан[аоы]?|сделан[аоы]?|создан[аоы]?|сгенерирован[аоы]?|разработан[аоы]?|построен[аоы]?|собран[аоы]?|помог[а-яё]*|использует(?:ся)?|используем|применяет(?:ся)?|работает\s+на|на\s+основе|на\s+базе|при\s+помощи|с\s+помощью|через|built\s+(?:with|by|using|in)|made\s+(?:with|by|using)|created\s+(?:with|by|using)|generated\s+(?:with|by|using)|written\s+(?:with|by|using)|developed\s+(?:with|by|using)|coded\s+(?:with|by|using)|powered\s+by|uses|using|assisted\s+by|co[- ]authored[- ]by)(?![\p{L}\p{N}])/iu;
 const aiForTarget = /(?<![\p{L}\p{N}])(?:для\s+(?:ии|ai|нейро\w*|llm|chatgpt|гпт|claude|gemini)|for\s+(?:ai|llms?|chatgpt|openai|claude|gemini)|(?:api|sdk|client|wrapper|proxy|клиент|об[её]ртк\w*|прокси)\s+(?:для|for)\s+)/iu;
+
+const aiSelfVibe = /(?<![\p{L}\p{N}])(?:(?:на|за|с|по)вайб[- ]?ко(?:дил[аио]?|жен[аоы]?|женный)|(?:я|мы)\s+вайб[- ]?кодил[аи]?|(?:this|our|my|the)\s+(?:project|app|repo(?:sitory)?|code(?:base)?|site|website|tool|library|extension|game|bot)\s+(?:is|was|has\s+been)\s+(?:(?:fully|entirely|completely|100%|mostly|partially|largely)\s+)?vibe[- ]?cod(?:ed|ing)|(?:i|we)\s+vibe[- ]?coded|vibe[- ]?coded\s+(?:with|by|using|in)(?![\p{L}\p{N}])|(?:fully|entirely|completely|100%)\s+vibe[- ]?coded)/iu;
 
 const aiAntiSlop = /(?<![\p{L}\p{N}])(?:unslop\w*|turns?\s+vibecod\w*|finds?\s+(?:the\s+)?(?:ai[- ]?)?slop|fix(?:es|ed|ing)?\s+(?:the\s+)?(?:ai[- ]?slop|vibecod\w*)|remove(?:s|d|ing)?\s+(?:the\s+)?(?:ai[- ]?slop|vibecod\w*)|clean(?:s|ed|ing)?\s+(?:up\s+)?(?:ai[- ]?slop|vibecod\w*)|detect(?:s|ed|ing)?\s+(?:ai[- ]?slop|vibecod\w*)|prevent(?:s|ed|ing)?\s+(?:ai[- ]?slop|vibecod\w*)|fight(?:s|ing)?\s+(?:ai[- ]?slop|vibecod\w*)|against\s+(?:ai[- ]?slop|vibecod\w*)|бор(?:ется|ьба)\s+с|убира(?:ет|ем)|исправля(?:ет|ем)|очища(?:ет|ем)|против\s+(?:вайб|нейрослоп|ии[- ]?слоп))(?![\p{L}\p{N}])/iu;
 
@@ -220,10 +402,12 @@ function findAIUsageInReadme(readme) {
     if (!raw) continue;
     const norm = raw.replace(/[‐‑‒–—−]/g, "-").replace(/[\u00a0\u202f]/g, " ");
     if (aiNegation.test(norm) || aiAntiSlop.test(norm)) continue;
+    // Vibe-coding words describe authorship only with an explicit claim («this app was vibe-coded»,
+    // «навайбкодил»), not when a tool talks about vibecoded inputs or examples.
     const vibe = aiVibeSlop.exec(norm);
-    if (vibe) return raw.slice(vibe.index, vibe.index + vibe[0].length);
+    if (vibe && (aiSelfVibe.test(norm) || aiUsageCue.test(norm))) return raw.slice(vibe.index, vibe.index + vibe[0].length);
     const match = aiTerms.exec(norm);
-    if (!match) continue;
+    if (!match || (vibe && match.index === vibe.index)) continue;
     // Require explicit self-usage or AI-authorship context, and skip "written for AI" / API wrapper descriptions.
     if (aiForTarget.test(norm) && !/(?:built|made|created|generated|written|developed|coded)\s+(?:with|by)|написан|сделан|создан|сгенерирован/iu.test(norm)) {
       continue;
@@ -235,24 +419,12 @@ function findAIUsageInReadme(readme) {
   return null;
 }
 
-export function aiMentions(readme, contributors) {
-  const sources = [];
-  const seen = new Set();
-  for (const user of contributors ?? []) {
-    const name = [user.login, user.name].find(value =>
-      typeof value === "string" && (aiAccount.test(value) || findAI(value)));
-    if (name) {
-      const label = name.slice(0, 80);
-      const key = label.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        sources.push("Участники · " + label);
-        if (seen.size >= 10) break;
-      }
-    }
-  }
+// Short human-readable evidence lines: AI agents first, then an explicit README claim.
+export function aiMentions(readme, contributors, commits) {
+  const { agents, sample } = detectAiAgents(contributors, commits);
+  const sources = agents.slice(0, 10).map(agent => describeAiAgent(agent, sample.scanned));
   const readmeHit = findAIUsageInReadme(readme);
-  if (readmeHit) sources.push("README · " + readmeHit.slice(0, 60));
+  if (readmeHit) sources.push("README · «" + readmeHit.slice(0, 60) + "»");
   return sources;
 }
 
@@ -475,21 +647,40 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
   if (signal.aborted) throw signal.reason;
   const head = commits?.body?.[0];
   const readmeText = decodeReadme(readme?.body);
-  const mentions = aiMentions(readmeText, contributors?.body);
-  // Extra pages are optional and must never invalidate a completed assessment.
-  if (!rateLimited && !mentions.length && contributors?.link?.includes('rel="next"') && !signal.aborted) {
-    const scanGuard = githubSignal(signal, 4000);
-    try {
-      for (let page = 2; page <= 3; page++) {
-        const extra = await optional(get(base + "/contributors?anon=1&per_page=100&page=" + page, scanGuard.signal));
-        if (!extra) break;
-        mentions.push(...aiMentions("", extra.body));
-        if (mentions.length || !extra.link.includes('rel="next"')) break;
+  // Extra contributor pages are optional and must never invalidate a completed assessment.
+  const contributorList = Array.isArray(contributors?.body) ? contributors.body.slice() : null;
+  let contributorsTruncated = false;
+  if (contributorList && contributors.link?.includes('rel="next"')) {
+    contributorsTruncated = true;
+    if (!rateLimited && !signal.aborted) {
+      const scanGuard = githubSignal(signal, 9000);
+      try {
+        let link = contributors.link;
+        for (let page = 2; page <= 3 && link.includes('rel="next"'); page++) {
+          const extra = await optional(get(base + "/contributors?anon=1&per_page=100&page=" + page, scanGuard.signal));
+          if (!Array.isArray(extra?.body)) break;
+          contributorList.push(...extra.body);
+          link = extra.link ?? "";
+        }
+        contributorsTruncated = link.includes('rel="next"');
+      } finally {
+        scanGuard.cleanup();
       }
-    } finally {
-      scanGuard.cleanup();
     }
   }
+  const commitSample = withActivity && !commits?.partial && Array.isArray(commits?.body) ? commits.body : [];
+  const ai = detectAiAgents(contributorList, commitSample);
+  const mentions = ai.agents.slice(0, 10).map(agent => describeAiAgent(agent, ai.sample.scanned));
+  const readmeHit = findAIUsageInReadme(readmeText);
+  if (readmeHit) mentions.push("README · «" + readmeHit.slice(0, 60) + "»");
+  // Keep only public profile fields; anonymous contributors' e-mails are used for detection only.
+  const publicContributors = contributorList?.map(user => ({
+    login: user.login ?? null, name: user.name ?? null, type: user.type ?? null,
+    contributions: user.contributions,
+    avatar_url: SAFE_AVATAR.test(user.avatar_url ?? "") ? user.avatar_url : null,
+    html_url: SAFE_PROFILE.test(user.html_url ?? "") ? user.html_url : null,
+    ai: Boolean(matchAiAgent({ login: user.login, email: user.email, name: user.name })),
+  })) ?? contributors?.body;
   const report = {
     rateLimited,
     privateMode,
@@ -499,8 +690,11 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
     commitSha: head?.sha ?? null,
     commitDates: withActivity && !commits?.partial ? commits?.body?.map(item =>
       item.commit?.committer?.date ?? item.commit?.author?.date).filter(Boolean) : undefined,
-    contributorCount: contributors?.body?.length,
-    contributors: contributors?.body,
+    contributorCount: contributorList?.length ?? contributors?.body?.length,
+    contributors: publicContributors,
+    contributorsTruncated,
+    aiAgents: ai.agents,
+    aiCommitSample: ai.sample,
     releaseCount: releases?.body?.length,
     releases: releases?.body,
     issueCount: searchCount(issues),
