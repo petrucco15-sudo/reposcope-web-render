@@ -517,30 +517,58 @@
   }
 
   body:not(.still) #chat-panel:not([hidden]) {
-    animation: rs-drawer-in 320ms var(--ease-out-expo) backwards;
+    will-change: transform, opacity;
+    animation: rs-drawer-in 300ms var(--ease-out-expo) backwards;
     transition:
       opacity 260ms var(--ease-out-expo),
       transform 320ms var(--ease-out-expo);
   }
+  body:not(.still) #chat-panel.is-closing {
+    animation: rs-drawer-out 210ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    pointer-events: none;
+  }
+  body:not(.still) #chat-panel.is-open #chat-head,
+  body:not(.still) #chat-panel.is-open #chat-prompts,
+  body:not(.still) #chat-panel.is-open #chat-form {
+    animation: rs-chat-item-in 280ms var(--ease-out-expo) backwards;
+  }
+  body:not(.still) #chat-panel.is-open #chat-prompts { animation-delay: 50ms; }
+  body:not(.still) #chat-panel.is-open #chat-form { animation-delay: 95ms; }
 
   @starting-style {
     body:not(.still) #chat-panel:not([hidden]) {
       opacity: 0;
-      transform: translateX(26px);
+      transform: translate3d(28px, 0, 0) scale(0.985);
     }
   }
 
   @media (max-width: 79.99rem) {
     body:not(.still) #chat-panel:not([hidden]) {
-      animation: rs-drawer-up 280ms var(--ease-out-expo) backwards;
+      animation: rs-drawer-up 300ms var(--ease-out-expo) backwards;
+    }
+    body:not(.still) #chat-panel.is-closing {
+      animation: rs-drawer-down 210ms cubic-bezier(0.4, 0, 1, 1) forwards;
     }
 
     @starting-style {
       body:not(.still) #chat-panel:not([hidden]) {
         opacity: 0;
-        transform: translateY(18px);
+        transform: translate3d(0, 32px, 0) scale(0.985);
       }
     }
+  }
+
+  @keyframes rs-drawer-out {
+    from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+    to { opacity: 0; transform: translate3d(28px, 0, 0) scale(0.985); }
+  }
+  @keyframes rs-drawer-down {
+    from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+    to { opacity: 0; transform: translate3d(0, 32px, 0) scale(0.985); }
+  }
+  @keyframes rs-chat-item-in {
+    from { opacity: 0; transform: translate3d(0, 8px, 0); }
+    to { opacity: 1; transform: translate3d(0, 0, 0); }
   }
 
   /* Chat Message Bubbles Pop-In */

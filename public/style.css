@@ -1149,6 +1149,16 @@ html { scrollbar-gutter: stable; }
 @keyframes page-in { from { opacity: 0; } }
 @keyframes reveal { from { opacity: 0; transform: translateY(5px); } }
 
+@media (min-width: 52.01rem) {
+  #downloads .platforms {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .85rem;
+  }
+  #downloads .platforms .platform:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
 /* Responsive Breakpoints (68rem / 52rem / 43rem / 32rem) */
 @media (max-width: 68rem) {
   nav { gap: .25rem; }

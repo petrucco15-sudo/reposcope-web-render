@@ -5,6 +5,7 @@ import { initConnections } from "./connections.mjs";
 import { initAiPanel } from "./ai-panel.mjs";
 import { initTheme } from "./theme.mjs";
 import { initMotion, animateReport } from "./motion.mjs";
+import { renderReadmeMarkdown } from "./markdown.mjs";
 
 initTheme();
 initMotion();
@@ -309,9 +310,16 @@ function renderReport(report) {
         : report.hasReadme === false ? "README · не найден" : "README";
     }
   }
-  element("readme").textContent = readmeText || (report.hasReadme
-    ? "Откройте репозиторий на GitHub, чтобы прочитать README."
-    : report.hasReadme === false ? "README не найден." : "GitHub не предоставил README.");
+  const readmeEl = element("readme");
+  if (readmeText) {
+    renderReadmeMarkdown(readmeEl, readmeText, { fullName: repo.full_name, branch: repo.default_branch });
+  } else {
+    const emptyMsg = textNode("p", report.hasReadme
+      ? "Откройте репозиторий на GitHub, чтобы прочитать README."
+      : report.hasReadme === false ? "README не найден." : "GitHub не предоставил README.");
+    emptyMsg.className = "muted";
+    readmeEl.replaceChildren(emptyMsg);
+  }
   result.hidden = false;
   animateReport(result);
 }

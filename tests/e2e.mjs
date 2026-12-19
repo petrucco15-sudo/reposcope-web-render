@@ -151,21 +151,26 @@ try {
         assert.ok(link.height < 48, `[${label}] Nav link wrapped: ${link.text} (${link.height}px)`);
       }
 
-      // Private mode toggle hides AI chat dock and shows private access UI
+      // Private mode toggle hides AI chat dock (when AI is available) and shows private access UI
+      const chatWasVisible = await page.locator("#chat-dock").isVisible();
       await page.locator("#private-mode").check();
       assert.equal(await page.locator("#chat-dock").isHidden(), true, `[${label}] #chat-dock should hide in private mode`);
       await page.locator("#private-mode").uncheck();
-      assert.equal(await page.locator("#chat-dock").isVisible(), true, `[${label}] #chat-dock should reappear`);
+      if (chatWasVisible) {
+        assert.equal(await page.locator("#chat-dock").isVisible(), true, `[${label}] #chat-dock should reappear`);
+      }
 
       // Personal keys panel opens cleanly
       await page.locator("#connections > summary").click();
       assert.equal(await page.locator("#connections").getAttribute("open"), "", `[${label}] #connections failed to open`);
 
-      // AI chat drawer opens and closes via Escape
-      await page.locator("#chat-open").click();
-      assert.equal(await page.locator("#chat-panel").isVisible(), true, `[${label}] #chat-panel did not open`);
-      await page.keyboard.press("Escape");
-      assert.equal(await page.locator("#chat-panel").isHidden(), true, `[${label}] #chat-panel did not close on Escape`);
+      // AI chat drawer opens and closes via Escape (waiting for 60fps close animation)
+      if (chatWasVisible) {
+        await page.locator("#chat-open").click();
+        assert.equal(await page.locator("#chat-panel").isVisible(), true, `[${label}] #chat-panel did not open`);
+        await page.keyboard.press("Escape");
+        await page.locator("#chat-panel").waitFor({ state: "hidden", timeout: 2000 });
+      }
     });
     console.log(`OK — ${label}`);
   }

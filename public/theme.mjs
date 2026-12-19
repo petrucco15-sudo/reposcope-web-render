@@ -5,6 +5,7 @@ const THEME_COLOR_DARK = "#080c12";
 let themeInitialized = false;
 let themeBoundToggle = null;
 let themeSwitchTimer = 0;
+let themeActiveTransition = null;
 
 function themeReadSaved() {
   try {
@@ -80,16 +81,105 @@ function themeApply(mode, animate = false) {
   return resolved;
 }
 
+function themeOriginFromEvent(event, toggle) {
+  const vw = globalThis.innerWidth || 1280;
+  const vh = globalThis.innerHeight || 720;
+  let x = vw - 48;
+  let y = 36;
+  if (toggle && typeof toggle.getBoundingClientRect === "function") {
+    const rect = toggle.getBoundingClientRect();
+    if (rect.width > 0 || rect.height > 0) {
+      x = rect.left + rect.width / 2;
+      y = rect.top + rect.height / 2;
+    }
+  } else if (event && Number.isFinite(event.clientX) && Number.isFinite(event.clientY) && (event.clientX > 0 || event.clientY > 0)) {
+    x = event.clientX;
+    y = event.clientY;
+  }
+  const radius = Math.hypot(Math.max(x, vw - x), Math.max(y, vh - y));
+  return { x, y, radius };
+}
+
+function themeSwitchTelegram(next, event, toggle) {
+  const root = typeof document !== "undefined" ? document.documentElement : null;
+  const paused = Boolean(document?.body?.classList?.contains?.("still"));
+  if (!root || themePrefersReducedMotion() || paused) {
+    themeApply(next, false);
+    return;
+  }
+  const { x, y, radius } = themeOriginFromEvent(event, toggle);
+  const toDark = next === "dark";
+
+  if (typeof document.startViewTransition === "function") {
+    if (themeActiveTransition?.skipTransition) {
+      try { themeActiveTransition.skipTransition(); } catch {}
+    }
+    root.classList?.remove?.("theme-switching");
+    root.classList?.add?.("theme-vt-active");
+    if (toDark) root.classList?.add?.("theme-to-dark");
+    else root.classList?.remove?.("theme-to-dark");
+
+    const transition = document.startViewTransition(() => {
+      themeApply(next, false);
+    });
+    themeActiveTransition = transition;
+    transition.ready?.then?.(() => {
+      const start = `circle(0px at ${x}px ${y}px)`;
+      const end = `circle(${radius}px at ${x}px ${y}px)`;
+      try {
+        root.animate?.(
+          { clipPath: toDark ? [end, start] : [start, end] },
+          {
+            duration: toDark ? 440 : 480,
+            easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+            pseudoElement: toDark ? "::view-transition-old(root)" : "::view-transition-new(root)",
+          }
+        );
+      } catch { /* Fallback to instant snapshot swap */ }
+    }).catch?.(() => {});
+    transition.finished?.finally?.(() => {
+      if (themeActiveTransition === transition) themeActiveTransition = null;
+      root.classList?.remove?.("theme-vt-active", "theme-to-dark");
+    });
+    return;
+  }
+
+  // Smooth 60fps fallback for browsers without View Transitions API
+  if (typeof document.createElement === "function" && document.body?.append) {
+    const overlay = document.createElement("div");
+    overlay.className = "theme-ripple-fallback";
+    overlay.setAttribute?.("aria-hidden", "true");
+    document.body.append(overlay);
+    themeApply(next, true);
+    if (typeof overlay.animate === "function") {
+      const anim = overlay.animate(
+        [
+          { clipPath: `circle(0px at ${x}px ${y}px)`, opacity: 0.42 },
+          { clipPath: `circle(${radius}px at ${x}px ${y}px)`, opacity: 0 },
+        ],
+        { duration: 460, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      );
+      anim.onfinish = () => overlay.remove?.();
+      anim.oncancel = () => overlay.remove?.();
+    } else {
+      setTimeout(() => overlay.remove?.(), 300);
+    }
+    return;
+  }
+
+  themeApply(next, true);
+}
+
 function themeBindToggle() {
   if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
   const toggle = document.getElementById("theme-toggle");
   if (!toggle || toggle === themeBoundToggle || typeof toggle.addEventListener !== "function") return;
   themeBoundToggle = toggle;
-  toggle.addEventListener("click", () => {
+  toggle.addEventListener("click", event => {
     const current = document.documentElement?.dataset?.theme === "light" ? "light" : "dark";
     const next = current === "light" ? "dark" : "light";
     themeWriteSaved(next);
-    themeApply(next, true);
+    themeSwitchTelegram(next, event, toggle);
   });
 }
 

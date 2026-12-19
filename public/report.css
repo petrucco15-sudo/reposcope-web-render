@@ -799,6 +799,89 @@ body.workspace {
 #chat-start { margin-top: .85rem; }
 
 /* Quick Prompt Chips (AI Review + AI Chat) */
+#retry-analysis {
+  margin-left: .5rem;
+  min-height: 2.2rem;
+  padding: .3rem .85rem;
+  font-size: .85rem;
+}
+#ai-regenerate {
+  min-height: 2.15rem;
+  padding: .32rem .75rem;
+  font-size: .82rem;
+}
+#chat-export {
+  font-size: .84rem;
+  padding: .48rem .72rem;
+}
+#readme.readme-body {
+  line-height: 1.65;
+  color: var(--text-soft);
+  padding: 1rem 0 .25rem;
+  overflow-wrap: anywhere;
+}
+#readme.readme-body h2,
+#readme.readme-body h3,
+#readme.readme-body h4 {
+  color: var(--text);
+  margin: 1.2rem 0 .55rem;
+  line-height: 1.3;
+}
+#readme.readme-body h2:first-child,
+#readme.readme-body h3:first-child { margin-top: 0; }
+#readme.readme-body p { margin: .6rem 0; }
+#readme.readme-body ul,
+#readme.readme-body ol { margin: .6rem 0; padding-left: 1.4rem; }
+#readme.readme-body li { margin: .25rem 0; }
+#readme.readme-body li.task-item { list-style: none; margin-left: -1.1rem; display: flex; gap: .5rem; align-items: baseline; }
+#readme.readme-body .task-check { color: #5dd896; font-weight: 700; flex: none; }
+#readme.readme-body li.task-item[data-checked="false"] .task-check { color: var(--muted); }
+#readme.readme-body a { color: var(--blue); text-decoration: underline; text-underline-offset: .18em; }
+#readme.readme-body .readme-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: .16rem .55rem;
+  margin: .12rem .25rem .12rem 0;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: rgba(79, 140, 255, 0.1);
+  color: var(--blue);
+  font-size: .78rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+#readme.readme-body code {
+  font-size: .86em;
+  padding: .12rem .35rem;
+  border-radius: .35rem;
+  background: rgba(79, 140, 255, 0.12);
+}
+#readme.readme-body pre {
+  margin: .75rem 0;
+  padding: .85rem 1rem;
+  border-radius: .7rem;
+  border: 1px solid var(--border);
+  background: #0a111c;
+  overflow-x: auto;
+}
+#readme.readme-body pre code { padding: 0; background: none; }
+#readme.readme-body blockquote {
+  margin: .75rem 0;
+  padding: .4rem .9rem;
+  border-left: 3px solid var(--accent);
+  color: var(--muted);
+  background: rgba(79, 140, 255, 0.06);
+  border-radius: 0 .45rem .45rem 0;
+}
+#readme.readme-body .readme-table-wrap { overflow-x: auto; margin: .75rem 0; }
+#readme.readme-body table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+#readme.readme-body th, #readme.readme-body td { padding: .48rem .65rem; border: 1px solid var(--border); text-align: left; }
+#readme.readme-body th { background: rgba(19, 31, 49, 0.65); color: var(--text); }
+#readme.readme-body hr { border: 0; border-top: 1px solid var(--border); margin: 1.1rem 0; }
+html[data-theme="light"] #readme.readme-body pre { background: #f1f5fb; border-color: #d5e0ee; }
+html[data-theme="light"] #readme.readme-body th { background: #eef3fa; }
+html[data-theme="light"] #readme.readme-body .readme-badge { background: #e8f0fe; border-color: #bfd3f5; color: #1d4ed8; }
+html[data-theme="light"] #readme.readme-body .task-check { color: #15803d; }
 #ai-modes {
   display: flex;
   flex-wrap: wrap;

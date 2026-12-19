@@ -223,10 +223,6 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
   chatExportBtn.id = "chat-export";
   chatExportBtn.className = "outline";
   chatExportBtn.disabled = true;
-  if (chatExportBtn.style) {
-    chatExportBtn.style.fontSize = ".84rem";
-    chatExportBtn.style.padding = ".48rem .72rem";
-  }
   chatClearBtn?.after?.(chatExportBtn);
 
   function syncChatToolbar() {
@@ -330,10 +326,45 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     chatBusy(false);
   }
 
-  function toggleChat(open, focus = true) {
-    chat.hidden = !open;
-    element("chat-dock").hidden = open || privateToggle.checked || location.protocol === "file:";
-    chatOpen.setAttribute("aria-expanded", String(open));
+  let chatCloseTimer = 0;
+  function toggleChat(open, focus = true, immediate = false) {
+    if (chatCloseTimer) { clearTimeout(chatCloseTimer); chatCloseTimer = 0; }
+    const reduced = (() => {
+      try { return Boolean(globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches); } catch { return true; }
+    })();
+    const paused = Boolean(document?.body?.classList?.contains?.("still"));
+    const canAnimate = Boolean(chat.classList && typeof chat.animate === "function" && !reduced && !paused && !immediate);
+
+    if (open) {
+      chat.classList?.remove?.("is-closing");
+      chat.hidden = false;
+      element("chat-dock").hidden = true;
+      chatOpen.setAttribute("aria-expanded", "true");
+      if (canAnimate) {
+        chat.classList.remove("is-open");
+        void chat.offsetWidth;
+        chat.classList.add("is-open");
+      } else {
+        chat.classList?.add?.("is-open");
+      }
+    } else {
+      chatOpen.setAttribute("aria-expanded", "false");
+      if (canAnimate && !chat.hidden) {
+        chat.classList.remove("is-open");
+        chat.classList.add("is-closing");
+        chatCloseTimer = setTimeout(() => {
+          chatCloseTimer = 0;
+          chat.classList.remove("is-closing");
+          chat.hidden = true;
+          element("chat-dock").hidden = privateToggle.checked || location.protocol === "file:";
+        }, 220);
+      } else {
+        chat.classList?.remove?.("is-open", "is-closing");
+        chat.hidden = true;
+        element("chat-dock").hidden = privateToggle.checked || location.protocol === "file:";
+      }
+    }
+
     if (focus) {
       const target = chatInput.disabled || element("chat-form").hidden ? element("chat-close") : chatInput;
       (open ? target : chatOpen).focus({ preventScroll: true });
@@ -358,7 +389,7 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
 
   function resetChat() {
     clearChat();
-    toggleChat(false, false);
+    toggleChat(false, false, true);
     syncChat();
   }
 
