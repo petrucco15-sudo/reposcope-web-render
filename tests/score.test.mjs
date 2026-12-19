@@ -366,6 +366,8 @@ test("AI mentions require usage/authorship context and ignore negations or 'for 
     "Написан вручную без ИИ",
     "No AI used in this project",
     "Hand-coded without AI",
+    "![A vibecoded dashboard unslopping itself](img.webp)",
+    "unslop is a skill for Claude Code that turns vibecoded, AI-looking UI into a designed interface.",
     "main email available документации cursor: pointer",
     "ChatGPT",
   ]) {

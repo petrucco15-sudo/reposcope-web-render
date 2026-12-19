@@ -208,14 +208,18 @@ const aiVibeSlop = /(?<![\p{L}\p{N}])(?:нейрослоп\w*|ии[- ]?слоп\
 const aiUsageCue = /(?<![\p{L}\p{N}])(?:написан[аоы]?|сделан[аоы]?|создан[аоы]?|сгенерирован[аоы]?|разработан[аоы]?|построен[аоы]?|собран[аоы]?|помог[а-яё]*|использует(?:ся)?|используем|применяет(?:ся)?|работает\s+на|на\s+основе|на\s+базе|при\s+помощи|с\s+помощью|через|built\s+(?:with|by|using|in)|made\s+(?:with|by|using)|created\s+(?:with|by|using)|generated\s+(?:with|by|using)|written\s+(?:with|by|using)|developed\s+(?:with|by|using)|coded\s+(?:with|by|using)|powered\s+by|uses|using|assisted\s+by|co[- ]authored[- ]by)(?![\p{L}\p{N}])/iu;
 const aiForTarget = /(?<![\p{L}\p{N}])(?:для\s+(?:ии|ai|нейро\w*|llm|chatgpt|гпт|claude|gemini)|for\s+(?:ai|llms?|chatgpt|openai|claude|gemini)|(?:api|sdk|client|wrapper|proxy|клиент|об[её]ртк\w*|прокси)\s+(?:для|for)\s+)/iu;
 
+const aiAntiSlop = /(?<![\p{L}\p{N}])(?:unslop\w*|turns?\s+vibecod\w*|finds?\s+(?:the\s+)?(?:ai[- ]?)?slop|fix(?:es|ed|ing)?\s+(?:the\s+)?(?:ai[- ]?slop|vibecod\w*)|remove(?:s|d|ing)?\s+(?:the\s+)?(?:ai[- ]?slop|vibecod\w*)|clean(?:s|ed|ing)?\s+(?:up\s+)?(?:ai[- ]?slop|vibecod\w*)|detect(?:s|ed|ing)?\s+(?:ai[- ]?slop|vibecod\w*)|prevent(?:s|ed|ing)?\s+(?:ai[- ]?slop|vibecod\w*)|fight(?:s|ing)?\s+(?:ai[- ]?slop|vibecod\w*)|against\s+(?:ai[- ]?slop|vibecod\w*)|бор(?:ется|ьба)\s+с|убира(?:ет|ем)|исправля(?:ет|ем)|очища(?:ет|ем)|против\s+(?:вайб|нейрослоп|ии[- ]?слоп))(?![\p{L}\p{N}])/iu;
+
 function findAIUsageInReadme(readme) {
+  // Strip markdown image alt text so captions like "![A vibecoded dashboard](...)" don't trigger false positives.
+  const withoutImages = String(readme ?? "").replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
   // Split original text into sentences/lines so negation or "for AI" in one place doesn't mask real usage elsewhere.
-  const segments = String(readme ?? "").split(/(?:\r?\n|[.!?]+(?:\s+|$))/);
+  const segments = withoutImages.split(/(?:\r?\n|[.!?]+(?:\s+|$))/);
   for (const segment of segments) {
     const raw = segment.trim();
     if (!raw) continue;
     const norm = raw.replace(/[‐‑‒–—−]/g, "-").replace(/[\u00a0\u202f]/g, " ");
-    if (aiNegation.test(norm)) continue;
+    if (aiNegation.test(norm) || aiAntiSlop.test(norm)) continue;
     const vibe = aiVibeSlop.exec(norm);
     if (vibe) return raw.slice(vibe.index, vibe.index + vibe[0].length);
     const match = aiTerms.exec(norm);
@@ -233,8 +237,6 @@ function findAIUsageInReadme(readme) {
 
 export function aiMentions(readme, contributors) {
   const sources = [];
-  const readmeHit = findAIUsageInReadme(readme);
-  if (readmeHit) sources.push("README · " + readmeHit.slice(0, 60));
   const seen = new Set();
   for (const user of contributors ?? []) {
     const name = [user.login, user.name].find(value =>
@@ -249,6 +251,8 @@ export function aiMentions(readme, contributors) {
       }
     }
   }
+  const readmeHit = findAIUsageInReadme(readme);
+  if (readmeHit) sources.push("README · " + readmeHit.slice(0, 60));
   return sources;
 }
 
