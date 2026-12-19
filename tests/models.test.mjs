@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../server/worker.mjs";
-import { ANALYSIS_MODES, reviewPrompt } from "../server/ai-prompts.mjs";
+import { ANALYSIS_MODES, LEGACY_SYSTEM_PROMPT, finalText, flattenTables, reviewPrompt } from "../server/ai-prompts.mjs";
 import {codeContext} from "../public/github.mjs";
 
 const env = {CF_ACCOUNT_ID:"c".repeat(32),CF_AI_TOKEN:"cf-test",GROQ_API_KEY:"groq-test",OPENROUTER_API_KEY:"or-test"};
@@ -239,7 +239,7 @@ test("ANALYSIS_MODES and reviewPrompt support all 5 structured modes and safe fa
     audit: /## Вердикт и зрелость[\s\S]*## Что делает код[\s\S]*## Сильные стороны[\s\S]*## Риски и слабые места[\s\S]*## Приоритетные шаги/,
     bugs: /баг|race conditions|файл:строка/i,
     architecture: /Границы модулей[\s\S]*Поток данных/i,
-    tests: /Матрица тестов[\s\S]*failure paths/i,
+    tests: /Тест-кейсы[\s\S]*failure paths/i,
     security: /XSS\/SSRF[\s\S]*Риски безопасности/i,
   };
   const seen = new Set();
@@ -305,4 +305,39 @@ test("/api/ai returns sanitized analyzedFiles and isolates response cache keys b
   assert.equal(bugsCached.cached, true);
   assert.equal(bugsCached.answer, "Ответ #2");
   assert.equal(mock.mock.callCount(), 2);
+});
+
+test("prompts forbid tables and ask for a narrow-panel layout", () => {
+  for (const mode of Object.keys(ANALYSIS_MODES)) {
+    const prompt = reviewPrompt("gemma", false, mode);
+    assert.match(prompt, /Никогда не используй таблицы Markdown/, mode);
+    assert.match(prompt, /360 px/, mode);
+    assert.doesNotMatch(prompt, /Матрица/, mode);
+  }
+  assert.match(LEGACY_SYSTEM_PROMPT, /Никогда не используй таблицы Markdown/);
+  // Exact-citation mode returns a bare explanation, so layout rules would only add noise.
+  assert.doesNotMatch(reviewPrompt("gemma", true), /360 px/);
+});
+
+test("tables in model answers become readable lists, code blocks stay intact", () => {
+  const answer = [
+    "## Риски",
+    "| Риск | Уровень | Где | Исправить |",
+    "|:-----|:-------:|-----|-----------|",
+    "| **XSS в превью** | Высокий | `app.js:42` | Экранировать вывод |",
+    "| Нет таймаута | Средний | — | Добавить `AbortSignal.timeout` |",
+    "Итог: два риска.",
+    "```js",
+    "const row = \"| a | b |\";",
+    "| --- | --- |",
+    "```",
+  ].join("\n");
+  const flat = flattenTables(answer);
+  assert.equal(flat.includes("|:-----"), false);
+  assert.match(flat, /^- \*\*XSS в превью\*\* — Уровень: Высокий; Где: `app\.js:42`; Исправить: Экранировать вывод$/m);
+  assert.match(flat, /^- \*\*Нет таймаута\*\* — Уровень: Средний; Исправить: Добавить `AbortSignal\.timeout`$/m);
+  assert.match(flat, /^Итог: два риска\.$/m);
+  assert.match(flat, /```js\nconst row = "\| a \| b \|";\n\| --- \| --- \|\n```/);
+  assert.equal(flattenTables("Просто текст | с чертой"), "Просто текст | с чертой");
+  assert.match(finalText("<think>план</think>\n| A | B |\n| - | - |\n| 1 | 2 |"), /^- \*\*1\*\* — B: 2$/);
 });

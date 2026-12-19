@@ -664,6 +664,43 @@ body:has(#ai-panel[open]) { overflow: hidden; }
 :is(#ai-answer, .chat-answer) tbody tr:hover td { background: rgba(79, 140, 255, 0.09); }
 :is(#ai-answer, .chat-answer) tbody tr:last-child td { border-bottom: 0; }
 
+/* Narrow reading: chat drawer, phones and the review dialog on small screens. */
+:is(#ai-answer, .chat-answer) { container-type: inline-size; overflow-wrap: anywhere; }
+:is(#ai-answer, .chat-answer) :is(p, li, blockquote, h3, h4) { overflow-wrap: anywhere; }
+:is(#ai-answer, .chat-answer) :not(pre) > code { white-space: normal; overflow-wrap: anywhere; }
+@container (max-width: 36rem) {
+  :is(#ai-answer, .chat-answer) pre {
+    white-space: pre-wrap;
+    word-break: break-word;
+    padding: .75rem .85rem;
+  }
+  :is(#ai-answer, .chat-answer) pre code { font-size: .8rem; }
+  :is(#ai-answer, .chat-answer) div:has(> table) { border: 0; background: none; }
+  :is(#ai-answer, .chat-answer) :is(table, thead, tbody, tr, th, td) { display: block; width: 100%; }
+  :is(#ai-answer, .chat-answer) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(#ai-answer, .chat-answer) tbody tr {
+    margin: 0 0 .6rem;
+    padding: .55rem .7rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    background: #0b121c;
+  }
+  :is(#ai-answer, .chat-answer) tbody tr:nth-child(even) td,
+  :is(#ai-answer, .chat-answer) tbody tr:hover td { background: none; }
+  :is(#ai-answer, .chat-answer) :is(th, td) {
+    min-width: 0;
+    border: 0;
+    padding: .2rem 0;
+  }
+  :is(#ai-answer, .chat-answer) td:first-child { font-weight: 700; color: var(--text); }
+  :is(#ai-answer, .chat-answer) td[data-label]:not(:first-child)::before {
+    content: attr(data-label) ": ";
+    color: var(--muted);
+    font-weight: 600;
+  }
+}
+html[data-theme="light"] :is(#ai-answer, .chat-answer) tbody tr { background: #ffffff; }
+
 /* AI Chat Dock & Side Drawer */
 /* The dock and the panel occupy grid tracks outside the report scrollport. */
 body.workspace {

@@ -45,9 +45,15 @@ export function renderMarkdown(root, source) {
     const sep = lines[i+1]?.includes("|") ? cells(lines[i+1]) : null;
     if (line.includes("|") && sep && sep.length > 0 && sep.every(s=>/^:?-{1,}:?$/.test(s))) {
       const table=add(add(root,"div"),"table");
+      const headers=cells(line);
       const row=(parent,tag,raw)=>{
         const tr=add(parent,"tr");
-        for (const cell of cells(raw)) inline(add(tr,tag),cell);
+        cells(raw).forEach((cell,k)=>{
+          const node=add(tr,tag);
+          // Column labels let narrow layouts show each row as a card.
+          if (tag==="td" && headers[k] && node.setAttribute) node.setAttribute("data-label",headers[k].replace(/\*\*/g,""));
+          inline(node,cell);
+        });
       };
       row(add(table,"thead"),"th",line);
       const body=add(table,"tbody");
