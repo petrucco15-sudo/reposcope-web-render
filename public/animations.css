@@ -1,0 +1,687 @@
+/* RepoScope Smooth Animations & Micro-Interactions
+ * GPU-composited 60fps motion layer with progressive enhancement,
+ * strict reduced-motion accessibility, and body.still pause support.
+ */
+
+:root {
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-spring: cubic-bezier(0.34, 1.35, 0.64, 1);
+  --motion-fast: 180ms;
+  --motion-base: 320ms;
+  --motion-slow: 560ms;
+  --motion-reveal: 620ms;
+}
+
+/* ==========================================================================
+   1. Keyframes (GPU-composited transform, opacity, clip-path)
+   ========================================================================== */
+
+@keyframes rs-hero-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rs-report-enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rs-card-stagger {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rs-ring-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes rs-bar-fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes rs-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rs-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes rs-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(26px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes rs-drawer-up {
+  from {
+    opacity: 0;
+    transform: translateY(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rs-dock-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes rs-bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes rs-accordion-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+    clip-path: inset(0 0 12% 0);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@keyframes rs-status-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.56;
+  }
+}
+
+@keyframes rs-dot-pulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scale(1.45);
+    opacity: 0.45;
+  }
+}
+
+/* ==========================================================================
+   2. Progressive Scroll-Reveal System
+   Elements remain 100% visible unless <html> carries .motion-ready.
+   ========================================================================== */
+
+.reveal {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .motion-ready body:not(.still) .reveal {
+    opacity: 0;
+    transform: translateY(18px);
+    transition:
+      opacity var(--motion-reveal) var(--ease-out-expo),
+      transform var(--motion-reveal) var(--ease-out-expo),
+      border-color var(--motion-fast) var(--ease-out-expo),
+      background-color var(--motion-fast) var(--ease-out-expo),
+      color var(--motion-fast) var(--ease-out-expo),
+      box-shadow var(--motion-base) var(--ease-out-expo);
+    will-change: opacity, transform;
+  }
+
+  .motion-ready body:not(.still) .reveal.is-visible {
+    opacity: 1;
+    transform: none;
+    will-change: auto;
+  }
+
+  .motion-ready body:not(.still) .reveal-d1 {
+    transition-delay: 70ms;
+  }
+
+  .motion-ready body:not(.still) .reveal-d2 {
+    transition-delay: 140ms;
+  }
+
+  .motion-ready body:not(.still) .reveal-d3 {
+    transition-delay: 210ms;
+  }
+
+  .motion-ready body:not(.still) .reveal-d4 {
+    transition-delay: 280ms;
+  }
+
+  /* Clear stagger delay once reveal settles or when the user interacts */
+  .motion-ready body:not(.still) .reveal.reveal-done,
+  .motion-ready body:not(.still) .reveal.is-visible:hover,
+  .motion-ready body:not(.still) .reveal.is-visible:focus-visible,
+  .motion-ready body:not(.still) .reveal.is-visible:focus-within,
+  .motion-ready body:not(.still) .reveal.is-visible:active {
+    transition-delay: 0ms;
+  }
+
+  /* ==========================================================================
+     3. Hero Entrance (Staggered Fade-Up on Initial Paint)
+     ========================================================================== */
+
+  body:not(.still) .intro h1 {
+    animation: rs-hero-enter var(--motion-slow) var(--ease-out-expo) 20ms backwards;
+  }
+
+  body:not(.still) .intro .lead {
+    animation: rs-hero-enter var(--motion-slow) var(--ease-out-expo) 100ms backwards;
+  }
+
+  body:not(.still) .intro .hero-actions,
+  body:not(.still) .intro .lookup {
+    animation: rs-hero-enter 600ms var(--ease-out-expo) 170ms backwards;
+  }
+
+  body:not(.still) .intro #free-summary,
+  body:not(.still) .intro #connections {
+    animation: rs-hero-enter 600ms var(--ease-out-expo) 230ms backwards;
+  }
+
+  /* ==========================================================================
+     4. Card & Interactive Micro-Interactions
+     ========================================================================== */
+
+  .platform,
+  .project-links a,
+  .metric,
+  #result .metrics > div,
+  .report-panel,
+  #result .panel,
+  .sample,
+  .chat-chip,
+  .prompt-chips button,
+  .runs,
+  .comparison {
+    transition:
+      transform var(--motion-base) var(--ease-out-expo),
+      border-color var(--motion-fast) var(--ease-out-expo),
+      background-color var(--motion-fast) var(--ease-out-expo),
+      color var(--motion-fast) var(--ease-out-expo),
+      box-shadow var(--motion-base) var(--ease-out-expo),
+      opacity var(--motion-base) var(--ease-out-expo);
+  }
+
+  body:not(.still) .platform:hover,
+  body:not(.still) .platform:focus-visible {
+    position: relative;
+    z-index: 1;
+    transform: translateY(-2px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--shadow-sm);
+  }
+
+  body:not(.still) .project-links a:hover,
+  body:not(.still) .project-links a:focus-visible {
+    transform: translateY(-2px);
+    border-color: var(--accent);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22), 0 0 0 1px var(--accent-glow);
+  }
+
+  body:not(.still) .metric:hover,
+  body:not(.still) #result .metrics > div:hover {
+    position: relative;
+    z-index: 1;
+    transform: translateY(-2px);
+    box-shadow: inset 0 2px 0 var(--accent), var(--shadow-sm);
+  }
+
+  body:not(.still) .report-panel:hover,
+  body:not(.still) #result .panel:not(.readme):hover,
+  body:not(.still) #result .panel.readme:not([open]):hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--shadow-md);
+  }
+
+  body:not(.still) .sample:hover {
+    transform: translateY(-2px);
+    border-color: var(--border-strong);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--shadow-md);
+  }
+
+  body:not(.still) .chat-chip:hover:not(:disabled),
+  body:not(.still) .prompt-chips button:hover:not(:disabled) {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2), 0 0 0 1px var(--accent-glow);
+  }
+
+  /* Tactile Press Feedback on Primary Actions & Interactive Controls */
+  .open-tool,
+  #run,
+  #chat-open,
+  button.primary,
+  .primary,
+  #ai-open,
+  .chat-chip,
+  .prompt-chips button {
+    transition:
+      transform var(--motion-fast) var(--ease-out-expo),
+      background-color var(--motion-fast) var(--ease-out-expo),
+      border-color var(--motion-fast) var(--ease-out-expo),
+      box-shadow var(--motion-base) var(--ease-out-expo),
+      color var(--motion-fast) var(--ease-out-expo);
+  }
+
+  body:not(.still) .open-tool:hover,
+  body:not(.still) #run:hover:not(:disabled),
+  body:not(.still) #chat-open:hover:not(:disabled),
+  body:not(.still) button.primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+
+  body:not(.still) .open-tool:active,
+  body:not(.still) #run:active:not(:disabled),
+  body:not(.still) #chat-open:active:not(:disabled),
+  body:not(.still) button.primary:active:not(:disabled),
+  body:not(.still) .primary:active:not(:disabled),
+  body:not(.still) #ai-open:active:not(:disabled),
+  body:not(.still) .chat-chip:active:not(:disabled),
+  body:not(.still) .prompt-chips button:active:not(:disabled) {
+    transform: scale(0.98);
+    transition-duration: 90ms;
+  }
+
+  body:not(.still) #chat-open svg,
+  body:not(.still) .refresh svg {
+    transition: transform var(--motion-fast) var(--ease-out-expo);
+  }
+
+  body:not(.still) #chat-open:hover svg {
+    transform: scale(1.08);
+  }
+
+  body:not(.still) .refresh:hover svg {
+    transform: translate(2px, -2px);
+  }
+
+  /* ==========================================================================
+     5. Report, Score Bars, Language Stack & Live Status Animations
+     ========================================================================== */
+
+  body:not(.still) #result:not([hidden]) {
+    animation: rs-report-enter 420ms var(--ease-out-expo) backwards;
+  }
+
+  body:not(.still) #result:not([hidden]) .repo-header {
+    animation: rs-card-stagger 480ms var(--ease-out-expo) 20ms backwards;
+  }
+
+  body:not(.still) #result:not([hidden]) .metrics > div,
+  body:not(.still) #result:not([hidden]) .metric {
+    animation: rs-card-stagger 460ms var(--ease-out-expo) var(--motion-stagger, 60ms) backwards;
+  }
+
+  body:not(.still) #result:not([hidden]) #checks {
+    animation: rs-card-stagger 480ms var(--ease-out-expo) 120ms backwards;
+  }
+
+  body:not(.still) #result:not([hidden]) .panel,
+  body:not(.still) #result:not([hidden]) .report-panel {
+    animation: rs-card-stagger 520ms var(--ease-out-expo) var(--motion-stagger, 140ms) backwards;
+  }
+
+  /* Re-triggerable staggered entrance driven by motion.mjs animateReport() */
+  body:not(.still) .motion-card-in {
+    animation: rs-card-stagger 500ms var(--ease-out-expo) var(--motion-stagger, 0ms) backwards;
+  }
+
+  body:not(.still) #result.motion-report-in #score-ring,
+  body:not(.still) #result:not([hidden]) #score-ring {
+    animation: rs-ring-pop 540ms var(--ease-spring) 90ms backwards;
+  }
+
+  /* Criterion Score Bar Fill (GPU scaleX, staggered per row) */
+  body:not(.still) .score-bar-fill,
+  body:not(.still) .criterion-bar,
+  body:not(.still) .criterion-bar > span,
+  body:not(.still) .breakdown-bar > span,
+  body:not(.still) .score-bar > span,
+  body:not(.still) [data-bar] {
+    transform-origin: left center;
+  }
+
+  body:not(.still) #result:not([hidden]) .score-bar-fill,
+  body:not(.still) #result:not([hidden]) .criterion-bar > span,
+  body:not(.still) #result:not([hidden]) .breakdown-bar > span,
+  body:not(.still) #result:not([hidden]) .score-bar > span,
+  body:not(.still) #result:not([hidden]) [data-bar],
+  body:not(.still) .motion-bar-in {
+    animation: rs-bar-fill 680ms var(--ease-out-expo) var(--bar-delay, 140ms) backwards;
+  }
+
+  #score-breakdown li:nth-child(1) { --bar-delay: 110ms; }
+  #score-breakdown li:nth-child(2) { --bar-delay: 165ms; }
+  #score-breakdown li:nth-child(3) { --bar-delay: 220ms; }
+  #score-breakdown li:nth-child(4) { --bar-delay: 275ms; }
+  #score-breakdown li:nth-child(5) { --bar-delay: 330ms; }
+  #score-breakdown li:nth-child(6) { --bar-delay: 385ms; }
+  #score-breakdown li:nth-child(7) { --bar-delay: 440ms; }
+  #score-breakdown li:nth-child(8) { --bar-delay: 495ms; }
+
+  /* Language Stack Bars (.segments & live language meters) */
+  body:not(.still) .segments i {
+    transform-origin: left center;
+    transition: transform 640ms var(--ease-out-expo);
+  }
+
+  .motion-ready body:not(.still) .sample:not(.is-visible) .segments i {
+    transform: scaleX(0);
+  }
+
+  .motion-ready body:not(.still) .sample.is-visible .segments i {
+    transform: scaleX(1);
+  }
+
+  html:not(.motion-ready) body:not(.still) .segments i {
+    animation: rs-bar-fill 640ms var(--ease-out-expo) var(--seg-delay, 100ms) backwards;
+  }
+
+  .segments i:nth-child(1) { --seg-delay: 100ms; transition-delay: 100ms; }
+  .segments i:nth-child(2) { --seg-delay: 190ms; transition-delay: 190ms; }
+  .segments i:nth-child(3) { --seg-delay: 270ms; transition-delay: 270ms; }
+  .segments i:nth-child(4) { --seg-delay: 340ms; transition-delay: 340ms; }
+
+  body:not(.still) #result:not([hidden]) .language-list meter {
+    transform-origin: left center;
+    animation: rs-bar-fill 620ms var(--ease-out-expo) 180ms backwards;
+  }
+
+  /* Subtle Pulse on Live Status Indicators */
+  body:not(.still) #lookup:has(#run:disabled) #status:not(:empty):not([data-error="true"]),
+  body:not(.still) #ai-panel:has(#ai-stop:not([hidden])) #ai-status:not(:empty):not([data-error="true"]),
+  body:not(.still) #chat-panel:has(#chat-stop:not([hidden])) #chat-status:not(:empty):not([data-error="true"]),
+  body:not(.still) [data-status="loading"],
+  body:not(.still) [aria-busy="true"],
+  body:not(.still) .status-live,
+  body:not(.still) .live-indicator {
+    animation: rs-status-pulse 1.8s ease-in-out infinite;
+  }
+
+  body:not(.still) #lookup:has(#run:disabled) #status:not(:empty):not([data-error="true"])::before,
+  body:not(.still) #ai-panel:has(#ai-stop:not([hidden])) #ai-status:not(:empty):not([data-error="true"])::before,
+  body:not(.still) #chat-panel:has(#chat-stop:not([hidden])) #chat-status:not(:empty):not([data-error="true"])::before {
+    content: "";
+    display: inline-block;
+    width: .48rem;
+    height: .48rem;
+    margin-right: .5rem;
+    border-radius: 50%;
+    vertical-align: middle;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+    animation: rs-dot-pulse 1.5s ease-in-out infinite;
+  }
+
+  /* ==========================================================================
+     6. Dialogs, Drawers, Chat Bubbles & Accordions
+     ========================================================================== */
+
+  /* AI Review Modal Dialog & Backdrop */
+  body:not(.still) #ai-panel[open] {
+    animation: rs-dialog-in 280ms var(--ease-out-expo) backwards;
+    transition:
+      opacity 260ms var(--ease-out-expo),
+      transform 280ms var(--ease-out-expo);
+  }
+
+  body:not(.still) #ai-panel[open]::backdrop {
+    animation: rs-backdrop-in 220ms var(--ease-out-expo) backwards;
+    transition: opacity 220ms var(--ease-out-expo);
+  }
+
+  @starting-style {
+    body:not(.still) #ai-panel[open] {
+      opacity: 0;
+      transform: translateY(12px) scale(0.965);
+    }
+
+    body:not(.still) #ai-panel[open]::backdrop {
+      opacity: 0;
+    }
+  }
+
+  body:not(.still) #review-output:not([hidden]),
+  body:not(.still) #ai-answer:not([hidden]) {
+    animation: rs-report-enter 320ms var(--ease-out-expo) backwards;
+  }
+
+  /* AI Chat Side Drawer & Floating Dock */
+  body:not(.still) #chat-dock:not([hidden]) {
+    animation: rs-dock-in 260ms var(--ease-out-expo) backwards;
+  }
+
+  body:not(.still) #chat-panel:not([hidden]) {
+    animation: rs-drawer-in 320ms var(--ease-out-expo) backwards;
+    transition:
+      opacity 260ms var(--ease-out-expo),
+      transform 320ms var(--ease-out-expo);
+  }
+
+  @starting-style {
+    body:not(.still) #chat-panel:not([hidden]) {
+      opacity: 0;
+      transform: translateX(26px);
+    }
+  }
+
+  @media (max-width: 79.99rem) {
+    body:not(.still) #chat-panel:not([hidden]) {
+      animation: rs-drawer-up 280ms var(--ease-out-expo) backwards;
+    }
+
+    @starting-style {
+      body:not(.still) #chat-panel:not([hidden]) {
+        opacity: 0;
+        transform: translateY(18px);
+      }
+    }
+  }
+
+  /* Chat Message Bubbles Pop-In */
+  body:not(.still) #chat-log > * {
+    transform-origin: left bottom;
+    animation: rs-bubble-in 260ms var(--ease-out-expo) backwards;
+  }
+
+  body:not(.still) #chat-log > .chat-question {
+    transform-origin: right bottom;
+  }
+
+  /* Accordions & Expandable Disclosures */
+  body:not(.still) .questions details[open] > *:not(summary),
+  body:not(.still) #connections[open] > *:not(summary),
+  body:not(.still) details.instructions[open] > *:not(summary),
+  body:not(.still) .guide details[open] > *:not(summary),
+  body:not(.still) #history[open] > *:not(summary),
+  body:not(.still) #review-files[open] > *:not(summary),
+  body:not(.still) details.readme[open] > *:not(summary),
+  body:not(.still) #formula:not([hidden]) {
+    animation: rs-accordion-reveal 280ms var(--ease-out-expo) backwards;
+  }
+
+  body:not(.still) .questions summary::after {
+    transition:
+      transform var(--motion-base) var(--ease-out-expo),
+      background-color var(--motion-fast) var(--ease-out-expo),
+      color var(--motion-fast) var(--ease-out-expo);
+  }
+}
+
+/* ==========================================================================
+   7. Strict Accessibility (prefers-reduced-motion) & User Pause (body.still)
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-ready .reveal,
+  .reveal,
+  .motion-ready .sample .segments i,
+  .segments i {
+    opacity: 1 !important;
+    transform: none !important;
+    clip-path: none !important;
+    transition: none !important;
+    transition-delay: 0ms !important;
+    animation: none !important;
+    will-change: auto !important;
+  }
+
+  .motion-card-in,
+  .motion-bar-in,
+  #ai-panel[open],
+  #ai-panel[open]::backdrop,
+  #chat-panel:not([hidden]),
+  #chat-dock:not([hidden]),
+  #chat-log > *,
+  .questions details[open] > *:not(summary),
+  #connections[open] > *:not(summary) {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}
+
+body.still .reveal,
+.motion-ready body.still .reveal,
+body.still .segments i,
+.motion-ready body.still .segments i {
+  opacity: 1 !important;
+  transform: none !important;
+  clip-path: none !important;
+  transition: none !important;
+  transition-delay: 0ms !important;
+  animation: none !important;
+  will-change: auto !important;
+}
+
+body.still .intro h1,
+body.still .intro .lead,
+body.still .intro .hero-actions,
+body.still .intro .lookup,
+body.still .intro #free-summary,
+body.still .intro #connections,
+body.still #result,
+body.still #result .repo-header,
+body.still #result .metrics > div,
+body.still #result .metric,
+body.still #result #checks,
+body.still #result .panel,
+body.still #result .report-panel,
+body.still #result #score-ring,
+body.still .score-bar-fill,
+body.still .criterion-bar > span,
+body.still .breakdown-bar > span,
+body.still .score-bar > span,
+body.still [data-bar],
+body.still .motion-card-in,
+body.still .motion-bar-in,
+body.still #ai-panel[open],
+body.still #ai-panel[open]::backdrop,
+body.still #chat-panel:not([hidden]),
+body.still #chat-dock:not([hidden]),
+body.still #chat-log > *,
+body.still .questions details[open] > *:not(summary),
+body.still #connections[open] > *:not(summary),
+body.still details.instructions[open] > *:not(summary),
+body.still .guide details[open] > *:not(summary),
+body.still #history[open] > *:not(summary),
+body.still #review-files[open] > *:not(summary),
+body.still details.readme[open] > *:not(summary),
+body.still #formula,
+body.still #status,
+body.still #ai-status,
+body.still #chat-status,
+body.still [data-status="loading"],
+body.still [aria-busy="true"],
+body.still .status-live,
+body.still .live-indicator {
+  animation: none !important;
+  transition-duration: 0.01ms !important;
+  transition-delay: 0ms !important;
+}
+
+body.still .platform:hover,
+body.still .project-links a:hover,
+body.still .metric:hover,
+body.still #result .metrics > div:hover,
+body.still .report-panel:hover,
+body.still #result .panel:hover,
+body.still .sample:hover,
+body.still .chat-chip:hover,
+body.still .prompt-chips button:hover,
+body.still .open-tool:hover,
+body.still .open-tool:active,
+body.still #run:hover,
+body.still #run:active,
+body.still #chat-open:hover,
+body.still #chat-open:active,
+body.still button.primary:hover,
+body.still button.primary:active {
+  transform: none !important;
+}

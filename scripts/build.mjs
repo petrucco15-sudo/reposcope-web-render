@@ -14,8 +14,13 @@ const files = [
   ["brand.svg", "image/svg+xml"],
   ["mark.svg", "image/svg+xml"],
   ["report.css", "text/css; charset=utf-8"],
+  ["history.css", "text/css; charset=utf-8"],
+  ["theme-light.css", "text/css; charset=utf-8"],
+  ["animations.css", "text/css; charset=utf-8"],
   ["index.html", "text/html; charset=utf-8"],
   ["style.css", "text/css; charset=utf-8"],
+  ["theme.mjs", "text/javascript; charset=utf-8"],
+  ["motion.mjs", "text/javascript; charset=utf-8"],
   ["markdown.mjs", "text/javascript; charset=utf-8"],
   ["history.mjs", "text/javascript; charset=utf-8"],
   ["connections.mjs", "text/javascript; charset=utf-8"],
@@ -87,8 +92,8 @@ const inline = (file) => {
   return entry[1];
 };
 for (const [page, output, modules] of [
-  ["index.html", "RepoScope.html", ["chart.mjs", "home.mjs"]],
-  ["analyzer.html", "Analyzer.html", ["github.mjs", "chart.mjs", "markdown.mjs", "history.mjs", "connections.mjs", "ai-panel.mjs", "app.mjs"]],
+  ["index.html", "RepoScope.html", ["theme.mjs", "motion.mjs", "chart.mjs", "home.mjs"]],
+  ["analyzer.html", "Analyzer.html", ["theme.mjs", "motion.mjs", "github.mjs", "chart.mjs", "markdown.mjs", "history.mjs", "connections.mjs", "ai-panel.mjs", "app.mjs"]],
 ]) {
   const embedded = modules
     .map(file => inline(file).replace(IMPORT_RE, ""))

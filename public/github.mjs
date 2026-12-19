@@ -152,13 +152,18 @@ function searchCount(result) {
 
 function testEvidence(tree) {
   // A filename is evidence of test files, not proof the tests pass.
-  if (!Array.isArray(tree?.tree)) return { hasTests: null, testPath: null };
-  const path = tree.tree.find(file => file.type === "blob" &&
+  if (!Array.isArray(tree?.tree)) return { hasTests: null, testPath: null, testCount: null };
+  const testFiles = tree.tree.filter(file => file.type === "blob" &&
     !/(^|\/)(vendor|node_modules|dist|build|\.venv)\//i.test(file.path) &&
     /\.(?:[cm]?[jt]sx?|py|go|rs|rb|php|java|kt|cs|cpp|swift|scala)$/i.test(file.path) &&
     (/(^|\/)(tests?|__tests__|spec)\//i.test(file.path) ||
-     /(?:^|\/)test_|[._](?:test|spec)\.|Tests?\.(?:java|kt|cs|php|swift|scala)$/.test(file.path)))?.path;
-  return { hasTests: path ? true : tree.truncated ? null : false, testPath: path ?? null };
+     /(?:^|\/)test_|[._](?:test|spec)\.|Tests?\.(?:java|kt|cs|php|swift|scala)$/.test(file.path)))
+    .map(file => file.path);
+  return {
+    hasTests: testFiles.length ? true : tree.truncated ? null : false,
+    testPath: testFiles[0] ?? null,
+    testCount: testFiles.length ? testFiles.length : tree.truncated ? null : 0,
+  };
 }
 
 function summarizeRuns(data, fullName) {
@@ -176,42 +181,128 @@ function summarizeRuns(data, fullName) {
 }
 
 export function healthScore(report, now = Date.now()) {
-  const { repository, lastCommit, contributorCount, releaseCount, hasReadme, hasTests, ci } = report;
+  const { repository, lastCommit, contributorCount, releaseCount, hasReadme, hasTests, testCount, ci } = report;
   const breakdown = [];
   const warnings = [];
   function add(label, points, max, explanation) {
     breakdown.push([label, points, max, explanation ?? "Нет данных для проверки."]);
   }
+
   // An empty repository (409) and an unavailable date have different meanings.
   const days = Math.max(0, Math.floor((now - Date.parse(lastCommit)) / 86_400_000));
-  if (lastCommit === null) add("Активность", 0, 25, "В репозитории нет коммитов.");
-  else if (!Number.isFinite(days)) add("Активность", null, 25);
-  else add("Активность", days <= 30 ? 25 : days <= 90 ? 20 : days <= 365 ? 12 : 4, 25,
-    `Дней с последнего коммита: ${days}. До 30 дней — максимум.`);
+  const staleRepo = Number.isFinite(days) && days > 365;
+  if (lastCommit === null) {
+    add("Активность", 0, 25, "В репозитории нет коммитов.");
+  } else if (!Number.isFinite(days)) {
+    add("Активность", null, 25);
+  } else {
+    const activityPoints = days <= 14 ? 25 : days <= 30 ? 20 : days <= 90 ? 12 : days <= 180 ? 6 : days <= 365 ? 2 : 0;
+    add("Активность", activityPoints, 25,
+      `Дней с последнего коммита: ${days}. До 14 дней — максимум, старше года — 0.`);
+  }
 
-  add("Участники", contributorCount == null ? null : contributorCount >= 3 ? 10 : contributorCount * 4, 10,
-    contributorCount == null ? undefined : "Максимум за вклад трёх и более участников.");
-  add("Релизы", releaseCount == null ? null : releaseCount > 0 ? 10 : 0, 10,
-    releaseCount == null ? undefined : releaseCount ? "Есть опубликованные релизы." : "Релизы на GitHub не найдены.");
-  add("README", hasReadme == null ? null : hasReadme ? 10 : 0, 10,
-    hasReadme == null ? undefined : hasReadme ? "README найден." : "README не найден.");
+  const latestCiFailed = Boolean(ci?.checked > 0 && ["failure", "timed_out", "startup_failure", "action_required"].includes(ci.latest));
+  const latestCiHardCap = Boolean(ci?.checked > 0 && ["failure", "timed_out", "startup_failure"].includes(ci.latest));
+  if (ci?.checked > 0) {
+    const baseCi = Math.round(25 * ci.passed / ci.checked);
+    const ciPoints = latestCiFailed ? Math.max(0, baseCi - 5) : baseCi;
+    add("GitHub Actions", ciPoints, 25, latestCiFailed
+      ? `Успешных запусков при push в основную ветку: ${ci.passed} из ${ci.checked}. Последний запуск не прошёл (штраф −5).`
+      : `Успешных запусков при push в основную ветку: ${ci.passed} из ${ci.checked}. Выборка до 5 запусков.`);
+  } else if (ci && ci.checked === 0) {
+    add("GitHub Actions", 0, 25, "На основной ветке нет завершённых запусков GitHub Actions — отсутствие CI снижает оценку.");
+  } else {
+    add("GitHub Actions", null, 25);
+  }
+
+  if (hasTests == null) {
+    add("Файлы тестов", null, 15);
+  } else if (hasTests === false) {
+    add("Файлы тестов", 0, 15, "Привычные пути и имена файлов тестов не найдены.");
+  } else if (Number.isFinite(testCount)) {
+    add("Файлы тестов", testCount >= 3 ? 15 : 9, 15,
+      `Найдено файлов тестов: ${testCount}. Максимум от 3 файлов.`);
+  } else {
+    add("Файлы тестов", 12, 15, "Найдены признаки тестов по именам файлов.");
+  }
+
+  if (contributorCount == null) {
+    add("Участники", null, 10);
+  } else {
+    const contribPoints = contributorCount >= 10 ? 10 : contributorCount >= 5 ? 8 : contributorCount >= 3 ? 6 : contributorCount >= 2 ? 4 : contributorCount >= 1 ? 2 : 0;
+    add("Участники", contribPoints, 10,
+      `Участников в выборке: ${contributorCount}. Максимум от 10 участников.`);
+  }
+
+  if (releaseCount == null) {
+    add("Релизы", null, 10);
+  } else if (releaseCount === 0) {
+    add("Релизы", 0, 10, "Релизы на GitHub не найдены.");
+  } else {
+    const publishedTime = Date.parse(report.releases?.[0]?.published_at);
+    if (Number.isFinite(publishedTime)) {
+      const relDays = Math.max(0, Math.floor((now - publishedTime) / 86_400_000));
+      if (relDays <= 180 && releaseCount >= 2) {
+        add("Релизы", 10, 10, `Опубликовано релизов: ${releaseCount}, последний ${relDays} дн. назад.`);
+      } else if (relDays <= 365) {
+        add("Релизы", 7, 10, `Последний релиз ${relDays} дн. назад. Для максимума нужны от 2 релизов и выпуск за последние 180 дней.`);
+      } else {
+        add("Релизы", 3, 10, `Последний релиз ${relDays} дн. назад (старше года) — устаревшие релизы снижают балл.`);
+      }
+    } else {
+      add("Релизы", releaseCount >= 2 ? 7 : 5, 10,
+        releaseCount >= 2 ? "Есть опубликованные релизы (дата последнего недоступна)." : "Опубликован один релиз (дата недоступна).");
+    }
+  }
+
+  if (hasReadme == null) {
+    add("README", null, 8);
+  } else if (hasReadme === false) {
+    add("README", 0, 8, "README не найден.");
+  } else if (typeof report.readme === "string") {
+    const len = report.readme.trim().length;
+    const headings = (report.readme.match(/^#{1,3}\s+\S/gm) ?? []).length;
+    if (len >= 800 && headings >= 2) {
+      add("README", 8, 8, "Подробный README с разделами.");
+    } else if (len >= 150) {
+      add("README", 4, 8, "Краткий README — для максимума нужны структура и разделы от 800 символов.");
+    } else {
+      add("README", 1, 8, "README слишком короткий (заглушка).");
+    }
+  } else {
+    add("README", 4, 8, "README найден (текст не передан для оценки глубины).");
+  }
+
   const unknownLicense = repository.license?.spdx_id === "NOASSERTION";
-  add("Лицензия", unknownLicense || repository.license === undefined ? null : repository.license ? 10 : 0, 10,
+  add("Лицензия", unknownLicense || repository.license === undefined ? null : repository.license ? 7 : 0, 7,
     unknownLicense ? "GitHub не распознал тип лицензии." : repository.license === undefined ? undefined : repository.license?.name || "GitHub не определил лицензию.");
-  add("Файлы тестов", hasTests == null ? null : hasTests ? 15 : 0, 15,
-    hasTests == null ? undefined : hasTests ? "Найдены признаки тестов по именам файлов." : "Привычные пути и имена файлов тестов не найдены.");
-  add("GitHub Actions", ci?.checked ? Math.round(20 * ci.passed / ci.checked) : null, 20,
-    ci?.checked ? `Успешных запусков при push в основную ветку: ${ci.passed} из ${ci.checked}. Выборка до 5 запусков.` :
-      ci ? "Нет запусков с известным результатом для основной ветки." : undefined);
 
   if (repository.archived) warnings.push("Репозиторий в архиве. Оценка сопровождения не рассчитывается.");
-  if (ci && ci.passed < ci.checked) warnings.push("Среди последних запусков GitHub Actions есть ошибки.");
+  if (latestCiFailed) {
+    warnings.push(latestCiHardCap
+      ? "Среди последних запусков GitHub Actions есть ошибки: последний запуск не прошёл (штраф −5, потолок 75)."
+      : "Среди последних запусков GitHub Actions есть ошибки: последний запуск требует действия (штраф −5).");
+  } else if (ci && ci.passed < ci.checked) {
+    warnings.push("Среди последних запусков GitHub Actions есть ошибки.");
+  } else if (ci && ci.checked === 0) {
+    warnings.push("GitHub Actions на основной ветке не настроены или не запускались.");
+  }
+  if (staleRepo) warnings.push("Последний коммит старше года — итоговая оценка ограничена 55 баллами.");
+  if (hasTests === false) warnings.push("Не найдены файлы тестов по стандартным путям.");
+  if (contributorCount === 1) warnings.push("В истории коммитов один участник (высокий bus factor).");
+  if (hasReadme === false) warnings.push("Отсутствует README.");
+  if (!unknownLicense && repository.license === null) warnings.push("Лицензия не указана — правовые условия использования не определены.");
+
   // Issue volume alone says nothing about maintenance; incomplete metrics do not earn points.
   const coverage = breakdown.reduce((sum, [, points, weight]) => sum + (points == null ? 0 : weight), 0);
   const earned = breakdown.reduce((sum, [, points]) => sum + (points ?? 0), 0);
-  if (coverage < 60) warnings.push("Для оценки нужны данные как минимум по 60% веса критериев.");
-  const total = repository.archived || coverage < 60 ? null : Math.round(earned * 100 / coverage);
-  return { version: "web-2", total, coverage, preliminary: coverage < 100, breakdown, warnings };
+  if (coverage < 70) warnings.push("Для оценки нужны данные как минимум по 70% веса критериев.");
+  let total = repository.archived || coverage < 70 ? null : Math.round(earned * 100 / coverage);
+  if (total !== null) {
+    if (staleRepo) total = Math.min(total, 55);
+    if (latestCiHardCap) total = Math.min(total, 75);
+  }
+  return { version: "web-3", total, coverage, preliminary: coverage < 100, breakdown, warnings };
 }
 
 export async function analyze(target, signal, withActivity = false) {
@@ -307,15 +398,23 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
     ...testEvidence(tree?.body),
   };
   if (!privateMode && Array.isArray(tree?.body?.tree)) {
+    const isWorkflow = path => /^\.github\/workflows\/[^/.\s][^/]*\.ya?ml$/i.test(path);
+    const isManifest = path =>
+      /(^|\/)(?:package\.json|pyproject\.toml|Cargo\.toml|go\.mod|Dockerfile)$/i.test(path) || isWorkflow(path);
+    const isCode = path =>
+      /\.([cm]?js|tsx?|jsx|py|go|rs|java|cpp|cs|rb|php|kt|swift|c|h|hpp|vue|svelte|dart|scala|lua|sh|ex|exs|zig|sql|html|css)$/i.test(path);
+    const isExcluded = path =>
+      /(^|\/)(vendor|node_modules|dist|build|fixtures|generated|coverage|third_party|migrations)\/|\.min\.|secret|credential|password|private[_-]?key|\.env(?:\.|$)|(?:^|\/)[^/]*(?:lock\.(?:json|yaml|yml)|\.lock|go\.sum)$|\.d\.ts$/i.test(path) ||
+      (/(^|\/)\./.test(path) && !isWorkflow(path));
     const priority = path => {
-      if (/(^|\/)(tests?|spec|examples?|docs?|scripts)\/|\.(spec|test)\./i.test(path)) return 3;
+      if (/(^|\/)(tests?|__tests__|spec|examples?|docs?|scripts)\/|(?:^|\/)test_|[._](?:spec|test)\./i.test(path)) return 4;
+      if (isManifest(path)) return 2;
       if (/(^|\/)(main|app|server|worker|lib|index)\./i.test(path)) return 0;
-      return /(^|\/)(src|lib|app|server|core|services)\//i.test(path) ? 1 : 2;
+      return /(^|\/)(src|lib|app|server|core|services)\//i.test(path) ? 1 : 3;
     };
     report.sourceFiles = tree.body.tree.filter(f => f.type === "blob" && f.size > 0 && f.size < 100000 &&
       /^[0-9a-f]{40}$/.test(f.sha) && f.path.length < 110 &&
-      /\.([cm]?js|tsx?|jsx|py|go|rs|java|cpp|cs|rb|php|kt|swift|c|h|hpp|vue|svelte|dart|scala|lua|sh|ex|exs|zig|sql|html|css)$/i.test(f.path) &&
-      !/(^|\/)(vendor|node_modules|dist|build|fixtures|generated|coverage|third_party|migrations)\/|\.min\.|secret|credential|password|private[_-]?key|\.d\.ts$|(^|\/)\./i.test(f.path))
+      (isCode(f.path) || isManifest(f.path)) && !isExcluded(f.path))
       .sort((a,b)=>priority(a.path)-priority(b.path) || a.path.length-b.path.length)
       .slice(0,24).map(({path,sha})=>({path,sha}));
   }

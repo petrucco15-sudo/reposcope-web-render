@@ -1,5 +1,5 @@
 import { equalSecret, findSecretSection, hasSecret, maskEnvReferences, readJson, readLimited, serializeSafePayload } from "./secrets.mjs";
-import { LEGACY_SYSTEM_PROMPT, MODELS, aiConfig, checkEvidence, finalText, narrowEvidenceContext, parseRetryAfter, providers, reviewPrompt } from "./ai-prompts.mjs";
+import { ANALYSIS_MODES, LEGACY_SYSTEM_PROMPT, MODELS, aiConfig, checkEvidence, finalText, narrowEvidenceContext, parseRetryAfter, providers, resolveAnalysisMode, reviewPrompt } from "./ai-prompts.mjs";
 
 const HEADERS = {
   "X-Content-Type-Options": "nosniff",
@@ -86,9 +86,27 @@ async function joinPending(entry, requestSignal) {
   }
 }
 
-async function modelAnswer(choice, source, question, context, state, pool, address, requestSignal) {
+function sanitizeAnalyzedFiles(snippets) {
+  if (!Array.isArray(snippets)) return [];
+  const files = [];
+  for (const file of snippets.slice(0, 24)) {
+    if (!file || typeof file !== "object" || typeof file.path !== "string") continue;
+    const path = file.path.trim();
+    if (!path || path.length > 200 || !/^[\w./@+\-[\]() ]{1,200}$/.test(path) || hasSecret(path)) continue;
+    const startLine = Number.isSafeInteger(file.startLine) && file.startLine > 0 ? file.startLine : 1;
+    const lineCount = typeof file.text === "string" && file.text.length ? file.text.split(/\r?\n/).length : 1;
+    const endLine = Number.isSafeInteger(file.endLine) && file.endLine >= startLine
+      ? file.endLine
+      : startLine + lineCount - 1;
+    files.push({ path, startLine, endLine, partial: Boolean(file.partial) });
+  }
+  return files;
+}
+
+async function modelAnswer(choice, source, question, context, state, pool, address, requestSignal, mode = "audit") {
   const { aiResults, aiPending, pausedModels, providerLimits } = state;
   const { provider, model, task, id, code } = choice;
+  const activeMode = resolveAnalysisMode(mode);
   if (provider === "CLODEX" && !model.endsWith(":free")) return json({ error: "Доступны только бесплатные модели." }, 403);
   const [base, key] = source;
   const quick = id === "flash" || id === "clodex-glm";
@@ -117,14 +135,17 @@ async function modelAnswer(choice, source, question, context, state, pool, addre
   if (secretSection) {
     return json({ error: `Обнаружен возможный секрет в ${secretSection}. Запрос к ИИ не отправлен.` }, 400);
   }
-  const serialized = serializeSafePayload({ context: compact, question: question.trim() || task });
+  const defaultQuestion = activeMode === "audit" ? task : ANALYSIS_MODES[activeMode].task;
+  const serialized = serializeSafePayload({ context: compact, question: question.trim() || defaultQuestion });
   if (serialized.error) return json({ error: serialized.error }, 400);
   if (new TextEncoder().encode(serialized.text).length > 26000) return json({ error: "Слишком большой контекст." }, 413);
 
   // Narrow the context only after every input field has passed the secret scan.
   const { evidence, input } = narrowEvidenceContext(question, compact, serialized.text);
+  const analyzedFiles = sanitizeAnalyzedFiles(compact.snippets);
   const exact = evidence.length > 0;
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode([id, provider, model, exact ? "1" : "0", input].join("\n")));
+  const systemPrompt = reviewPrompt(id, exact, activeMode);
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode([id, provider, model, activeMode, exact ? "1" : "0", input].join("\n")));
   const fingerprint = btoa(String.fromCharCode(...new Uint8Array(digest)));
   const now = Date.now();
   for (const [k, v] of aiResults) if (v.until <= now) aiResults.delete(k);
@@ -132,12 +153,16 @@ async function modelAnswer(choice, source, question, context, state, pool, addre
   if (hit && hit.until > now) {
     aiResults.delete(fingerprint);
     aiResults.set(fingerprint, hit);
-    return json({ answer: hit.answer, cached: true });
+    return json({
+      answer: hit.answer,
+      cached: true,
+      ...(hit.analyzedFiles?.length ? { analyzedFiles: hit.analyzedFiles } : {}),
+    });
   }
 
   let ticket;
   if (pool) {
-    const bytes = new TextEncoder().encode(input + reviewPrompt(id, exact)).length;
+    const bytes = new TextEncoder().encode(input + systemPrompt).length;
     try { ticket = await pool.reserve(address, id, bytes); }
     catch { return json({ error: "Счётчик квоты недоступен. Запрос модели не отправлен." }, 503); }
     if (ticket.retry) {
@@ -189,7 +214,7 @@ async function modelAnswer(choice, source, question, context, state, pool, addre
           ...(id === "deep" ? { reasoning_effort: "low" } : {}),
           ...(id === "architecture" ? { reasoning_effort: "low", reasoning_format: "hidden" } : {}),
           messages: [
-            { role: "system", content: reviewPrompt(id, exact) },
+            { role: "system", content: systemPrompt },
             { role: "user", content: input },
           ],
         }),
@@ -236,13 +261,21 @@ async function modelAnswer(choice, source, question, context, state, pool, addre
         throw new Error();
       }
       if (item.finish_reason === "length") {
-        return { answer: answer + "\n\nОтвет сокращён по лимиту модели. Уточните вопрос или укажите конкретный файл.", remaining: state.remaining[provider] };
+        return {
+          answer: answer + "\n\nОтвет сокращён по лимиту модели. Уточните вопрос или укажите конкретный файл.",
+          remaining: state.remaining[provider],
+          ...(analyzedFiles.length ? { analyzedFiles } : {}),
+        };
       }
       const cacheNow = Date.now();
       for (const [k, v] of aiResults) if (v.until <= cacheNow) aiResults.delete(k);
       if (aiResults.size >= 8) aiResults.delete(aiResults.keys().next().value);
-      aiResults.set(fingerprint, { answer, until: cacheNow + 900000 });
-      return { answer, remaining: state.remaining[provider] };
+      aiResults.set(fingerprint, { answer, analyzedFiles, until: cacheNow + 900000 });
+      return {
+        answer,
+        remaining: state.remaining[provider],
+        ...(analyzedFiles.length ? { analyzedFiles } : {}),
+      };
     } catch {
       if (controller.signal.aborted) return { status: 499, error: "Запрос отменён." };
       return timeoutSignal.aborted
@@ -277,13 +310,13 @@ async function handleAi(request, env, address) {
     if (request.method !== "POST") return json({ error: "Метод не поддерживается." }, 405, { Allow: "GET, POST" });
     const payload = await readJson(request);
     if (payload.error) return json({ error: payload.error }, payload.status);
-    const { model, context, question = "" } = payload.data ?? {};
+    const { model, context, question = "", mode } = payload.data ?? {};
     const choice = MODELS.find(m => m.id === model && sources[m.provider]);
     if (!choice || typeof question !== "string" || question.length > 600 || context?.privateMode !== false ||
         typeof context.repo !== "string" || !/^[\w.-]{1,39}\/[\w.-]{1,100}$/.test(context.repo)) {
       return json({ error: "Выберите доступную модель и публичный проект." }, 400);
     }
-    return modelAnswer(choice, sources[choice.provider], question, context, state, choice.provider === "Cloudflare" ? env.freePool : null, address, request.signal);
+    return modelAnswer(choice, sources[choice.provider], question, context, state, choice.provider === "Cloudflare" ? env.freePool : null, address, request.signal, mode);
   }
   const config = aiConfig(env);
   if (request.method === "GET") return json({ enabled: Boolean(config) });

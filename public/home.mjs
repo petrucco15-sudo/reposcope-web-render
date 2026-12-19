@@ -1,4 +1,9 @@
 import { plot } from "./chart.mjs";
+import { initTheme } from "./theme.mjs";
+import { initMotion } from "./motion.mjs";
+
+initTheme();
+initMotion();
 
 const element = id => document.getElementById(id);
 const repo = new URLSearchParams(location.search).get("repo");

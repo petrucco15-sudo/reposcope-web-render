@@ -799,6 +799,59 @@ body.workspace {
 #chat-start { margin-top: .85rem; }
 
 /* Quick Prompt Chips (AI Review + AI Chat) */
+#ai-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35rem;
+  margin-bottom: .45rem;
+}
+#ai-modes button {
+  padding: .34rem .7rem;
+  font-size: .8rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(19, 31, 49, 0.55);
+  color: var(--text-soft);
+}
+#ai-modes button[aria-pressed="true"] {
+  background: rgba(79, 140, 255, 0.2);
+  border-color: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}
+#ai-mode-hint {
+  font-size: .82rem;
+  color: var(--muted);
+  margin: 0 0 .6rem;
+}
+.ai-files-info {
+  margin: .6rem 0;
+  padding: .5rem .75rem;
+  border-radius: .65rem;
+  border: 1px solid var(--border);
+  background: rgba(16, 25, 39, 0.55);
+  font-size: .84rem;
+}
+.chat-copy {
+  margin-top: .5rem;
+  padding: .24rem .6rem;
+  font-size: .76rem;
+  border-radius: .45rem;
+}
+html[data-theme="light"] #ai-modes button {
+  background: #f1f5fb;
+  color: #334155;
+  border-color: #cbd5e1;
+}
+html[data-theme="light"] #ai-modes button[aria-pressed="true"] {
+  background: #1d63dc;
+  border-color: #1d63dc;
+  color: #ffffff;
+}
+html[data-theme="light"] .ai-files-info {
+  background: #f8fafc;
+  border-color: #d5e0ee;
+}
 #ai-prompts,
 #chat-prompts,
 .chat-prompts,

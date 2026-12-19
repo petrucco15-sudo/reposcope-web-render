@@ -20,9 +20,11 @@ export function releaseBaseUrl(env = process.env) {
 }
 
 export const desktopFiles = [
-  "RepoScope-Windows-x64.zip",
-  "RepoScope-Ubuntu-26.04-x86_64.tar.gz",
-  "RepoScope-Arch.tar.gz",
+  "RepoScope-Setup-Windows-x64.exe",
+  "RepoScope-Debian-Ubuntu-amd64.deb",
+  "RepoScope-Arch-any.pkg.tar.zst",
+  "RepoScope-Fedora-noarch.rpm",
+  "RepoScope-macOS.dmg",
 ];
 const desktopSet = new Set(desktopFiles);
 export const extensionFile = "RepoScope-extension.zip";
@@ -74,7 +76,12 @@ export async function serveDownload(req, res, pathname) {
     const rawRange = req.headers?.range;
     const useRange = Boolean(rawRange && ifRangeMatches(req.headers?.["if-range"], etag, mtimeMs));
     const type = name.endsWith(".zip") ? "application/zip" :
-      name.endsWith(".tar.gz") ? "application/gzip" : "text/plain; charset=utf-8";
+      name.endsWith(".tar.gz") ? "application/gzip" :
+      name.endsWith(".zst") ? "application/zstd" :
+      name.endsWith(".deb") ? "application/vnd.debian.binary-package" :
+      name.endsWith(".rpm") ? "application/x-rpm" :
+      name.endsWith(".exe") ? "application/vnd.microsoft.portable-executable" :
+      name.endsWith(".dmg") ? "application/x-apple-diskimage" : "text/plain; charset=utf-8";
     const baseHeaders = {
       "Content-Type": type,
       "Content-Disposition": 'attachment; filename="' + name + '"',

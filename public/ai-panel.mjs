@@ -1,11 +1,127 @@
 import { renderMarkdown } from "./markdown.mjs";
 import { codeContext } from "./github.mjs";
 
+const REVIEW_MODES = [
+  {
+    id: "audit",
+    label: "Полный аудит",
+    placeholder: "Например: как устроена обработка ошибок? Оставьте пустым для полного аудита выборки. Ctrl+Enter — отправить.",
+    hint: "Структурированный аудит: зрелость, разбор кода, сильные стороны, риски с приоритетами и следующие шаги.",
+  },
+  {
+    id: "bugs",
+    label: "Баги и риски",
+    placeholder: "Уточните модуль или оставьте пустым — проверим логические ошибки, крайние случаи, гонки и проверки границ.",
+    hint: "Фокус на реальных багах, крайних случаях, гонках, обработке ошибок и проверках границ/null.",
+  },
+  {
+    id: "architecture",
+    label: "Архитектура",
+    placeholder: "Спросите о конкретном модуле или оставьте пустым — разберём границы модулей, поток данных и узкие места.",
+    hint: "Границы модулей, поток данных, связность и узкие места масштабирования по видимым файлам.",
+  },
+  {
+    id: "tests",
+    label: "План тестов",
+    placeholder: "Укажите функции для проверки или оставьте пустым — составим матрицу unit-тестов, крайних случаев и ошибок.",
+    hint: "Конкретная матрица тестов (unit / крайние случаи / пути ошибок) на основе видимых функций и веток.",
+  },
+  {
+    id: "security",
+    label: "Безопасность",
+    placeholder: "Укажите точку входа или оставьте пустым — проверим валидацию, auth/сессии, XSS/SSRF и работу с секретами.",
+    hint: "Валидация входных данных, auth/сессии, инъекции/XSS/SSRF, секреты и конфигурация по видимому коду.",
+  },
+];
+
+const DEFAULT_CHAT_CHIPS = [
+  { label: "С чего начать?", prompt: "С каких файлов лучше начать чтение кода?" },
+  { label: "Главный модуль", prompt: "Как устроен главный модуль и поток данных?" },
+  { label: "Слабые места", prompt: "Какие потенциальные риски или слабые места видны в выбранных файлах?" },
+];
+
+function startElapsedTimer(baseMessage, update, signal) {
+  const startedAt = Date.now();
+  let active = true;
+  let label = baseMessage;
+  const render = () => {
+    if (!active) return;
+    const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+    update(elapsed > 0 ? label + " " + elapsed + " с" : label);
+  };
+  render();
+  const id = setInterval(render, 1000);
+  const stop = () => {
+    if (!active) return;
+    active = false;
+    clearInterval(id);
+    signal?.removeEventListener?.("abort", stop);
+  };
+  signal?.addEventListener?.("abort", stop, { once: true });
+  return {
+    setLabel(nextLabel) {
+      if (!active) return;
+      label = nextLabel;
+      render();
+    },
+    stop,
+  };
+}
+
+async function copyText(value) {
+  if (!value || !globalThis.navigator?.clipboard?.writeText) return false;
+  try {
+    await globalThis.navigator.clipboard.writeText(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function downloadMarkdown(filename, content) {
+  if (typeof Blob === "undefined" || typeof URL?.createObjectURL !== "function") return false;
+  const link = document.createElement("a");
+  link.download = filename;
+  link.href = URL.createObjectURL(new Blob([content], { type: "text/markdown;charset=utf-8" }));
+  link.click();
+  const revokeTimer = setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  revokeTimer?.unref?.();
+  return true;
+}
+
+function formatAnalyzedFile(file) {
+  const start = Number.isSafeInteger(file?.startLine) && file.startLine > 0 ? file.startLine : 1;
+  const end = Number.isSafeInteger(file?.endLine) && file.endLine >= start ? file.endLine : start;
+  const range = start === end ? ":" + start : ":" + start + "–" + end;
+  return String(file?.path ?? "") + range + (file?.partial ? " · фрагмент" : "");
+}
+
+function buildChatChips(report) {
+  const chips = [...DEFAULT_CHAT_CHIPS];
+  if (!report) return chips;
+  if (report.hasTests === false) {
+    chips.push({ label: "Покрыть тестами", prompt: "Как покрыть тестами главные модули?" });
+  }
+  if (Number.isFinite(report.ci?.checked) && report.ci.checked > 0 &&
+      Number.isFinite(report.ci?.passed) && report.ci.passed < report.ci.checked) {
+    chips.push({ label: "Сломанный CI", prompt: "Что проверить в сломанном CI?" });
+  }
+  if (Number.isFinite(report.score?.total) && report.score.total < 60) {
+    chips.push({ label: "Поднять Health Score", prompt: "Топ-3 шага, чтобы поднять Health Score?" });
+  }
+  if (report.repository?.archived) {
+    chips.push({ label: "Риски архива", prompt: "Какие риски использования этого архивного репозитория видны в коде?" });
+  }
+  return chips;
+}
+
 export function initAiPanel({ element, textNode, status, getCurrentReport, getAccount, authRequest, privateToggle, inputEl, renderConnections, showFree }) {
   const aiForm = element("ai-form");
   const answer = element("ai-answer");
   const review = element("ai-panel");
+  const reviewFiles = element("review-files");
   const modelSelect = element("ai-model");
+  const questionField = element("question");
   const chat = element("chat-panel");
   const chatModel = element("chat-model");
   const chatInput = element("chat-question");
@@ -16,9 +132,120 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
   let aiRequest;
   let markdown = "";
   let aiModels = [];
+  let activeMode = "audit";
+  let copyMdTimer = null;
+  let lastChipKey = "";
   const codeSamples = new WeakMap();
   const turns = [];
+  const chatTranscript = [];
   let chatRequest = null;
+
+  // Ensure the analyzed-files transparency bar carries the semantic class without relying on classList.
+  if (reviewFiles) {
+    reviewFiles.className = reviewFiles.className
+      ? (reviewFiles.className.includes("ai-files-info") ? reviewFiles.className : reviewFiles.className + " ai-files-info")
+      : "ai-files-info";
+  }
+
+  // Analysis Mode Selector (segmented pill buttons created dynamically above the question area).
+  const modeBar = document.createElement("div");
+  modeBar.id = "ai-modes";
+  modeBar.className = "ai-modes period";
+  modeBar.setAttribute("role", "group");
+  modeBar.setAttribute("aria-label", "Режим анализа");
+  if (modeBar.style) {
+    modeBar.style.flexWrap = "wrap";
+    modeBar.style.width = "fit-content";
+    modeBar.style.maxWidth = "100%";
+    modeBar.style.margin = ".35rem 0 .35rem";
+  }
+
+  const modeHint = textNode("p", REVIEW_MODES[0].hint);
+  modeHint.id = "ai-mode-hint";
+  modeHint.className = "muted ai-mode-hint";
+  if (modeHint.style) modeHint.style.margin = "0 0 .5rem";
+
+  const modeButtons = REVIEW_MODES.map(mode => {
+    const btn = textNode("button", mode.label);
+    btn.type = "button";
+    btn.className = "ai-mode-btn";
+    btn.dataset.mode = mode.id;
+    btn.setAttribute("aria-pressed", String(mode.id === activeMode));
+    if (btn.style) {
+      btn.style.marginTop = "0";
+      btn.style.padding = ".26rem .72rem";
+      btn.style.fontSize = ".81rem";
+      btn.style.minHeight = "2.05rem";
+    }
+    btn.addEventListener("click", () => {
+      if (btn.disabled || activeMode === mode.id) return;
+      setAnalysisMode(mode.id);
+      if (!answer.hidden) clearAnswer();
+    });
+    return btn;
+  });
+  modeBar.append(...modeButtons);
+
+  const modeAnchor = element("ai-prompts") || questionField;
+  modeAnchor?.before?.(modeBar, modeHint);
+
+  function setAnalysisMode(modeId) {
+    const mode = REVIEW_MODES.find(item => item.id === modeId) ?? REVIEW_MODES[0];
+    activeMode = mode.id;
+    for (const btn of modeButtons) {
+      btn.setAttribute("aria-pressed", String(btn.dataset.mode === activeMode));
+    }
+    questionField.placeholder = mode.placeholder;
+    modeHint.textContent = mode.hint;
+  }
+
+  function setModesDisabled(disabled) {
+    for (const btn of modeButtons) btn.disabled = disabled;
+  }
+
+  setAnalysisMode("audit");
+
+  // Action Toolbar: add Regenerate button next to Copy Markdown / Save .md.
+  const regenBtn = textNode("button", "Перегенерировать");
+  regenBtn.type = "button";
+  regenBtn.id = "ai-regenerate";
+  regenBtn.className = "outline";
+  element("save-md")?.after?.(regenBtn);
+
+  // Compact chat toolbar: update Clear button text and add Export .md button.
+  const chatClearBtn = element("chat-clear");
+  if (chatClearBtn) chatClearBtn.textContent = "Очистить чат";
+  const chatSettings = element("chat-settings");
+  if (chatSettings?.style) chatSettings.style.flexWrap = "wrap";
+
+  const chatExportBtn = textNode("button", "Экспорт .md");
+  chatExportBtn.type = "button";
+  chatExportBtn.id = "chat-export";
+  chatExportBtn.className = "outline";
+  chatExportBtn.disabled = true;
+  if (chatExportBtn.style) {
+    chatExportBtn.style.fontSize = ".84rem";
+    chatExportBtn.style.padding = ".48rem .72rem";
+  }
+  chatClearBtn?.after?.(chatExportBtn);
+
+  function syncChatToolbar() {
+    chatExportBtn.disabled = chatTranscript.length === 0 || Boolean(chatRequest);
+  }
+
+  function renderAnalyzedFiles(files, totalEligible, confirmed = false) {
+    if (!Array.isArray(files) || !files.length) {
+      reviewFiles.hidden = true;
+      element("review-paths").replaceChildren();
+      return;
+    }
+    const suffix = Number.isFinite(totalEligible) && totalEligible > 0
+      ? " из " + totalEligible + " подходящих"
+      : "";
+    element("review-count").textContent = (confirmed ? "Проанализировано файлов: " : "Файлы для разбора: ") + files.length + suffix;
+    element("review-paths").replaceChildren(...files.map(file => textNode("li", formatAnalyzedFile(file))));
+    reviewFiles.hidden = false;
+  }
 
   function modelInfo() {
     const selected = aiModels.find(m => m.id === modelSelect.value);
@@ -30,7 +257,7 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
   function clearAnswer() {
     markdown = "";
     element("review-output").hidden = true;
-    element("review-files").hidden = true;
+    reviewFiles.hidden = true;
     element("review-paths").replaceChildren();
     answer.hidden = true;
     answer.textContent = "";
@@ -43,10 +270,42 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     chatInput.style.height = Math.min(chatInput.scrollHeight, 180) + "px";
   }
 
+  function renderDynamicChatChips(report) {
+    const prompts = element("chat-prompts");
+    if (!prompts) return;
+    const key = report
+      ? [
+          report.repository?.full_name ?? "",
+          report.hasTests === false ? "notests" : "",
+          report.ci?.checked > 0 && report.ci?.passed < report.ci?.checked ? "badci" : "",
+          Number.isFinite(report.score?.total) && report.score.total < 60 ? "lowscore" : "",
+          report.repository?.archived ? "archived" : "",
+        ].join("|")
+      : "none";
+    if (key === lastChipKey) return;
+    lastChipKey = key;
+    const chips = buildChatChips(report);
+    prompts.replaceChildren(...chips.map(chip => {
+      const btn = textNode("button", chip.label);
+      btn.type = "button";
+      btn.className = "chat-chip";
+      btn.dataset.prompt = chip.prompt;
+      btn.addEventListener("click", () => {
+        if (chatInput.disabled || chatRequest) return;
+        chatInput.value = chip.prompt;
+        resizeChatInput();
+        if (element("chat-form").requestSubmit) element("chat-form").requestSubmit();
+        else void submitChat();
+      });
+      return btn;
+    }));
+  }
+
   function syncChatPrompts() {
     const prompts = element("chat-prompts");
     if (!prompts) return;
     const report = getCurrentReport();
+    renderDynamicChatChips(report);
     const ready = Boolean(report && !report.privateMode && !privateToggle.checked && aiModels.length > 0);
     prompts.hidden = !ready || turns.length > 0 || Boolean(chatRequest);
   }
@@ -55,6 +314,7 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     chatModel.disabled = chatInput.disabled = busy;
     element("chat-send").hidden = busy;
     element("chat-stop").hidden = !busy;
+    syncChatToolbar();
     syncChatPrompts();
   }
 
@@ -62,6 +322,7 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     chatRequest?.abort();
     chatRequest = null;
     turns.length = 0;
+    chatTranscript.length = 0;
     chatLog.replaceChildren();
     chatInput.value = "";
     if (chatInput.style) chatInput.style.height = "";
@@ -91,6 +352,7 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     element("chat-form").hidden = element("chat-settings").hidden = !ready;
     element("chat-start").hidden = !!valid;
     element("chat-dock").hidden = !chat.hidden || privateToggle.checked || location.protocol === "file:";
+    syncChatToolbar();
     syncChatPrompts();
   }
 
@@ -103,7 +365,8 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
   async function loadAiStatus(message = "", isError = false) {
     aiRequest?.abort();
     element("ai-stop").hidden = true;
-    modelSelect.disabled = element("question").disabled = false;
+    modelSelect.disabled = questionField.disabled = regenBtn.disabled = false;
+    setModesDisabled(false);
     const controller = new AbortController();
     aiRequest = controller;
     clearAnswer();
@@ -145,9 +408,10 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     return source;
   }
 
-  async function sendQuestion(report, source, selected, question, controller, history = []) {
+  async function sendQuestion(report, source, selected, question, controller, history = [], mode = undefined) {
     const payload = {
       model: selected?.id,
+      ...(selected && mode ? { mode } : {}),
       accessCode: selected ? undefined : element("access-code").value,
       question,
       context: {
@@ -188,6 +452,72 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     return { response, data };
   }
 
+  async function runReview() {
+    const report = getCurrentReport();
+    if (!report || report.privateMode) return;
+    aiRequest?.abort();
+    const controller = new AbortController();
+    aiRequest = controller;
+    const submitBtn = element("ai-run");
+    submitBtn.disabled = true;
+    regenBtn.disabled = true;
+    clearAnswer();
+    const selected = modelInfo();
+    questionField.disabled = true;
+    modelSelect.disabled = true;
+    setModesDisabled(true);
+    element("ai-stop").hidden = false;
+    const timer = startElapsedTimer(
+      selected?.code ? "Читаем публичные исходники…" : "Анализируем код…",
+      msg => status("ai-status", msg),
+      controller.signal
+    );
+    try {
+      const source = await sourceFor(report, selected, controller);
+      if (selected?.code && !source.snippets?.length) {
+        timer.stop();
+        status("ai-status", "Не удалось прочитать исходники. Проверьте доступность файлов и лимит GitHub. Запрос к ИИ не отправлен.", true);
+        return;
+      }
+      if (source.snippets?.length) {
+        renderAnalyzedFiles(source.snippets, report.sourceFiles?.length, false);
+      }
+      timer.setLabel("Анализируем код…");
+      const { response, data } = await sendQuestion(report, source, selected, questionField.value, controller, [], activeMode);
+      timer.stop();
+      if (controller.signal.aborted || getCurrentReport() !== report) return;
+      if (!response.ok || typeof data?.answer !== "string" || !data.answer.trim()) {
+        if ([401, 403, 404, 429, 503].includes(response.status)) return void loadAiStatus(data?.error, true);
+        status("ai-status", data?.error || "Не удалось получить ответ. Попробуйте позже.", true);
+        return;
+      }
+      if (Array.isArray(data.analyzedFiles) && data.analyzedFiles.length) {
+        renderAnalyzedFiles(data.analyzedFiles, report.sourceFiles?.length, true);
+      }
+      if (Number.isFinite(data.remaining)) element("personal-message").textContent = (selected?.provider ?? "ИИ") + " · Осталось запросов: " + data.remaining;
+      markdown = data.answer;
+      renderMarkdown(answer, markdown);
+      element("review-output").hidden = false;
+      element("review-output").scrollIntoView({ block: "start" });
+      answer.hidden = false;
+      status("ai-status", selected?.code ? (data.cached ? "Повторный ответ из кэша." : "Разбор готов.") : "");
+    } catch (error) {
+      timer.stop();
+      if (!controller.signal.aborted) {
+        status("ai-status", error.name === "TimeoutError"
+          ? "Время ожидания истекло. Попробуйте позже."
+          : error.status ? error.message : "Не удалось получить ответ. Проверьте соединение.", true);
+      }
+    } finally {
+      timer.stop();
+      if (aiRequest === controller) {
+        submitBtn.disabled = modelSelect.disabled = questionField.disabled = regenBtn.disabled = false;
+        setModesDisabled(false);
+        element("ai-stop").hidden = true;
+      }
+    }
+  }
+
   // Review modal events
   element("ai-open").addEventListener("click", () => {
     const report = getCurrentReport();
@@ -204,41 +534,50 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
   });
   element("copy-md").addEventListener("click", async () => {
     if (!markdown) return;
-    try {
-      await navigator.clipboard.writeText(markdown);
-      element("copy-md").textContent = "Скопировано";
-      setTimeout(() => { element("copy-md").textContent = "Копировать Markdown"; }, 1800);
-    } catch { status("ai-status", "Браузер запретил копирование. Можно скачать файл Markdown.", true); }
+    if (await copyText(markdown)) {
+      element("copy-md").textContent = "Скопировано ✓";
+      if (copyMdTimer) clearTimeout(copyMdTimer);
+      copyMdTimer = setTimeout(() => {
+        element("copy-md").textContent = "Копировать Markdown";
+        copyMdTimer = null;
+      }, 1800);
+      copyMdTimer?.unref?.();
+    } else {
+      status("ai-status", "Браузер запретил копирование. Можно скачать файл Markdown.", true);
+    }
   });
   element("save-md").addEventListener("click", () => {
     const report = getCurrentReport();
     if (!markdown || !report || report.privateMode) return;
-    const link = document.createElement("a");
-    link.download = report.repository.full_name.replace("/", "-") + "-review.md";
-    link.href = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    const filename = report.repository.full_name.replace(/\//g, "-") + "-review.md";
+    if (!downloadMarkdown(filename, markdown)) {
+      status("ai-status", "Скачивание файла недоступно в этой среде.", true);
+    }
+  });
+  regenBtn.addEventListener("click", () => {
+    if (regenBtn.disabled) return;
+    void runReview();
   });
   modelSelect.addEventListener("change", () => {
     clearAnswer();
     modelInfo();
   });
-  element("question").addEventListener("input", () => {
+  questionField.addEventListener("input", () => {
     if (!answer.hidden) clearAnswer();
   });
-  element("question").addEventListener("keydown", event => {
+  questionField.addEventListener("keydown", event => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
       event.preventDefault();
-      aiForm.requestSubmit?.();
+      if (aiForm.requestSubmit) aiForm.requestSubmit();
+      else void runReview();
     }
   });
   for (const chip of element("ai-prompts").querySelectorAll("button[data-prompt]")) {
     chip.addEventListener("click", () => {
-      const field = element("question");
-      if (field.disabled) return;
-      field.value = chip.dataset.prompt;
+      if (questionField.disabled) return;
+      questionField.value = chip.dataset.prompt;
       if (!answer.hidden) clearAnswer();
-      field.focus();
+      questionField.focus();
     });
   }
   element("ai-stop").addEventListener("click", () => {
@@ -246,60 +585,9 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     status("ai-status", "Ожидание остановлено.");
   });
 
-  aiForm.addEventListener("submit", async event => {
+  aiForm.addEventListener("submit", event => {
     event.preventDefault();
-    const report = getCurrentReport();
-    if (!report || report.privateMode) return;
-    aiRequest?.abort();
-    const controller = new AbortController();
-    aiRequest = controller;
-    const submitBtn = element("ai-run");
-    submitBtn.disabled = true;
-    clearAnswer();
-    const selected = modelInfo();
-    element("question").disabled = true;
-    modelSelect.disabled = true;
-    element("ai-stop").hidden = false;
-    status("ai-status", selected?.code ? "Читаем публичные исходники…" : "Модель готовит ответ…");
-    try {
-      const source = await sourceFor(report, selected, controller);
-      if (selected?.code && !source.snippets?.length) {
-        status("ai-status", "Не удалось прочитать исходники. Проверьте доступность файлов и лимит GitHub. Запрос к ИИ не отправлен.", true);
-        return;
-      }
-      if (source.snippets?.length) {
-        element("review-count").textContent = "Файлы для разбора: " + source.snippets.length + " из " + report.sourceFiles.length + " подходящих";
-        element("review-paths").replaceChildren(...source.snippets.map(file =>
-          textNode("li", file.path + (file.startLine === file.endLine ? " · строка " + file.startLine : " · строки " + file.startLine + "–" + file.endLine) + (file.partial ? " · фрагмент" : ""))));
-        element("review-files").hidden = false;
-      }
-      status("ai-status", "Модель разбирает код…");
-      const { response, data } = await sendQuestion(report, source, selected, element("question").value, controller);
-      if (controller.signal.aborted || getCurrentReport() !== report) return;
-      if (!response.ok || typeof data?.answer !== "string" || !data.answer.trim()) {
-        if ([401, 403, 404, 429, 503].includes(response.status)) return void loadAiStatus(data?.error, true);
-        status("ai-status", data?.error || "Не удалось получить ответ. Попробуйте позже.", true);
-        return;
-      }
-      if (Number.isFinite(data.remaining)) element("personal-message").textContent = (selected?.provider ?? "ИИ") + " · Осталось запросов: " + data.remaining;
-      markdown = data.answer;
-      renderMarkdown(answer, markdown);
-      element("review-output").hidden = false;
-      element("review-output").scrollIntoView({ block: "start" });
-      answer.hidden = false;
-      status("ai-status", selected?.code ? (data.cached ? "Повторный ответ из кэша." : "Разбор готов.") : "");
-    } catch (error) {
-      if (!controller.signal.aborted) {
-        status("ai-status", error.name === "TimeoutError"
-          ? "Время ожидания истекло. Попробуйте позже."
-          : error.status ? error.message : "Не удалось получить ответ. Проверьте соединение.", true);
-      }
-    } finally {
-      if (aiRequest === controller) {
-        submitBtn.disabled = modelSelect.disabled = element("question").disabled = false;
-        element("ai-stop").hidden = true;
-      }
-    }
+    return runReview();
   });
 
   // Chat drawer events
@@ -308,10 +596,35 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     chatScroll.scrollTop = chatScroll.scrollHeight;
   }
 
+  function exportChatMarkdown() {
+    const report = getCurrentReport();
+    if (!chatTranscript.length || !report || report.privateMode) return;
+    const repoName = report.repository.full_name;
+    const lines = [
+      "# Чат с ИИ — " + repoName,
+      "",
+      ...chatTranscript.flatMap((entry, index) => [
+        "## Вопрос " + (index + 1),
+        "",
+        entry.question,
+        "",
+        "### Ответ" + (entry.model ? " (" + entry.model + ")" : ""),
+        "",
+        entry.answer,
+        "",
+      ]),
+    ];
+    const filename = repoName.replace(/\//g, "-") + "-ai-chat.md";
+    if (!downloadMarkdown(filename, lines.join("\n").trim() + "\n")) {
+      chatStatus("Экспорт файла недоступен в этой среде.", true);
+    }
+  }
+
   chatOpen.addEventListener("click", () => { syncChat(); toggleChat(true); });
   element("chat-close").addEventListener("click", () => toggleChat(false));
   element("chat-start").addEventListener("click", () => { toggleChat(false, false); inputEl.focus(); });
   element("chat-clear").addEventListener("click", () => { clearChat(); chatInput.focus(); });
+  chatExportBtn.addEventListener("click", exportChatMarkdown);
   chatModel.addEventListener("change", clearChat);
   element("chat-stop").addEventListener("click", () => chatRequest?.abort());
 
@@ -331,19 +644,12 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
   chatInput.addEventListener("keydown", event => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
-      element("chat-form").requestSubmit?.();
+      if (element("chat-form").requestSubmit) element("chat-form").requestSubmit();
+      else void submitChat();
     }
   });
-  for (const chip of element("chat-prompts").querySelectorAll("button[data-prompt]")) {
-    chip.addEventListener("click", () => {
-      chatInput.value = chip.dataset.prompt;
-      resizeChatInput();
-      element("chat-form").requestSubmit?.();
-    });
-  }
 
-  element("chat-form").addEventListener("submit", async event => {
-    event.preventDefault();
+  async function submitChat() {
     const report = getCurrentReport();
     const question = chatInput.value.trim();
     const selected = aiModels.find(m => m.id === chatModel.value);
@@ -356,26 +662,61 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     const bubble = textNode("p", question);
     bubble.className = "chat-question";
     chatLog.append(bubble);
-    chatStatus(selected.code ? "Читаем код…" : "Модель готовит ответ…");
+    const timer = startElapsedTimer(
+      selected.code ? "Читаем код…" : "Анализируем код…",
+      msg => chatStatus(msg),
+      controller.signal
+    );
     try {
       const source = await sourceFor(report, selected, controller);
       if (selected.code && !source.snippets?.length) throw Object.assign(new Error("Не удалось прочитать исходники. Запрос модели не отправлен."), { status: 400 });
-      chatStatus("Модель готовит ответ…");
+      timer.setLabel("Анализируем код…");
       const { response, data } = await sendQuestion(report, source, selected, question, controller, turns);
+      timer.stop();
       if (chatRequest !== controller || getCurrentReport() !== report) return;
       if (!response.ok || typeof data?.answer !== "string" || !data.answer.trim()) {
         throw Object.assign(new Error(data?.error || "Не удалось получить ответ."), { status: response.status });
       }
       const reply = document.createElement("article");
       reply.className = "chat-answer";
-      renderMarkdown(reply, data.answer);
+      const replyBody = document.createElement("div");
+      replyBody.className = "chat-answer-body";
+      renderMarkdown(replyBody, data.answer);
+      const copyReplyBtn = textNode("button", "Копировать");
+      copyReplyBtn.type = "button";
+      copyReplyBtn.className = "outline chat-copy";
+      copyReplyBtn.setAttribute("aria-label", "Копировать ответ");
+      if (copyReplyBtn.style) {
+        copyReplyBtn.style.marginTop = ".55rem";
+        copyReplyBtn.style.minHeight = "1.9rem";
+        copyReplyBtn.style.padding = ".22rem .62rem";
+        copyReplyBtn.style.fontSize = ".78rem";
+      }
+      let replyCopyTimer = null;
+      const rawReply = data.answer;
+      copyReplyBtn.addEventListener("click", async () => {
+        if (await copyText(rawReply)) {
+          copyReplyBtn.textContent = "Скопировано ✓";
+          if (replyCopyTimer) clearTimeout(replyCopyTimer);
+          replyCopyTimer = setTimeout(() => {
+            copyReplyBtn.textContent = "Копировать";
+            replyCopyTimer = null;
+          }, 1800);
+          replyCopyTimer?.unref?.();
+        } else {
+          chatStatus("Браузер запретил копирование.", true);
+        }
+      });
+      reply.append(replyBody, copyReplyBtn);
       chatLog.append(reply);
-      turns.push({ question, answer: data.answer.slice(0, 900) });
+      turns.push({ question, answer: rawReply.slice(0, 900) });
       if (turns.length > 3) turns.shift();
+      chatTranscript.push({ question, answer: rawReply, model: selected.label });
       while (chatLog.childElementCount > 40) chatLog.firstElementChild.remove();
       status("chat-status", "");
       chatScroll.scrollTop = bubble.offsetTop - 12;
     } catch (error) {
+      timer.stop();
       if (chatRequest !== controller) return;
       bubble.remove?.();
       chatInput.value = question;
@@ -383,12 +724,18 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
       chatStatus(controller.signal.aborted ? "Ответ остановлен." : error.status ? error.message :
         error.name === "TimeoutError" ? "Время ожидания истекло." : "Не удалось подключиться. Попробуйте позже.", true);
     } finally {
+      timer.stop();
       if (chatRequest === controller) {
         chatRequest = null;
         chatBusy(false);
         if (!chat.hidden && !review.open && (chat.contains(document.activeElement) || document.activeElement === document.body)) chatInput.focus({ preventScroll: true });
       }
     }
+  }
+
+  element("chat-form").addEventListener("submit", event => {
+    event.preventDefault();
+    return submitChat();
   });
 
   syncChat();

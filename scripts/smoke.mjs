@@ -99,6 +99,11 @@ paths.add("/github.mjs"); // Imported by app.mjs, never linked directly from HTM
 paths.add("/history.mjs");
 paths.add("/connections.mjs");
 paths.add("/ai-panel.mjs");
+paths.add("/theme.mjs");
+paths.add("/motion.mjs");
+paths.add("/history.css");
+paths.add("/theme-light.css");
+paths.add("/animations.css");
 for (const path of paths) {
   if (path.startsWith("/downloads/") || path.startsWith("/#")) continue;
   const response = await request(path);
@@ -121,7 +126,7 @@ for (const file of desktopFiles) {
   const expectedUrl = releaseBaseUrl() + file;
   assert.ok(downloadsSection.includes(expectedUrl), `Нет ссылки GitHub Releases для ${file} в #downloads`);
 }
-console.log("OK — #downloads содержит ссылки GitHub Releases для Windows, Ubuntu и Arch");
+console.log("OK — #downloads содержит ссылки GitHub Releases для Windows, Debian/Ubuntu, Arch, Fedora и macOS");
 
 const archives = [...paths].filter(path => /^\/downloads\/.+\.(zip|tar\.gz)$/.test(path));
 for (const expected of [extensionFile, firefoxFile]) {

@@ -1,0 +1,337 @@
+name: Desktop Release (5 OS)
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v2.0.0). Used when publish is true."
+        required: false
+        default: "v2.0.0"
+        type: string
+      publish:
+        description: "Create/update GitHub Release with built artifacts"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  APP_VERSION: "2.0.0"
+
+jobs:
+  build-windows:
+    name: Build Windows Installer (.exe)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        shell: pwsh
+        run: |
+          $ver = "${{ env.APP_VERSION }}"
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $ver = "${{ github.ref_name }}".TrimStart("v")
+          } elseif ("${{ inputs.tag }}" -ne "") {
+            $ver = "${{ inputs.tag }}".TrimStart("v")
+          }
+          "BUILD_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r desktop/requirements.txt pyinstaller
+
+      - name: Build Windows app bundle with PyInstaller
+        shell: pwsh
+        run: pyinstaller --noconfirm installers/windows/reposcope.spec
+
+      - name: Smoke-test Windows binary (offscreen)
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: .\dist\RepoScope\RepoScope.exe --smoke-test
+
+      - name: Build Windows Inno Setup installer
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path release-assets | Out-Null
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $candidate) {
+              $iscc = $candidate
+            } else {
+              choco install innosetup -y --no-progress
+              $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            }
+          }
+          & $iscc "/DAppVersion=$env:BUILD_VERSION" "/DDistDir=..\..\dist\RepoScope" "/DOutputDir=..\..\release-assets" installers/windows/reposcope.iss
+          Test-Path release-assets/RepoScope-Setup-Windows-x64.exe
+
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows
+          path: release-assets/RepoScope-Setup-Windows-x64.exe
+          if-no-files-found: error
+
+  build-debian:
+    name: Build Debian / Ubuntu Package (.deb)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        run: |
+          ver="${APP_VERSION}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            ver="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            ver="${{ inputs.tag }}"
+            ver="${ver#v}"
+          fi
+          echo "BUILD_VERSION=${ver}" >> "$GITHUB_ENV"
+
+      - name: Install icon rendering helper
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends librsvg2-bin
+
+      - name: Build .deb package
+        env:
+          VERSION: ${{ env.BUILD_VERSION }}
+        run: |
+          bash installers/debian/build-deb.sh
+          dpkg-deb --info release-assets/RepoScope-Debian-Ubuntu-amd64.deb
+          dpkg-deb --contents release-assets/RepoScope-Debian-Ubuntu-amd64.deb
+
+      - name: Upload Debian artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-debian
+          path: release-assets/RepoScope-Debian-Ubuntu-amd64.deb
+          if-no-files-found: error
+
+  build-arch:
+    name: Build Arch Linux Package (.pkg.tar.zst)
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+    timeout-minutes: 15
+    steps:
+      - name: Install packaging tools in Arch container
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git python librsvg sudo
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        run: |
+          ver="${APP_VERSION}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            ver="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            ver="${{ inputs.tag }}"
+            ver="${ver#v}"
+          fi
+          echo "BUILD_VERSION=${ver}" >> "$GITHUB_ENV"
+
+      - name: Build .pkg.tar.zst via makepkg as non-root user
+        env:
+          VERSION: ${{ env.BUILD_VERSION }}
+        run: |
+          id -u builder >/dev/null 2>&1 || useradd -m builder
+          mkdir -p release-assets
+          chown builder:builder release-assets
+          su -s /bin/bash builder -c "VERSION='${BUILD_VERSION}' bash '${GITHUB_WORKSPACE}/installers/arch/build-arch.sh' '${GITHUB_WORKSPACE}/release-assets'"
+          ls -lh release-assets/RepoScope-Arch-any.pkg.tar.zst
+          tar --zstd -tf release-assets/RepoScope-Arch-any.pkg.tar.zst
+
+      - name: Upload Arch artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-arch
+          path: release-assets/RepoScope-Arch-any.pkg.tar.zst
+          if-no-files-found: error
+
+  build-fedora:
+    name: Build Fedora Package (.rpm)
+    runs-on: ubuntu-latest
+    container:
+      image: fedora:41
+    timeout-minutes: 15
+    steps:
+      - name: Install RPM build tools in Fedora container
+        run: |
+          dnf install -y rpm-build python3 librsvg2-tools tar gzip findutils git
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        run: |
+          ver="${APP_VERSION}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            ver="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            ver="${{ inputs.tag }}"
+            ver="${ver#v}"
+          fi
+          echo "BUILD_VERSION=${ver}" >> "$GITHUB_ENV"
+
+      - name: Build .rpm package
+        env:
+          VERSION: ${{ env.BUILD_VERSION }}
+        run: |
+          bash installers/fedora/build-rpm.sh
+          rpm -qpi release-assets/RepoScope-Fedora-noarch.rpm
+          rpm -qpl release-assets/RepoScope-Fedora-noarch.rpm
+
+      - name: Upload Fedora artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-fedora
+          path: release-assets/RepoScope-Fedora-noarch.rpm
+          if-no-files-found: error
+
+  build-macos:
+    name: Build macOS Disk Image (.dmg)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve version
+        run: |
+          ver="${APP_VERSION}"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            ver="${GITHUB_REF_NAME#v}"
+          elif [[ -n "${{ inputs.tag }}" ]]; then
+            ver="${{ inputs.tag }}"
+            ver="${ver#v}"
+          fi
+          echo "BUILD_VERSION=${ver}" >> "$GITHUB_ENV"
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python dependencies
+        run: |
+          python3 -m pip install --upgrade pip
+          python3 -m pip install -r desktop/requirements.txt pyinstaller
+
+      - name: Build macOS .app and .dmg
+        env:
+          VERSION: ${{ env.BUILD_VERSION }}
+        run: |
+          bash installers/macos/build-dmg.sh
+          ls -lh release-assets/RepoScope-macOS.dmg
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-macos
+          path: release-assets/RepoScope-macOS.dmg
+          if-no-files-found: error
+
+  publish-release:
+    name: Assemble SHA256SUMS & Publish GitHub Release
+    needs:
+      - build-windows
+      - build-debian
+      - build-arch
+      - build-fedora
+      - build-macos
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download all 5 desktop artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-staging
+          pattern: desktop-*
+          merge-multiple: true
+
+      - name: Build reproducible browser extension archives
+        run: |
+          python3 scripts/extension.py
+          cp downloads/RepoScope-extension.zip release-staging/
+          cp downloads/RepoScope-Firefox.zip release-staging/
+          cp stores/RepoScope-Opera.zip release-staging/
+
+      - name: Generate unified SHA256SUMS
+        run: |
+          set -euo pipefail
+          cd release-staging
+          LC_ALL=C sha256sum \
+            RepoScope-Setup-Windows-x64.exe \
+            RepoScope-Debian-Ubuntu-amd64.deb \
+            RepoScope-Arch-any.pkg.tar.zst \
+            RepoScope-Fedora-noarch.rpm \
+            RepoScope-macOS.dmg \
+            RepoScope-extension.zip \
+            RepoScope-Firefox.zip \
+            RepoScope-Opera.zip > SHA256SUMS
+          cat SHA256SUMS
+          sha256sum -c SHA256SUMS
+
+      - name: Upload combined release bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: reposcope-release-bundle
+          path: release-staging/*
+          if-no-files-found: error
+
+      - name: Publish to GitHub Releases
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            TAG="${GITHUB_REF_NAME}"
+          else
+            TAG="${{ inputs.tag }}"
+            TAG="${TAG:-v${APP_VERSION}}"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-staging/* --clobber
+          else
+            gh release create "$TAG" release-staging/* \
+              --title "RepoScope ${TAG}" \
+              --generate-notes
+          fi

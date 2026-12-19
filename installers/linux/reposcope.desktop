@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=RepoScope
+GenericName=GitHub Repository Analyzer
+GenericName[ru]=Анализатор GitHub-репозиториев
+Comment=Analyze GitHub repositories, health score, activity, and project quality
+Comment[ru]=Анализ GitHub-репозиториев: Health Score, активность, релизы и качество проекта
+Exec=/usr/bin/reposcope %u
+Icon=reposcope
+Terminal=false
+Categories=Development;Utility;
+Keywords=github;git;repository;analyzer;health;score;reposcope;
+StartupNotify=true
+StartupWMClass=reposcope

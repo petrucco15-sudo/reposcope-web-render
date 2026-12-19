@@ -1,0 +1,37 @@
+# Maintainer: RepoScope <reposcope@users.noreply.github.com>
+pkgname=reposcope
+pkgver=2.0.0
+pkgrel=1
+pkgdesc="GitHub Repository Analyzer desktop app (Health Score, activity, quality)"
+arch=('any')
+url="https://github.com/petrucco15-sudo/reposcope-web-render"
+license=('MIT')
+depends=('python' 'pyside6' 'python-requests' 'python-dotenv')
+optdepends=('hicolor-icon-theme: desktop icon theme support')
+source=("${pkgname}-${pkgver}.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+    cd "${srcdir}/${pkgname}-${pkgver}"
+
+    # Application files
+    install -d "${pkgdir}/usr/share/reposcope"
+    cp -a desktop/. "${pkgdir}/usr/share/reposcope/"
+
+    # Executable launcher
+    install -Dm755 "bin/reposcope" "${pkgdir}/usr/bin/reposcope"
+
+    # Desktop entry
+    install -Dm644 "share/reposcope.desktop" \
+        "${pkgdir}/usr/share/applications/reposcope.desktop"
+
+    # Icons (scalable SVG + 128x128 PNG)
+    install -Dm644 "desktop/assets/github-repository-analyzer-logo.svg" \
+        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/reposcope.svg"
+    install -Dm644 "share/reposcope-128.png" \
+        "${pkgdir}/usr/share/icons/hicolor/128x128/apps/reposcope.png"
+
+    # License
+    install -Dm644 "LICENSE" \
+        "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}

@@ -54,17 +54,14 @@ jobs:
         if: steps.check-e2e.outputs.exists == 'true'
         run: |
           set -euo pipefail
-          if [ ! -d node_modules/playwright ] && [ ! -d node_modules/playwright-core ]; then
-            npm install --no-save --ignore-scripts playwright@1.50.1
-          fi
-          if [ -x node_modules/.bin/playwright ]; then
-            ./node_modules/.bin/playwright install chromium --with-deps
-          else
-            ./node_modules/.bin/playwright-core install chromium --with-deps
-          fi
+          mkdir -p /tmp/pw
+          npm --prefix /tmp/pw install --no-audit --no-fund playwright@1.50.1
+          /tmp/pw/node_modules/.bin/playwright install chromium --with-deps
 
       - name: Run browser E2E tests
         if: steps.check-e2e.outputs.exists == 'true'
+        env:
+          NODE_PATH: /tmp/pw/node_modules
         run: |
           set -euo pipefail
           mkdir -p test-results/e2e

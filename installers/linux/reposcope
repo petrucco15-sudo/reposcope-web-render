@@ -1,0 +1,5 @@
+#!/bin/sh
+set -eu
+
+export PYTHONPATH="/usr/share/reposcope${PYTHONPATH:+:$PYTHONPATH}"
+exec /usr/bin/python3 /usr/share/reposcope/main.py "$@"

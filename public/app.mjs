@@ -3,6 +3,11 @@ import { analyze, listRepos, parseTarget } from "./github.mjs";
 import { ciLabel, testLabel, exportReportJson, initHistory } from "./history.mjs";
 import { initConnections } from "./connections.mjs";
 import { initAiPanel } from "./ai-panel.mjs";
+import { initTheme } from "./theme.mjs";
+import { initMotion, animateReport } from "./motion.mjs";
+
+initTheme();
+initMotion();
 
 const element = id => document.getElementById(id);
 const form = element("lookup");
@@ -308,6 +313,7 @@ function renderReport(report) {
     ? "Откройте репозиторий на GitHub, чтобы прочитать README."
     : report.hasReadme === false ? "README не найден." : "GitHub не предоставил README.");
   result.hidden = false;
+  animateReport(result);
 }
 
 async function loadProfilePage(signal) {

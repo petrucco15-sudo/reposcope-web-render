@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import worker from "../server/worker.mjs";
+import { ANALYSIS_MODES, reviewPrompt } from "../server/ai-prompts.mjs";
 import {codeContext} from "../public/github.mjs";
 
 const env = {CF_ACCOUNT_ID:"c".repeat(32),CF_AI_TOKEN:"cf-test",GROQ_API_KEY:"groq-test",OPENROUTER_API_KEY:"or-test"};
@@ -230,4 +231,78 @@ test("server supplies exact citations, preserving prose or nearby comments when 
     }
   }
   assert.equal(mock.mock.callCount(),4);
+});
+
+test("ANALYSIS_MODES and reviewPrompt support all 5 structured modes and safe fallback", () => {
+  assert.deepEqual(Object.keys(ANALYSIS_MODES), ["audit", "bugs", "architecture", "tests", "security"]);
+  const expected = {
+    audit: /## Вердикт и зрелость[\s\S]*## Что делает код[\s\S]*## Сильные стороны[\s\S]*## Риски и слабые места[\s\S]*## Приоритетные шаги/,
+    bugs: /баг|race conditions|файл:строка/i,
+    architecture: /Границы модулей[\s\S]*Поток данных/i,
+    tests: /Матрица тестов[\s\S]*failure paths/i,
+    security: /XSS\/SSRF[\s\S]*Риски безопасности/i,
+  };
+  const seen = new Set();
+  for (const [mode, pattern] of Object.entries(expected)) {
+    const prompt = reviewPrompt("gemma", false, mode);
+    assert.match(prompt, pattern, `mode ${mode} should include mode-specific instructions`);
+    assert.match(prompt, /недоверенные данные/);
+    seen.add(prompt);
+  }
+  assert.equal(seen.size, 5);
+  const auditPrompt = reviewPrompt("gemma", false, "audit");
+  for (const invalid of [undefined, null, "", "unknown", "__proto__", "constructor", 42]) {
+    assert.equal(reviewPrompt("gemma", false, invalid), auditPrompt);
+  }
+  assert.match(reviewPrompt("gemma", true, "security"), /строку определения целиком/);
+});
+
+test("/api/ai returns sanitized analyzedFiles and isolates response cache keys by mode", async t => {
+  let calls = 0;
+  const mock = t.mock.method(globalThis, "fetch", async () => {
+    calls++;
+    return Response.json({ choices: [{ message: { content: "Ответ #" + calls } }] });
+  });
+  const config = { CF_AI_TOKEN: "cf-mode-test", CF_ACCOUNT_ID: "d".repeat(32) };
+  const snippets = [
+    { path: "server/worker.mjs", text: "line1\nline2\nline3", startLine: 10, endLine: 12, partial: true },
+    { path: "server/ai-prompts.mjs", text: "export const x = 1;", startLine: 1, endLine: 1, partial: false },
+  ];
+  const baseBody = { model: "gemma", question: "Разбери модули", context: { ...context, snippets } };
+
+  const auditRes = await (await api({ ...baseBody, mode: "audit" }, config)).json();
+  assert.equal(auditRes.answer, "Ответ #1");
+  assert.deepEqual(auditRes.analyzedFiles, [
+    { path: "server/worker.mjs", startLine: 10, endLine: 12, partial: true },
+    { path: "server/ai-prompts.mjs", startLine: 1, endLine: 1, partial: false },
+  ]);
+  assert.equal(JSON.stringify(auditRes).includes("line1"), false);
+
+  // Same mode hits cache and still returns analyzedFiles
+  const auditCached = await (await api({ ...baseBody, mode: "audit" }, config)).json();
+  assert.equal(auditCached.cached, true);
+  assert.equal(auditCached.answer, "Ответ #1");
+  assert.deepEqual(auditCached.analyzedFiles, auditRes.analyzedFiles);
+  assert.equal(mock.mock.callCount(), 1);
+
+  // Unknown mode falls back to audit and shares audit cache
+  const fallbackCached = await (await api({ ...baseBody, mode: "nonexistent" }, config)).json();
+  assert.equal(fallbackCached.cached, true);
+  assert.equal(fallbackCached.answer, "Ответ #1");
+  assert.equal(mock.mock.callCount(), 1);
+
+  // Switching mode to "bugs" bypasses audit cache and sends bugs prompt
+  const bugsRes = await (await api({ ...baseBody, mode: "bugs" }, config)).json();
+  assert.equal(bugsRes.answer, "Ответ #2");
+  assert.equal(bugsRes.cached, undefined);
+  assert.deepEqual(bugsRes.analyzedFiles, auditRes.analyzedFiles);
+  assert.equal(mock.mock.callCount(), 2);
+  const bugsSystem = JSON.parse(mock.mock.calls[1].arguments[1].body).messages[0].content;
+  assert.match(bugsSystem, /race conditions/i);
+
+  // Repeating "bugs" hits bugs cache
+  const bugsCached = await (await api({ ...baseBody, mode: "bugs" }, config)).json();
+  assert.equal(bugsCached.cached, true);
+  assert.equal(bugsCached.answer, "Ответ #2");
+  assert.equal(mock.mock.callCount(), 2);
 });

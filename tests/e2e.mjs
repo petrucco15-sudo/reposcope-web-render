@@ -9,11 +9,18 @@ const baseUrl = (process.env.BASE_URL || "http://127.0.0.1:8787").replace(/\/+$/
 const artifactsDir = process.env.E2E_ARTIFACTS_DIR || "test-results/e2e";
 
 async function loadPlaywright() {
-  for (const name of ["playwright", "playwright-core"]) {
+  const candidates = ["playwright", "playwright-core"];
+  if (process.env.NODE_PATH) {
+    for (const dir of process.env.NODE_PATH.split(path.delimiter).filter(Boolean)) {
+      candidates.push(path.join(dir, "playwright", "index.mjs"));
+      candidates.push(path.join(dir, "playwright", "index.js"));
+    }
+  }
+  for (const name of candidates) {
     try {
       return await import(name);
     } catch {
-      // Try next package name.
+      // Try next package path.
     }
   }
   throw new Error("Playwright is not installed. Run: npm install --no-save playwright && npx playwright install chromium");
@@ -91,9 +98,17 @@ try {
       await firstFaq.locator("summary").click();
       assert.equal(await firstFaq.getAttribute("open"), null, `[${label}] FAQ failed to close`);
 
-      // Desktop downloads point to GitHub Releases
+      // Light/dark theme toggle works cleanly
+      const toggle = page.locator("#theme-toggle");
+      const beforeTheme = await page.evaluate(() => document.documentElement.dataset.theme || "dark");
+      await toggle.click();
+      const afterTheme = await page.evaluate(() => document.documentElement.dataset.theme);
+      assert.notEqual(afterTheme, beforeTheme, `[${label}] Theme toggle did not change data-theme`);
+      await toggle.click();
+
+      // Desktop downloads point to GitHub Releases (5 OSes)
       const releaseLinks = await page.locator('#downloads a[href*="releases/latest/download/"]').count();
-      assert.ok(releaseLinks >= 3, `[${label}] Expected 3 GitHub Releases links in #downloads, got ${releaseLinks}`);
+      assert.ok(releaseLinks >= 5, `[${label}] Expected 5 GitHub Releases links in #downloads, got ${releaseLinks}`);
     });
     console.log(`OK — ${label}`);
   }

@@ -9,6 +9,8 @@
   <link rel="canonical" href="__SITE_ROOT__">
   <link rel="icon" href="/brand.svg">
   <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/theme-light.css">
+  <link rel="stylesheet" href="/animations.css">
   <script type="module" src="/home.mjs"></script>
 </head>
 <body id="top">
@@ -97,16 +99,16 @@
           </div>
         </div>
         <div id="formula" hidden>
-          <p>У Vite успешно завершились 4 из 5 последних запусков GitHub Actions в основной ветке. За это проект получил 16 из 20 баллов. Остальные критерии дали максимум.</p>
-          <dl><div><dt>Активность</dt><dd>25 / 25</dd></div><div><dt>GitHub Actions</dt><dd>16 / 20</dd></div><div><dt>Файлы тестов</dt><dd>15 / 15</dd></div><div><dt>Участники, релизы, README и лицензия</dt><dd>40 / 40</dd></div></dl>
+          <p>По жёсткой методике <code>web-3</code>: у Vite успешно завершились 4 из 5 запусков GitHub Actions в основной ветке (20 из 25 баллов), остальные критерии набрали максимум.</p>
+          <dl><div><dt>Активность (≤14 дн.)</dt><dd>25 / 25</dd></div><div><dt>GitHub Actions</dt><dd>20 / 25</dd></div><div><dt>Файлы тестов (≥3)</dt><dd>15 / 15</dd></div><div><dt>Участники, релизы, README и лицензия</dt><dd>35 / 35</dd></div></dl>
         </div>
       </section>
     </div>
     <section class="reading" aria-labelledby="reading-title">
       <div>
-        <h2 id="reading-title">Что значит 96 из 100?</h2>
-        <p>Health Score — оценка поддержки проекта. До 25 баллов даёт активность, до 20 — результаты GitHub Actions, до 15 — наличие файлов тестов. Ещё по 10 можно получить за участников, релизы, README и лицензию.</p>
-        <p>В примере с Vite четыре проверки из пяти прошли успешно. Одна завершилась ошибкой, поэтому проект потерял четыре балла.</p>
+        <h2 id="reading-title">Как работает жёсткая оценка?</h2>
+        <p>Health Score (<code>web-3</code>) — строгая оценка сопровождения проекта: до 25 баллов за свежие коммиты (≤14 дн., старше года — 0 и потолок 55), до 25 за GitHub Actions (отсутствие CI даёт 0, упавший последний запуск штрафуется), до 15 за файлы тестов (максимум от 3 файлов), до 10 за участников (от 10) и свежие релизы, до 8 за подробный README и 7 за лицензию.</p>
+        <p>В примере с Vite четыре проверки из пяти прошли успешно — потеря в CI сразу отражается в итоговом балле.</p>
       </div>
       <figure class="runs">
         <figcaption><span>GitHub Actions</span><span>vitejs/vite · пример данных</span></figcaption>
@@ -157,44 +159,58 @@
         <details>
           <summary>Откуда берутся данные и где хранится история?</summary>
           <p>Сервис запрашивает открытые данные через GitHub REST API. Для графика он берёт до 100 последних коммитов основной ветки. У активного проекта эта выборка может охватывать меньше 21 дня.</p>
-          <p>До 20 последних сводок сохраняются в этом браузере. В разделе «История и сравнение» их можно удалить. Чтобы сохранить отдельный отчёт на компьютере, нажмите «Скачать JSON».</p>
+          <p>До 50 последних сводок сохраняются в этом браузере с поиском, избранным и сравнением до 3 проектов. В разделе «История и сравнение» их можно удалить или экспортировать в Markdown/JSON.</p>
         </details>
         <details>
           <summary>Можно ли доверять высокой оценке?</summary>
           <p>Высокий балл говорит о признаках поддержки. Он не гарантирует безопасность кода или совместимость с вашим проектом. RepoScope ищет тесты по именам файлов и показывает результаты проверок с GitHub. Сам сервис код репозитория не запускает.</p>
-          <p>Если GitHub вернул не все сведения, рядом с оценкой указана полнота анализа. При полноте ниже 60% и для архивных проектов итоговый балл не выводится.</p>
+          <p>Если GitHub вернул не все сведения, рядом с оценкой указана полнота анализа. При полноте ниже 70% и для архивных проектов итоговый балл не выводится.</p>
         </details>
       </div>
     </section>
     <section class="product" id="downloads" aria-labelledby="download-title">
       <div class="product-copy"><h2 id="download-title">RepoScope для компьютера</h2>
       <p class="muted">Настройте критерии оценки под свой проект и проверьте его зависимости.</p>
-      <p class="muted">Настольные архивы размещены на <a href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a>. Сборки для Windows, Ubuntu и Arch обновляются отдельно от веб-версии и используют собственную формулу Health Score — сравнивайте баллы в рамках одной версии.</p></div>
+      <p class="muted">Нативные установщики для Windows, Debian/Ubuntu, Arch, Fedora и macOS размещены на <a href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a> и собираются автоматически с проверкой <code>SHA256SUMS</code>.</p></div>
       <div class="platforms">
-        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Windows-x64.zip" target="_blank" rel="noopener noreferrer" aria-label="Скачать для Windows с GitHub Releases, 10 / 11 · x64, ZIP · 67,7 МБ">
+        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Setup-Windows-x64.exe" target="_blank" rel="noopener noreferrer" aria-label="Скачать установщик для Windows с GitHub Releases, 10 / 11 · x64, EXE">
           <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5 11 3.7v7.6H2zm10.4-1.5L23 2v9.3H12.4zM2 12.7h9v7.6L2 19zm10.4 0H23V22l-10.6-1.5z"/></svg>
-          <div><h3>Windows</h3><span>10 / 11 · x64 · GitHub Releases</span></div>
-          <span class="download-size">ZIP · 67,7 МБ</span>
+          <div><h3>Windows</h3><span>10 / 11 · x64 · Установщик Inno Setup</span></div>
+          <span class="download-size">EXE</span>
           <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
         </a>
-        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Ubuntu-26.04-x86_64.tar.gz" target="_blank" rel="noopener noreferrer" aria-label="Скачать для Ubuntu с GitHub Releases, 26.04 · x86_64, TAR.GZ · 75,5 МБ">
+        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Debian-Ubuntu-amd64.deb" target="_blank" rel="noopener noreferrer" aria-label="Скачать пакет для Debian и Ubuntu с GitHub Releases, DEB">
           <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><g transform="translate(12 12)"><g transform="rotate(0)"><circle cx="-9.5" r="2.35"/><path d="M-6.2-3.1A7 7 0 0 1 3-6.3" fill="none" stroke="currentColor" stroke-width="3.2"/></g><g transform="rotate(120)"><circle cx="-9.5" r="2.35"/><path d="M-6.2-3.1A7 7 0 0 1 3-6.3" fill="none" stroke="currentColor" stroke-width="3.2"/></g><g transform="rotate(240)"><circle cx="-9.5" r="2.35"/><path d="M-6.2-3.1A7 7 0 0 1 3-6.3" fill="none" stroke="currentColor" stroke-width="3.2"/></g></g></svg>
-          <div><h3>Ubuntu</h3><span>26.04 · x86_64 · GitHub Releases</span></div>
-          <span class="download-size">TAR.GZ · 75,5 МБ</span>
+          <div><h3>Debian / Ubuntu</h3><span>Debian · Ubuntu · Mint · apt-пакет</span></div>
+          <span class="download-size">DEB</span>
           <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
         </a>
-        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Arch.tar.gz" target="_blank" rel="noopener noreferrer" aria-label="Скачать для Arch Linux с GitHub Releases, x86_64 · makepkg, TAR.GZ · 2,6 МБ">
+        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Arch-any.pkg.tar.zst" target="_blank" rel="noopener noreferrer" aria-label="Скачать пакет для Arch Linux с GitHub Releases, pacman">
           <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 8 9l2.7 2L7.5 10 1 23q4-2.6 8.3-3.4C8.4 12 15.6 12 14.7 19.6Q19 20.4 23 23l-3.4-6.5-3-2.5 2.4 1z"/></svg>
-          <div><h3>Arch Linux</h3><span>x86_64 · makepkg · GitHub Releases</span></div>
-          <span class="download-size">TAR.GZ · 2,6 МБ</span>
+          <div><h3>Arch Linux</h3><span>Arch · CachyOS · Manjaro · pacman</span></div>
+          <span class="download-size">PKG.TAR.ZST</span>
+          <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        </a>
+        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Fedora-noarch.rpm" target="_blank" rel="noopener noreferrer" aria-label="Скачать пакет для Fedora с GitHub Releases, RPM">
+          <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 15.5V9.5a2.5 2.5 0 0 1 5 0M9.5 12.5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+          <div><h3>Fedora</h3><span>Fedora · Nobara · RHEL · dnf-пакет</span></div>
+          <span class="download-size">RPM</span>
+          <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+        </a>
+        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-macOS.dmg" target="_blank" rel="noopener noreferrer" aria-label="Скачать образ для macOS с GitHub Releases, DMG">
+          <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.1 1.7-3.1 1.8-3.2-1-1.4-2.5-1.6-3.1-1.7-1.3-.1-2.6.8-3.2.8-.7 0-1.7-.8-2.8-.8-1.5 0-2.8.8-3.6 2.2-1.5 2.7-.4 6.6 1.1 8.8.7 1 1.6 2.2 2.7 2.2 1.1 0 1.5-.7 2.8-.7 1.3 0 1.7.7 2.8.7 1.2 0 1.9-1 2.6-2.1.8-1.2 1.2-2.4 1.2-2.5 0-.1-2.3-.9-2.3-3.7zM14.3 6.2c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 2-.5 2.5-1.2z"/></svg>
+          <div><h3>macOS</h3><span>Apple Silicon &amp; Intel · Образ приложения</span></div>
+          <span class="download-size">DMG</span>
           <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
         </a>
       </div>
       <div class="guide"><details><summary>Как установить приложение</summary>
-        <p>Windows — распакуйте всю папку и запустите <code>RepoScope.exe</code>.</p>
-        <p>Ubuntu — распакуйте архив, откройте папку в терминале и выполните <code>./RepoScope</code>.</p>
-        <p>Arch Linux — распакуйте архив и в папке RepoScope-Arch выполните <code>makepkg -si</code>. Для запуска введите <code>reposcope</code>.</p>
-        <p>Архивы и их контрольные суммы <code>SHA256SUMS</code> публикуются на GitHub Releases. В настольных сборках и на сайте используются разные формулы Health Score — сравнивайте оценки в рамках одной версии.</p>
+        <p><strong>Windows:</strong> запустите <code>RepoScope-Setup-Windows-x64.exe</code> (или скрипт <code>installers/windows/install.ps1</code>) — мастер установит приложение, ярлыки и деинсталлятор.</p>
+        <p><strong>Debian / Ubuntu:</strong> выполните <code>sudo apt install ./RepoScope-Debian-Ubuntu-amd64.deb</code>.</p>
+        <p><strong>Arch Linux:</strong> выполните <code>sudo pacman -U RepoScope-Arch-any.pkg.tar.zst</code>.</p>
+        <p><strong>Fedora:</strong> выполните <code>sudo dnf install ./RepoScope-Fedora-noarch.rpm</code>.</p>
+        <p><strong>macOS:</strong> откройте <code>RepoScope-macOS.dmg</code> и перетащите <code>RepoScope.app</code> в папку <code>Applications</code>.</p>
+        <p><strong>Автоустановка (Linux / macOS):</strong> скрипт <code>installers/install.sh</code> сам определит дистрибутив и проверит <code>SHA256SUMS</code>.</p>
       </details><a href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a></div>
     </section>
     <section class="product extension" id="extension" aria-labelledby="ext-title">
