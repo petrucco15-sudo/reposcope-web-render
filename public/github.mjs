@@ -203,10 +203,38 @@ function findAI(text) {
   return aiTerms.exec(text.replace(/[‐‑‒–—−]/g, "-").replace(/[\u00a0\u202f]/g, " "));
 }
 
+const aiNegation = /(?<![\p{L}\p{N}])(?:без\s+(?:использования\s+|применения\s+|помощи\s+)?(?:ии|ai|нейро\w*|гпт|gpt|chatgpt|llm|ллм)|не\s+использует(?:ся)?\s+(?:ии|ai|нейро\w*|llm)|no\s+ai(?:\s+used)?|without\s+(?:any\s+)?ai|ai[- ]?free|written\s+by\s+hand|hand[- ]?coded|написан[аоы]?\s+вручную|сделан[аоы]?\s+вручную|ручками)(?![\p{L}\p{N}])/iu;
+const aiVibeSlop = /(?<![\p{L}\p{N}])(?:нейрослоп\w*|ии[- ]?слоп\w*|(?:за|на|по|с|про)?вайб[- ]?код(?:инг\w*|ер\w*|ить|ил[аио]?|им|ишь|ит|ят|ю|ено|ен[аы]?|енн[а-яё]+)?|vibe[- ]?cod(?:e|ing|er|ed)|ai[- ]?slop)(?![\p{L}\p{N}])/iu;
+const aiUsageCue = /(?<![\p{L}\p{N}])(?:написан[аоы]?|сделан[аоы]?|создан[аоы]?|сгенерирован[аоы]?|разработан[аоы]?|построен[аоы]?|собран[аоы]?|помог[а-яё]*|использует(?:ся)?|используем|применяет(?:ся)?|работает\s+на|на\s+основе|на\s+базе|при\s+помощи|с\s+помощью|через|built\s+(?:with|by|using|in)|made\s+(?:with|by|using)|created\s+(?:with|by|using)|generated\s+(?:with|by|using)|written\s+(?:with|by|using)|developed\s+(?:with|by|using)|coded\s+(?:with|by|using)|powered\s+by|uses|using|assisted\s+by|co[- ]authored[- ]by)(?![\p{L}\p{N}])/iu;
+const aiForTarget = /(?<![\p{L}\p{N}])(?:для\s+(?:ии|ai|нейро\w*|llm|chatgpt|гпт|claude|gemini)|for\s+(?:ai|llms?|chatgpt|openai|claude|gemini)|(?:api|sdk|client|wrapper|proxy|клиент|об[её]ртк\w*|прокси)\s+(?:для|for)\s+)/iu;
+
+function findAIUsageInReadme(readme) {
+  // Split original text into sentences/lines so negation or "for AI" in one place doesn't mask real usage elsewhere.
+  const segments = String(readme ?? "").split(/(?:\r?\n|[.!?]+(?:\s+|$))/);
+  for (const segment of segments) {
+    const raw = segment.trim();
+    if (!raw) continue;
+    const norm = raw.replace(/[‐‑‒–—−]/g, "-").replace(/[\u00a0\u202f]/g, " ");
+    if (aiNegation.test(norm)) continue;
+    const vibe = aiVibeSlop.exec(norm);
+    if (vibe) return raw.slice(vibe.index, vibe.index + vibe[0].length);
+    const match = aiTerms.exec(norm);
+    if (!match) continue;
+    // Require explicit self-usage or AI-authorship context, and skip "written for AI" / API wrapper descriptions.
+    if (aiForTarget.test(norm) && !/(?:built|made|created|generated|written|developed|coded)\s+(?:with|by)|написан|сделан|создан|сгенерирован/iu.test(norm)) {
+      continue;
+    }
+    if (aiUsageCue.test(norm)) {
+      return raw.slice(match.index, match.index + match[0].length);
+    }
+  }
+  return null;
+}
+
 export function aiMentions(readme, contributors) {
   const sources = [];
-  const match = findAI(readme);
-  if (match) sources.push("README · " + readme.slice(match.index, match.index + Math.min(match[0].length, 60)));
+  const readmeHit = findAIUsageInReadme(readme);
+  if (readmeHit) sources.push("README · " + readmeHit.slice(0, 60));
   for (const user of contributors ?? []) {
     const name = [user.login, user.name].find(value =>
       typeof value === "string" && (aiAccount.test(value) || findAI(value)));
