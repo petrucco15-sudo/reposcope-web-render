@@ -286,14 +286,69 @@ function renderReport(report) {
   renderChecks(report);
   showActivity(report);
   renderLanguages(report.languages);
-  const contributorTotal = report.contributors?.length ?? 0;
-  element("contributors-heading").textContent = contributorTotal > 5
-    ? "Участники · топ-5 из " + (contributorTotal >= 100 ? "100+" : contributorTotal)
+  const allContributors = Array.isArray(report.contributors) ? report.contributors : [];
+  const contributorTotal = allContributors.length;
+  element("contributors-heading").textContent = contributorTotal
+    ? "Участники · " + (contributorTotal >= 100 ? "100+" : contributorTotal)
     : "Участники";
-  renderRows("contributors", (report.contributors ?? []).slice(0, 5).map(user => [
-    user.login ? githubLink(user.login, "https://github.com/" + encodeURIComponent(user.login)) : textNode("span", user.name ?? "Без имени"),
-    textNode("span", formatNumber(user.contributions) + " комм."),
-  ]), report.contributors ? "Нет данных об участниках." : "GitHub не предоставил список участников.");
+  const buildContributorRow = user => {
+    const label = user.login || user.name || "Без имени";
+    const person = document.createElement("span");
+    person.className = "contributor-person";
+    let safeAvatar = null;
+    if (typeof user.avatar_url === "string" && user.avatar_url.startsWith("https://avatars.githubusercontent.com/")) {
+      safeAvatar = user.avatar_url;
+    }
+    if (safeAvatar) {
+      const img = document.createElement("img");
+      img.className = "contributor-avatar";
+      img.src = safeAvatar;
+      img.alt = "";
+      img.setAttribute?.("width", "28");
+      img.setAttribute?.("height", "28");
+      img.setAttribute?.("loading", "lazy");
+      img.setAttribute?.("referrerpolicy", "no-referrer");
+      person.append(img);
+    } else {
+      const fallback = textNode("span", label.slice(0, 1).toUpperCase());
+      fallback.className = "contributor-avatar contributor-fallback";
+      fallback.setAttribute?.("aria-hidden", "true");
+      person.append(fallback);
+    }
+    const nameNode = user.login
+      ? githubLink(user.login, "https://github.com/" + encodeURIComponent(user.login))
+      : textNode("span", user.name ?? "Без имени");
+    person.append(nameNode);
+    return [person, textNode("span", formatNumber(user.contributions) + " комм.")];
+  };
+  let showAllContributors = false;
+  let contribToggle = element("contributors-toggle");
+  const drawContributors = () => {
+    const slice = showAllContributors ? allContributors : allContributors.slice(0, 6);
+    renderRows("contributors", slice.map(buildContributorRow),
+      report.contributors ? "Нет данных об участниках." : "GitHub не предоставил список участников.");
+    if (contribToggle) {
+      contribToggle.hidden = contributorTotal <= 6;
+      contribToggle.textContent = showAllContributors
+        ? "Свернуть"
+        : "Показать всех (" + (contributorTotal >= 100 ? "100+" : contributorTotal) + ")";
+    }
+  };
+  if (!contribToggle && element("contributors")?.after) {
+    contribToggle = button("", () => {
+      showAllContributors = !showAllContributors;
+      drawContributors();
+    });
+    contribToggle.id = "contributors-toggle";
+    contribToggle.className = "outline";
+    element("contributors").after(contribToggle);
+  } else if (contribToggle) {
+    contribToggle.onclick = () => {
+      showAllContributors = !showAllContributors;
+      drawContributors();
+    };
+  }
+  drawContributors();
   renderRows("releases", (report.releases ?? []).map(release => [
     githubLink(release.name || release.tag_name, "https://github.com/" + repo.full_name +
       "/releases/tag/" + encodeURIComponent(release.tag_name)),

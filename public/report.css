@@ -799,6 +799,35 @@ body.workspace {
 #chat-start { margin-top: .85rem; }
 
 /* Quick Prompt Chips (AI Review + AI Chat) */
+.contributor-person {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  min-width: 0;
+}
+.contributor-avatar {
+  width: 1.75rem;
+  height: 1.75rem;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+  border: 1px solid var(--border);
+  background: var(--surface);
+}
+.contributor-fallback {
+  display: inline-grid;
+  place-items: center;
+  font-size: .78rem;
+  font-weight: 700;
+  color: var(--blue);
+}
+#contributors-toggle {
+  margin-top: .7rem;
+  width: 100%;
+  min-height: 2.2rem;
+  padding: .35rem .75rem;
+  font-size: .84rem;
+}
 #retry-analysis {
   margin-left: .5rem;
   min-height: 2.2rem;

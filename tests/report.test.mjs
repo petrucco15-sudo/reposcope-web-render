@@ -43,7 +43,7 @@ global.fetch=async (url,options)=>{
  if(url.includes("/search"))body={incomplete_results:false,total_count:20};
  if(url.includes("/git/"))body={tree:[{type:"blob",path:"tests/test_hello.py"}]};
  if(url.includes("/actions"))body={workflow_runs:[{id:12,status:"completed",conclusion:"failure"}]};
- if(url.includes("/readme"))body={encoding:"base64",content:name==="a/b"?btoa("Claude Code"):"QUJD"};
+ if(url.includes("/readme"))body={encoding:"base64",content:name==="a/b"?btoa("Built with Claude Code"):"QUJD"};
  if(url.includes("/languages"))body={Python:20};
  if(url.includes("/contributors?"))body=[];
  if(url.includes("/releases?"))body=[{tag_name:"v1",published_at:"2026-01-15T12:00:00Z"}];
