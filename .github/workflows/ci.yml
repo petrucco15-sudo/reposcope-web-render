@@ -1,0 +1,129 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - extension-release
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build, Unit Tests & Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Verify reproducible extension archives
+        run: |
+          set -euo pipefail
+          tmp_dir="$(mktemp -d)"
+          trap 'cp "$tmp_dir/RepoScope-extension.zip" downloads/RepoScope-extension.zip && cp "$tmp_dir/RepoScope-Firefox.zip" downloads/RepoScope-Firefox.zip && cp "$tmp_dir/RepoScope-Opera.zip" stores/RepoScope-Opera.zip && rm -rf "$tmp_dir"' EXIT
+          cp downloads/RepoScope-extension.zip "$tmp_dir/RepoScope-extension.zip"
+          cp downloads/RepoScope-Firefox.zip "$tmp_dir/RepoScope-Firefox.zip"
+          cp stores/RepoScope-Opera.zip "$tmp_dir/RepoScope-Opera.zip"
+          python3 scripts/extension.py
+          sha256sum downloads/RepoScope-extension.zip downloads/RepoScope-Firefox.zip stores/RepoScope-Opera.zip > "$tmp_dir/run1.sha256"
+          python3 scripts/extension.py
+          sha256sum downloads/RepoScope-extension.zip downloads/RepoScope-Firefox.zip stores/RepoScope-Opera.zip > "$tmp_dir/run2.sha256"
+          diff -u "$tmp_dir/run1.sha256" "$tmp_dir/run2.sha256"
+          python3 -c '
+          import json, zipfile
+          for name in ("downloads/RepoScope-extension.zip", "downloads/RepoScope-Firefox.zip", "stores/RepoScope-Opera.zip"):
+              with zipfile.ZipFile(name) as zf:
+                  assert zf.testzip() is None, f"Corrupt archive: {name}"
+                  manifest = json.loads(zf.read("manifest.json"))
+                  assert manifest["manifest_version"] == 3, name
+                  assert all(info.date_time == (2026, 1, 1, 0, 0, 0) for info in zf.infolist()), name
+          '
+
+      - name: Build application
+        run: npm run build
+
+      - name: Check built server syntax
+        run: node --check dist/server/index.js
+
+      - name: Run unit and regression tests
+        run: npm test
+
+      - name: Run in-process smoke test
+        env:
+          SMOKE_IN_PROCESS: "1"
+        run: npm run smoke
+
+      - name: Run live localhost HTTP smoke test
+        run: |
+          set -euo pipefail
+          PORT=8787 node scripts/serve.mjs &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:8787/api/health >/dev/null 2>&1; then
+              break
+            fi
+            if ! kill -0 "$server_pid" 2>/dev/null; then
+              echo "Local server exited unexpectedly" >&2
+              exit 1
+            fi
+            sleep 0.25
+          done
+          curl -fsS http://127.0.0.1:8787/api/health >/dev/null
+          BASE_URL=http://127.0.0.1:8787 npm run smoke
+
+  valkey-integration:
+    name: Valkey Quota Integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Valkey or Redis server
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends valkey-server || \
+            sudo apt-get install -y --no-install-recommends redis-server
+
+      - name: Run Valkey quota integration tests
+        run: |
+          set -euo pipefail
+          valkey_bin="$(command -v valkey-server || command -v redis-server)"
+          test -x "$valkey_bin"
+          "$valkey_bin" --version
+          VALKEY_SERVER="$valkey_bin" node --test --test-reporter=spec tests/quota.test.mjs

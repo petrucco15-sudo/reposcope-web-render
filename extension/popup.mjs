@@ -45,6 +45,40 @@ function statCell(label, value) {
   return cell;
 }
 
+function queryActiveTab() {
+  const query = { active: true, currentWindow: true };
+  if (globalThis.browser?.tabs?.query) {
+    return globalThis.browser.tabs.query(query);
+  }
+  const chromeApi = globalThis.chrome;
+  if (!chromeApi?.tabs?.query) return Promise.resolve([]);
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const finish = tabs => {
+      if (settled) return;
+      settled = true;
+      const err = chromeApi.runtime?.lastError;
+      if (err) reject(new Error(err.message || String(err)));
+      else resolve(Array.isArray(tabs) ? tabs : []);
+    };
+    try {
+      const result = chromeApi.tabs.query(query);
+      if (result && typeof result.then === "function") {
+        result.then(finish, err => {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        });
+        return;
+      }
+    } catch {
+      // Fallback to callback API on callback-only Chromium/Opera wrappers.
+    }
+    chromeApi.tabs.query(query, finish);
+  });
+}
+
 function setStatus(text, tone = "") {
   status.textContent = text;
   status.className = tone ? "tone-" + tone : "";
@@ -59,7 +93,7 @@ async function check() {
   refresh.disabled = true;
   setStatus("Получаем данные GitHub…");
   try {
-    const [tab] = await (globalThis.browser ?? globalThis.chrome).tabs.query({ active: true, currentWindow: true });
+    const [tab] = await queryActiveTab();
     if (runId !== activeRun) return;
     const target = activeRepository(tab?.url, parseTarget);
     if (!target) {
@@ -142,8 +176,8 @@ async function check() {
     if (runId !== activeRun) return;
     skeleton.hidden = true;
     setStatus(
-      error.name === "TimeoutError" ? "GitHub не ответил вовремя." :
-        error.status ? error.message : "Не удалось прочитать вкладку или подключиться к GitHub.",
+      error?.name === "TimeoutError" ? "GitHub не ответил вовремя." :
+        error?.status ? error.message : "Не удалось прочитать вкладку или подключиться к GitHub.",
       "error"
     );
     retry.hidden = false;

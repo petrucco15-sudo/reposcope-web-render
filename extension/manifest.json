@@ -3,10 +3,28 @@
   "name": "RepoScope",
   "description": "Оценка публичного репозитория GitHub, признаки тестов и результаты GitHub Actions по нажатию на значок.",
   "version": "0.2.3",
-  "content_security_policy": {"extension_pages": "default-src 'self'; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"},
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
+  },
   "minimum_chrome_version": "116",
   "permissions": ["activeTab"],
   "host_permissions": ["https://api.github.com/*"],
-  "icons": {"128":"icon.png"},
-  "action": {"default_title":"Проверить в RepoScope", "default_popup":"popup.html"}
+  "icons": {
+    "16": "icon-16.png",
+    "32": "icon-32.png",
+    "48": "icon-48.png",
+    "64": "icon-64.png",
+    "128": "icon.png"
+  },
+  "action": {
+    "default_title": "Проверить в RepoScope",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icon-16.png",
+      "32": "icon-32.png",
+      "48": "icon-48.png",
+      "64": "icon-64.png",
+      "128": "icon.png"
+    }
+  }
 }

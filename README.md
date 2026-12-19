@@ -6,6 +6,33 @@ RepoScope помогает оценить публичный или приват
 
 [Открыть анализатор](https://reposcope-5z6p.onrender.com/analyzer) · [Скачать приложение](https://reposcope-5z6p.onrender.com/#downloads) · [Скачать расширение](https://reposcope-5z6p.onrender.com/#extension)
 
+## Версии и распространение
+
+| Компонент | Версия | Где размещён | Формула Health Score |
+| --- | --- | --- | --- |
+| Веб-версия (Render) | актуальная (`main`) | [reposcope-5z6p.onrender.com](https://reposcope-5z6p.onrender.com/) | `web-2` (`public/github.mjs`) |
+| Расширение (Chrome, Edge, Firefox) | `0.2.3` | `downloads/RepoScope-extension.zip`, `downloads/RepoScope-Firefox.zip` | `web-2` (`public/github.mjs`) |
+| Расширение (Opera / материалы магазинов) | `0.2.3` | `stores/` | `web-2` (`public/github.mjs`) |
+| Настольное приложение (Windows x64, Ubuntu 26.04 x86_64, Arch `1.0.0-2`) | отдельные выпуски | [GitHub Releases](https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest) | собственная формула настольных сборок |
+
+## Публикация настольных релизов (GitHub Releases)
+
+Крупные настольные архивы (~140 МБ) не хранятся в `downloads/` и раздаются через [GitHub Releases](https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest). Локальные копии для загрузки в релиз находятся в папке `release-assets/`. Если клиент обращается по старому пути `/downloads/<desktop-archive>`, сервер возвращает редирект `302` на GitHub Releases (базовый URL можно переопределить переменной `RELEASES_URL`).
+
+Проверка артефактов, расчёт `release-assets/SHA256SUMS` и печать команды `gh release create` без сетевых запросов (`--dry-run` по умолчанию):
+
+```sh
+node scripts/release.mjs
+```
+
+Публикация релиза через GitHub CLI (`gh`):
+
+```sh
+node scripts/release.mjs --publish
+```
+
+При необходимости можно указать свой тег и заголовок: `node scripts/release.mjs --publish --tag v0.2.3 --title "RepoScope v0.2.3"`. Если `gh` не установлен, скрипт выведет пошаговый чеклист для ручной загрузки файлов на GitHub Releases.
+
 ## Лимиты GitHub
 
 Гости запрашивают публичные данные напрямую из браузера. GitHub учитывает анонимные обращения по внешнему IP, поэтому пользователи одной сети могут делить лимит. После входа сайт использует токен GitHub App текущего пользователя для анализа, списка проектов и выборки кода. При ошибке общего резерва нет. Путь `/api/github/` отключён. Сервер не использует токен владельца сайта для чужих отчётов.
@@ -38,7 +65,7 @@ Node.js 22 или новее. Внешних зависимостей для в�
     node scripts/build.mjs
     node scripts/serve.mjs
 
-Адрес для локального запуска — http://127.0.0.1:8787. Для Render Free используются `npm ci --ignore-scripts && npm run build` и npm start. Проверка готовности — /api/health. Для своего домена настройте Custom Domains в Render, затем задайте SITE_URL и пересоберите сервис. Готовая конфигурация находится в render.yaml. Файлы downloads должны оставаться в корне репозитория. При обновлении сборок запускайте node scripts/checksums.mjs.
+Адрес для локального запуска — http://127.0.0.1:8787. Для Render Free используются `npm ci --ignore-scripts && npm run build` и npm start. Проверка готовности — /api/health. Для своего домена настройте Custom Domains в Render, затем задайте SITE_URL и пересоберите сервис. Готовая конфигурация находится в render.yaml. В папке `downloads/` хранятся компактные архивы расширений и `SHA256SUMS`; настольные сборки публикуются на GitHub Releases. При обновлении архивов в `downloads/` запускайте `node scripts/checksums.mjs`.
 
 ## Что проверяет сайт
 
@@ -78,9 +105,11 @@ python3 scripts/extension.py
 node scripts/checksums.mjs
 ```
 
-В [stores](stores/) лежат материалы версии 0.2.2. Скрипт выше не обновляет их автоматически.
+В [stores](stores/) лежат актуальные материалы версии `0.2.3`, которые автоматически пересобираются и проверяются скриптом `scripts/extension.py`:
 
-- [Исходники для проверки Mozilla](stores/RepoScope-Firefox-source-0.2.2.zip) содержат инструкцию по воспроизведению сборки. В магазин загружают ZIP расширения, а этот архив прикладывают отдельно как исходный код.
+- [Исходники для проверки Mozilla](stores/RepoScope-Firefox-source-0.2.3.zip) содержат инструкцию по воспроизведению сборки. В магазин загружают ZIP расширения, а этот архив прикладывают отдельно как исходный код.
+- [Пакет для Opera Add-ons](stores/RepoScope-Opera.zip).
+- [Пошаговая инструкция публикации](stores/PUBLISHING.md) для Firefox AMO, Chrome Web Store и Opera Add-ons.
 - [Описание, политика конфиденциальности и заметки для модераторов](stores/Listing.txt).
 - [Значок 128 × 128](extension/icon.png).
 

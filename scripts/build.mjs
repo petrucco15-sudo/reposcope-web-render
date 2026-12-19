@@ -17,6 +17,9 @@ const files = [
   ["index.html", "text/html; charset=utf-8"],
   ["style.css", "text/css; charset=utf-8"],
   ["markdown.mjs", "text/javascript; charset=utf-8"],
+  ["history.mjs", "text/javascript; charset=utf-8"],
+  ["connections.mjs", "text/javascript; charset=utf-8"],
+  ["ai-panel.mjs", "text/javascript; charset=utf-8"],
   ["app.mjs", "text/javascript; charset=utf-8"],
   ["github.mjs", "text/javascript; charset=utf-8"],
   ["icon.png", "image/png", true],
@@ -65,12 +68,19 @@ for (const [file, type, content] of [
 }
 assets["/analyzer"] = assets["/analyzer.html"];
 assets["/"] = assets["/index.html"];
+const IMPORT_RE = /^[ \t]*import\s+(?:(?:[\w$*,\s{}]+?)\s+from\s+)?["'][^"'\r\n]+["']\s*;?[ \t]*(?:\r?\n|$)/gm;
 const worker = await readFile("server/worker.mjs", "utf8");
-await writeFile("dist/server/index.js", "const assets = " + JSON.stringify(assets) + ";\n\n" + worker);
+const workerImports = [];
+const workerBody = worker.replace(IMPORT_RE, line => {
+  workerImports.push(line.replace(/(from\s+["'])\.\/([^"'\r\n]+["'])/, "$1../../server/$2").trimEnd());
+  return "";
+}).trimStart();
+const builtWorker = (workerImports.length ? workerImports.join("\n") + "\n\n" : "") +
+  "const assets = " + JSON.stringify(assets) + ";\n\n" + workerBody;
+await writeFile("dist/server/index.js", builtWorker);
 
 // A portable preview in the distribution archive, alongside the downloads folder.
 // Embed modules so that opening a local HTML file does not require an HTTP server.
-const IMPORT_RE = /^[ \t]*import\s+(?:(?:[\w$*,\s{}]+?)\s+from\s+)?["'][^"'\r\n]+["']\s*;?[ \t]*(?:\r?\n|$)/gm;
 const inline = (file) => {
   const entry = assets["/" + file];
   if (!entry) throw new Error("Missing built asset: " + file);
@@ -78,7 +88,7 @@ const inline = (file) => {
 };
 for (const [page, output, modules] of [
   ["index.html", "RepoScope.html", ["chart.mjs", "home.mjs"]],
-  ["analyzer.html", "Analyzer.html", ["github.mjs", "chart.mjs", "markdown.mjs", "app.mjs"]],
+  ["analyzer.html", "Analyzer.html", ["github.mjs", "chart.mjs", "markdown.mjs", "history.mjs", "connections.mjs", "ai-panel.mjs", "app.mjs"]],
 ]) {
   const embedded = modules
     .map(file => inline(file).replace(IMPORT_RE, ""))

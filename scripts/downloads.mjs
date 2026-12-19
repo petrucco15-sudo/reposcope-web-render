@@ -1,11 +1,30 @@
 import { open } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 
+export const releaseRepo = "petrucco15-sudo/reposcope-web-render";
+const defaultReleasesUrl = `https://github.com/${releaseRepo}/releases/latest/download/`;
+
+export function releaseBaseUrl(env = process.env) {
+  const raw = typeof env?.RELEASES_URL === "string" ? env.RELEASES_URL.trim() : "";
+  if (!raw) return defaultReleasesUrl;
+  try {
+    const url = new URL(raw);
+    if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) {
+      return defaultReleasesUrl;
+    }
+    const base = url.origin + url.pathname;
+    return base.endsWith("/") ? base : base + "/";
+  } catch {
+    return defaultReleasesUrl;
+  }
+}
+
 export const desktopFiles = [
   "RepoScope-Windows-x64.zip",
   "RepoScope-Ubuntu-26.04-x86_64.tar.gz",
   "RepoScope-Arch.tar.gz",
 ];
+const desktopSet = new Set(desktopFiles);
 export const extensionFile = "RepoScope-extension.zip";
 export const firefoxFile = "RepoScope-Firefox.zip";
 const allowed = new Set([...desktopFiles, extensionFile, firefoxFile, "SHA256SUMS"]);
@@ -83,7 +102,15 @@ export async function serveDownload(req, res, pathname) {
   } catch (error) {
     if (res.destroyed) return;
     if (res.headersSent) return res.destroy();
-    if (error.code === "ENOENT") return res.writeHead(404).end();
+    if (error.code === "ENOENT") {
+      if (desktopSet.has(name)) {
+        return res.writeHead(302, {
+          Location: releaseBaseUrl() + name,
+          "Cache-Control": "public, max-age=300",
+        }).end();
+      }
+      return res.writeHead(404).end();
+    }
     throw error;
   } finally {
     await file?.close();

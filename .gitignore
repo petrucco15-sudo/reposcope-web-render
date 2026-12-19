@@ -2,3 +2,14 @@ dist/
 node_modules/
 .env*
 !.env.example
+release-assets/
+.wrangler/
+
+# OS and editor clutter
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

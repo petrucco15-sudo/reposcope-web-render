@@ -9,3 +9,21 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      # Exact HTTPS URL of the deployed service (e.g. https://reposcope-5z6p.onrender.com or custom domain)
+      - key: SITE_URL
+        sync: false
+      # Optional: GitHub App OAuth for private repositories and authenticated public analysis
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_APP_SLUG
+        sync: false
+      # Optional: Shared Cloudflare Workers AI free pool (Gemma / GLM) + Render Valkey quota store
+      - key: FREE_CF_ACCOUNT_ID
+        sync: false
+      - key: FREE_CF_TOKEN
+        sync: false
+      # Internal Render Valkey URL (e.g. redis://red-xxxx:6379); required on Render when FREE_CF_* are set
+      - key: QUOTA_URL
+        sync: false

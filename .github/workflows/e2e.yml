@@ -1,0 +1,106 @@
+name: Browser E2E
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: Playwright Chromium E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check for E2E test suite
+        id: check-e2e
+        run: |
+          if [ -f tests/e2e.mjs ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "tests/e2e.mjs not found; skipping browser E2E run."
+          fi
+
+      - name: Setup Node.js
+        if: steps.check-e2e.outputs.exists == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.check-e2e.outputs.exists == 'true'
+        run: npm ci --ignore-scripts
+
+      - name: Build application
+        if: steps.check-e2e.outputs.exists == 'true'
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        if: steps.check-e2e.outputs.exists == 'true'
+        run: |
+          set -euo pipefail
+          if [ ! -d node_modules/playwright ] && [ ! -d node_modules/playwright-core ]; then
+            npm install --no-save --ignore-scripts playwright@1.50.1
+          fi
+          if [ -x node_modules/.bin/playwright ]; then
+            ./node_modules/.bin/playwright install chromium --with-deps
+          else
+            ./node_modules/.bin/playwright-core install chromium --with-deps
+          fi
+
+      - name: Run browser E2E tests
+        if: steps.check-e2e.outputs.exists == 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p test-results/e2e
+          if grep -q "serve.mjs" tests/e2e.mjs; then
+            E2E_ARTIFACTS_DIR=test-results/e2e node tests/e2e.mjs
+          else
+            PORT=8787 node scripts/serve.mjs &
+            server_pid=$!
+            trap 'kill "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
+            for _ in $(seq 1 40); do
+              if curl -fsS http://127.0.0.1:8787/api/health >/dev/null 2>&1; then
+                break
+              fi
+              if ! kill -0 "$server_pid" 2>/dev/null; then
+                echo "Local server exited unexpectedly" >&2
+                exit 1
+              fi
+              sleep 0.25
+            done
+            curl -fsS http://127.0.0.1:8787/api/health >/dev/null
+            BASE_URL=http://127.0.0.1:8787 E2E_ARTIFACTS_DIR=test-results/e2e node tests/e2e.mjs
+          fi
+
+      - name: Upload E2E failure artifacts
+        if: failure() && steps.check-e2e.outputs.exists == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-failure-artifacts
+          if-no-files-found: ignore
+          retention-days: 7
+          path: |
+            test-results/
+            playwright-report/
+            **/*.png
+            !public/**
+            !extension/**
+            !stores/**
+            !dist/**
+            !node_modules/**

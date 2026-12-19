@@ -1,8 +1,17 @@
 // Run against a started server. No network calls to GitHub or the AI provider.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { stat } from "node:fs/promises";
 import { PassThrough, Readable } from "node:stream";
-import { serveDownload } from "./downloads.mjs";
+import {
+  desktopFiles,
+  directory as downloadsDir,
+  extensionFile,
+  firefoxFile,
+  releaseBaseUrl,
+  releaseRepo,
+  serveDownload,
+} from "./downloads.mjs";
 
 const base = new URL(process.env.BASE_URL || "http://127.0.0.1:8787");
 const local = ["127.0.0.1", "localhost", "[::1]"].includes(base.hostname);
@@ -16,7 +25,8 @@ function inProcess(url, method) {
     const stream = new PassThrough();
     stream.writeHead = (status, headers) => {
       stream.headersSent = true;
-      resolve(new Response(method === "HEAD" ? null : Readable.toWeb(stream), { status, headers }));
+      const empty = method === "HEAD" || (status >= 300 && status < 400);
+      resolve(new Response(empty ? null : Readable.toWeb(stream), { status, headers }));
       return stream;
     };
     serveDownload({ method, headers: {} }, stream, url.pathname).catch(reject);
@@ -26,8 +36,9 @@ function inProcess(url, method) {
 async function request(path, status = 200, method = "GET") {
   const url = new URL(path, base);
   assert.equal(url.origin, base.origin, `Внешний адрес: ${url}`);
+  const redirect = status >= 300 && status < 400 ? "manual" : "error";
   const response = worker ? await inProcess(url, method)
-    : await fetch(url, { method, redirect: "error", signal: AbortSignal.timeout(90000) });
+    : await fetch(url, { method, redirect, signal: AbortSignal.timeout(90000) });
   assert.equal(response.status, status, `${method} ${path}: HTTP ${response.status} вместо ${status}`);
   return response;
 }
@@ -85,6 +96,9 @@ const paths = new Set([...(html + analyzer).matchAll(/\b(?:href|src)="(\/[^"]*)"
 paths.add("/chart.mjs");
 paths.add("/markdown.mjs");
 paths.add("/github.mjs"); // Imported by app.mjs, never linked directly from HTML.
+paths.add("/history.mjs");
+paths.add("/connections.mjs");
+paths.add("/ai-panel.mjs");
 for (const path of paths) {
   if (path.startsWith("/downloads/") || path.startsWith("/#")) continue;
   const response = await request(path);
@@ -99,9 +113,19 @@ await request("/api/github/unsupported", 410);
 await request("/does-not-exist", 404);
 console.log("OK — ресурсы, API, обработка неизвестных адресов");
 
+const downloadsSection = html.match(/<section\b[^>]*\bid="downloads"[^>]*>[\s\S]*?<\/section>/i)?.[0];
+assert.ok(downloadsSection, "Нет раздела #downloads");
+const releasesPage = `https://github.com/${releaseRepo}/releases/latest`;
+assert.ok(downloadsSection.includes(releasesPage), `Нет ссылки на ${releasesPage} в #downloads`);
+for (const file of desktopFiles) {
+  const expectedUrl = releaseBaseUrl() + file;
+  assert.ok(downloadsSection.includes(expectedUrl), `Нет ссылки GitHub Releases для ${file} в #downloads`);
+}
+console.log("OK — #downloads содержит ссылки GitHub Releases для Windows, Ubuntu и Arch");
+
 const archives = [...paths].filter(path => /^\/downloads\/.+\.(zip|tar\.gz)$/.test(path));
-for (const platform of ["Windows", "Ubuntu", "Arch", "extension"]) {
-  assert.ok(archives.some(path => path.includes(platform)), `Нет ссылки на сборку ${platform}`);
+for (const expected of [extensionFile, firefoxFile]) {
+  assert.ok(archives.includes("/downloads/" + expected), `Нет локальной ссылки на ${expected}`);
 }
 const sums = await (await request("/downloads/SHA256SUMS")).text();
 const checksums = new Map([...sums.matchAll(/^([a-f0-9]{64}) {2}([^\r\n]+)$/gm)]
@@ -114,7 +138,7 @@ for (const path of archives) {
   assert.match(head.headers.get("content-disposition"), /attachment/i);
   const expected = checksums.get(name);
   assert.ok(expected, `Нет SHA-256 для ${name}`);
-  // Production checks avoid downloading all desktop binaries unless explicitly requested.
+  // Production checks avoid downloading large archives unless explicitly requested.
   if (worker || local || process.env.CHECK_BINARIES === "1") {
     const hash = createHash("sha256");
     let received = 0;
@@ -126,4 +150,12 @@ for (const path of archives) {
     assert.equal(hash.digest("hex"), expected, name);
     console.log(`OK — ${name}, ${size} байт, SHA-256 совпадает`);
   } else console.log(`OK — ${name}, HEAD, ${size} байт`);
+}
+
+const windowsFile = desktopFiles[0];
+const windowsLocal = local && Boolean(await stat(new URL(windowsFile, downloadsDir)).catch(() => null));
+if (!windowsLocal) {
+  const redirect = await request("/downloads/" + windowsFile, 302, "GET");
+  assert.equal(redirect.headers.get("location"), releaseBaseUrl() + windowsFile);
+  console.log(`OK — /downloads/${windowsFile} -> 302 ${releaseBaseUrl()}${windowsFile}`);
 }
