@@ -235,12 +235,18 @@ export function aiMentions(readme, contributors) {
   const sources = [];
   const readmeHit = findAIUsageInReadme(readme);
   if (readmeHit) sources.push("README · " + readmeHit.slice(0, 60));
+  const seen = new Set();
   for (const user of contributors ?? []) {
     const name = [user.login, user.name].find(value =>
       typeof value === "string" && (aiAccount.test(value) || findAI(value)));
     if (name) {
-      sources.push("Участники · " + name.slice(0, 80));
-      break;
+      const label = name.slice(0, 80);
+      const key = label.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        sources.push("Участники · " + label);
+        if (seen.size >= 10) break;
+      }
     }
   }
   return sources;

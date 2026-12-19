@@ -375,6 +375,10 @@ test("AI mentions require usage/authorship context and ignore negations or 'for 
     assert.equal(aiMentions("", [{login}]).length, login === "github-actions[bot]" ? 0 : 1);
   }
   assert.equal(aiMentions("Created with OpenAI", [{name:"Codex"}]).length, 2);
+  assert.deepEqual(
+    aiMentions("", [{ login: "copilot[bot]" }, { login: "claude[bot]" }, { login: "copilot[bot]" }]),
+    ["Участники · copilot[bot]", "Участники · claude[bot]"],
+  );
 });
 
 test("README and contributor markers leave all rating fields intact", async t => {
