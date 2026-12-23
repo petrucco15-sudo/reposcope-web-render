@@ -170,7 +170,16 @@ def get_palette_colors(mode: str = DEFAULT_THEME) -> dict[str, str]:
 
 def get_stylesheet(mode: str = DEFAULT_THEME) -> str:
     """Build the GitHub Primer Qt stylesheet for dark or light mode."""
-    c = THEMES[_normalize_mode(mode)]
+    normalized = _normalize_mode(mode)
+    c = THEMES[normalized]
+    is_light = normalized == "light"
+    gh_bg = "#1F2328" if is_light else "#F0F6FC"
+    gh_bg_hover = "#32383F" if is_light else "#FFFFFF"
+    gh_bg_pressed = "#0D1117" if is_light else "#D8E1EA"
+    gh_fg = "#FFFFFF" if is_light else "#0D1117"
+    gh_connected_bg = "#FFFFFF" if is_light else "#161B22"
+    gh_connected_hover = "#F6F8FA" if is_light else "#212830"
+    gh_connected_border = "#1A7F37" if is_light else "#3FB950"
     return f"""
 QMainWindow, QDialog {{
     background: {c['background']};
@@ -713,6 +722,64 @@ QScrollArea#criteriaScroll {{
 }}
 QScrollArea#criteriaScroll > QWidget > QWidget {{
     background: {c['surface']};
+}}
+QPushButton#githubAuthButton {{
+    min-height: 36px;
+    padding: 0 14px;
+    color: {gh_fg};
+    background: {gh_bg};
+    border: 1px solid {gh_bg};
+    border-radius: 6px;
+    font-weight: 600;
+}}
+QPushButton#githubAuthButton:hover {{
+    background: {gh_bg_hover};
+    border-color: {gh_bg_hover};
+}}
+QPushButton#githubAuthButton:pressed {{
+    background: {gh_bg_pressed};
+    border-color: {gh_bg_pressed};
+}}
+QPushButton#githubAuthButton:focus {{
+    border-color: {c['blue']};
+}}
+QPushButton#githubAuthButton[connected="true"] {{
+    color: {c['text']};
+    background: {gh_connected_bg};
+    border: 1px solid {gh_connected_border};
+    font-weight: 600;
+}}
+QPushButton#githubAuthButton[connected="true"]:hover {{
+    background: {gh_connected_hover};
+    border-color: {gh_connected_border};
+}}
+QDialog#githubAccountDialog QFrame#authStatusCard,
+QDialog#githubAccountDialog QFrame#authSectionCard {{
+    background: {c['surface']};
+    border: 1px solid {c['border']};
+    border-radius: 8px;
+}}
+QDialog#githubAccountDialog QFrame#authStatusCard[connected="true"] {{
+    border-color: {gh_connected_border};
+}}
+QDialog#githubAccountDialog QLabel#authStatusTitle {{
+    color: {c['text']};
+    font-size: 15px;
+    font-weight: 600;
+}}
+QDialog#githubAccountDialog QLabel#authFeedbackLabel {{
+    color: {c['text_secondary']};
+    font-size: 12px;
+    font-weight: 500;
+}}
+QDialog#githubAccountDialog QLabel#authFeedbackLabel[state="error"] {{
+    color: {c['danger']};
+}}
+QDialog#githubAccountDialog QLabel#authFeedbackLabel[state="success"] {{
+    color: {c['success']};
+}}
+QDialog#githubAccountDialog QLabel#authFeedbackLabel[state="loading"] {{
+    color: {c['blue']};
 }}
 """
 

@@ -64,3 +64,42 @@ test("sensitive field names and credentials in model answers do not reach the ot
   assert.equal(response.status,502);
   assert.ok(!(await response.text()).includes(sample));
 });
+
+test("guard allows OPTIONS, 2048B bodies, and cross-site POST only on cross-surface sync endpoints",()=>{
+  const guard=createGuard();
+  const corsPaths=["/auth/sync/extension","/auth/desktop/exchange","/auth/client/refresh","/auth/client/logout"];
+  for (const p of corsPaths) {
+    const slot=guard({...req,url:p,method:"OPTIONS",headers:{origin:"chrome-extension://abcdef"}},p);
+    assert.ok(slot.release, "OPTIONS should be allowed on " + p);
+    slot.release();
+  }
+  for (const p of ["/api/ai","/auth/session","/auth/projects","/auth/sync/code"]) {
+    assert.equal(guard({...req,url:p,method:"OPTIONS",headers:{}},p).status,405);
+  }
+
+  for (const p of ["/auth/desktop/exchange","/auth/sync/code","/auth/sync/extension","/auth/client/refresh","/auth/client/logout"]) {
+    const ok=guard({...req,url:p,method:"POST",headers:{"content-length":"2048"}},p);
+    assert.ok(ok.release, "2048B POST should be allowed on " + p);
+    ok.release();
+    assert.equal(guard({...req,url:p,method:"POST",headers:{"content-length":"2049"}},p).status,413);
+  }
+  assert.equal(guard({...req,url:"/auth/projects",method:"POST",headers:{"content-length":"513"}},"/auth/projects").status,413);
+
+  // sec-fetch-site cross-site checks
+  const extSyncOk=guard({...req,url:"/auth/sync/extension",method:"POST",headers:{"sec-fetch-site":"cross-site",origin:"chrome-extension://abcdef"}},"/auth/sync/extension");
+  assert.ok(extSyncOk.release);
+  extSyncOk.release();
+  const mozSyncOk=guard({...req,url:"/auth/sync/extension",method:"POST",headers:{"sec-fetch-site":"cross-site",origin:"moz-extension://1234-abcd"}},"/auth/sync/extension");
+  assert.ok(mozSyncOk.release);
+  mozSyncOk.release();
+  assert.equal(guard({...req,url:"/auth/sync/extension",method:"POST",headers:{"sec-fetch-site":"cross-site",origin:"https://evil.test"}},"/auth/sync/extension").status,403);
+  assert.equal(guard({...req,url:"/auth/sync/extension",method:"POST",headers:{"sec-fetch-site":"same-site",origin:"chrome-extension://abcdef"}},"/auth/sync/extension").status,403);
+
+  for (const p of ["/auth/desktop/exchange","/auth/client/refresh","/auth/client/logout"]) {
+    const ok=guard({...req,url:p,method:"POST",headers:{"sec-fetch-site":"cross-site"}},p);
+    assert.ok(ok.release, "cross-site POST should be allowed on " + p);
+    ok.release();
+  }
+  assert.equal(guard({...req,url:"/auth/projects",method:"POST",headers:{"sec-fetch-site":"cross-site",origin:"chrome-extension://abcdef"}},"/auth/projects").status,403);
+  assert.equal(guard({...req,url:"/auth/sync/code",method:"POST",headers:{"sec-fetch-site":"cross-site"}},"/auth/sync/code").status,403);
+});

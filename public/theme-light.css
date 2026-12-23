@@ -106,6 +106,10 @@ html.theme-to-dark::view-transition-new(root) { z-index: 1; }
     --btn-primary-hover: #1a7f37;
     --btn-primary-border: rgba(31, 35, 40, 0.15);
     --btn-primary-text: #ffffff;
+    --gh-auth-bg: #1f2328;
+    --gh-auth-hover: #2b3137;
+    --gh-auth-text: #ffffff;
+    --gh-auth-border: rgba(31, 35, 40, 0.15);
     --success: #1a7f37;
     --success-bg: #dafbe1;
     --success-border: rgba(26, 127, 55, 0.3);
@@ -154,6 +158,11 @@ html[data-theme="light"] {
   --btn-primary-hover: #1a7f37;
   --btn-primary-border: rgba(31, 35, 40, 0.15);
   --btn-primary-text: #ffffff;
+
+  --gh-auth-bg: #1f2328;
+  --gh-auth-hover: #2b3137;
+  --gh-auth-text: #ffffff;
+  --gh-auth-border: rgba(31, 35, 40, 0.15);
 
   --success: #1a7f37;
   --success-bg: #dafbe1;

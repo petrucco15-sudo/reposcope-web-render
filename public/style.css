@@ -44,6 +44,12 @@
   --btn-primary-border: rgba(240, 246, 252, 0.12);
   --btn-primary-text: #ffffff;
 
+  /* GitHub high-contrast auth CTA (Primer inverted contrast, zero glow) */
+  --gh-auth-bg: #f0f6fc;
+  --gh-auth-hover: #ffffff;
+  --gh-auth-text: #0d1117;
+  --gh-auth-border: rgba(240, 246, 252, 0.24);
+
   /* GitHub Primer semantic colors */
   --success: #3fb950;
   --success-bg: rgba(46, 160, 67, 0.12);
@@ -549,6 +555,74 @@ nav [aria-current]::after {
   border-color: var(--border-strong);
   color: var(--text);
   text-decoration: none;
+}
+
+/* Prominent GitHub Auth Buttons (Header & Analyzer CTAs) */
+.github-auth-btn, .github-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border-radius: var(--radius-sm);
+  background: var(--gh-auth-bg);
+  color: var(--gh-auth-text);
+  border: 1px solid var(--gh-auth-border);
+  font-weight: 600;
+  line-height: 20px;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+.github-auth-btn {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 13px;
+}
+.github-cta-btn {
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 13px;
+}
+.github-auth-btn:hover, .github-cta-btn:hover {
+  background: var(--gh-auth-hover);
+  color: var(--gh-auth-text);
+  text-decoration: none;
+}
+.github-auth-btn:active, .github-cta-btn:active {
+  transform: scale(0.98);
+}
+.gh-mark {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  fill: currentColor;
+  stroke: none;
+}
+.github-auth-btn[data-connected="true"] {
+  background: var(--success-bg);
+  color: var(--text);
+  border-color: var(--success-border);
+  font-family: var(--mono);
+  font-size: 12px;
+  gap: 6px;
+}
+.github-auth-btn[data-connected="true"]::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--success);
+  flex: none;
+}
+.github-auth-btn[data-connected="true"]:hover {
+  background: var(--surface-hover);
+  border-color: var(--success);
+  color: var(--text);
+}
+.github-auth-btn[data-connected="true"] #header-github-label {
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Unified 16px / 1.5px stroke icon system */
@@ -1348,6 +1422,10 @@ html { scrollbar-gutter: stable; }
 
 @media (max-width: 688px) {
   .shell, .workspace .shell { width: calc(100% - 32px); }
+  .masthead-actions { gap: 6px; }
+  .github-auth-btn { padding: 4px 9px; font-size: 12px; gap: 5px; }
+  .github-auth-btn .gh-mark { width: 14px; height: 14px; }
+  .github-auth-btn[data-connected="true"] #header-github-label { max-width: 96px; }
   .intro { padding: 32px 0 20px; }
   .lead { font-size: 15px; line-height: 23px; }
   .lookup { max-width: none; margin-top: 16px; }
@@ -1371,6 +1449,10 @@ html { scrollbar-gutter: stable; }
 }
 
 @media (max-width: 512px) {
+  .brand { font-size: 14px; gap: 6px; }
+  .brand img { width: 20px; height: 20px; }
+  .get { padding: 4px 8px; font-size: 12px; }
+  .get svg { width: 14px; height: 14px; margin-right: 4px; }
   .hero-actions { flex-direction: column; align-items: stretch; }
   .project-links { grid-template-columns: 1fr; }
   .comparison { font-size: 12px; }

@@ -1,15 +1,20 @@
+from __future__ import annotations
+
 import base64
 import os
 import re
 from datetime import datetime, timedelta, timezone
 from time import monotonic, sleep
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 from urllib.parse import quote, quote_plus
 
 import requests
 
 from models.repository import RepositoryAnalysis, RepositoryPage
 from utils.health_score import HealthMetrics, calculate_health_report
+
+if TYPE_CHECKING:
+    from services.auth_store import AuthStore
 
 
 class GitHubError(Exception):
@@ -95,9 +100,18 @@ class GitHubService:
         "releases": 10,
     }
 
-    def __init__(self, token: str | None = None, session: requests.Session | None = None) -> None:
+    def __init__(
+        self,
+        token: str | None = None,
+        session: requests.Session | None = None,
+        auth_store: AuthStore | None = None,
+    ) -> None:
         self.session = session or requests.Session()
-        token = token if token is not None else os.getenv("GITHUB_TOKEN")
+        self._auth_store = auth_store
+        self._retried_auth = False
+        if token is None:
+            stored = auth_store.get_valid_token() if auth_store is not None else None
+            token = stored if stored else os.getenv("GITHUB_TOKEN")
         self.headers = {
             "Accept": "application/vnd.github+json",
             "X-GitHub-Api-Version": "2022-11-28",
@@ -149,6 +163,25 @@ class GitHubService:
                     break
                 self._retry_delay(attempt, progress, is_cancelled, deadline)
                 continue
+
+            if (
+                response.status_code == 401
+                and self._auth_store is not None
+                and not self._retried_auth
+            ):
+                self._retried_auth = True
+                fresh = self._auth_store.get_valid_token(force_refresh=True)
+                if fresh:
+                    self.headers["Authorization"] = f"Bearer {fresh}"
+                    self.has_token = True
+                    return self._get(
+                        path,
+                        optional=optional,
+                        expected_type=expected_type,
+                        progress=progress,
+                        is_cancelled=is_cancelled,
+                        deadline=deadline,
+                    )
 
             if response.status_code in self.RETRYABLE_STATUS_CODES:
                 if attempt == self.MAX_ATTEMPTS:

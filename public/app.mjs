@@ -468,11 +468,74 @@ const aiPanel = initAiPanel({
   showFree: connectionsPanel.showFree,
 });
 
+let syncCodeBusy = false;
+let currentSyncCode = "";
+
+function syncHeaderAuth(data) {
+  const link = element("header-github-auth");
+  const label = element("header-github-label");
+  if (!link) return;
+  if (data?.login) {
+    if (link.dataset) link.dataset.connected = "true";
+    if (label) label.textContent = "@" + data.login;
+    link.href = "/analyzer";
+    link.title = "Вход синхронизирован · @" + data.login;
+  } else if (data?.enabled) {
+    if (link.dataset) delete link.dataset.connected;
+    if (label) label.textContent = "Войти в GitHub";
+    link.href = "/auth/github?mode=public";
+    link.title = "Войти через GitHub — вход сохранится навсегда для сайта, приложения и расширения";
+  } else {
+    if (link.dataset) delete link.dataset.connected;
+    if (label) label.textContent = "Войти в GitHub";
+    link.href = "/analyzer";
+    link.title = "Открыть анализатор RepoScope";
+  }
+}
+
+function resetSyncCode() {
+  currentSyncCode = "";
+  const output = element("sync-code-output");
+  const row = element("sync-code-row");
+  const value = element("sync-code-value");
+  const hint = element("sync-code-hint");
+  if (output) output.hidden = true;
+  if (row) row.hidden = false;
+  if (value) value.textContent = "";
+  if (hint) {
+    hint.textContent = "Действует 5 минут — вставьте в приложении или расширении, если вход не подхватился автоматически";
+    if (hint.dataset) delete hint.dataset.error;
+  }
+}
+
 function showAccount(data) {
   account = data;
-  element("github-quota").textContent = data.login ? "Лимит GitHub · @" + data.login : "Без входа действует лимит вашего IP.";
+  const banner = element("public-account");
+  const syncRow = element("account-sync-row");
+  const syncUser = element("account-sync-user");
+  const syncBtn = element("sync-code-btn");
+  const quota = element("github-quota");
+  if (data.login) {
+    if (banner?.dataset) banner.dataset.state = "connected";
+    if (syncRow) syncRow.hidden = false;
+    if (syncUser) syncUser.textContent = "@" + data.login;
+    if (quota) quota.textContent = "Лимит 5 000 зап/ч · Вход сохранён навсегда";
+  } else if (data.enabled) {
+    if (banner?.dataset) banner.dataset.state = "signed-out";
+    if (syncRow) syncRow.hidden = true;
+    if (syncUser) syncUser.textContent = "";
+    if (quota) quota.textContent = "Лимит 5 000 зап/ч · Вход сохраняется навсегда и синхронизируется с приложением и расширением";
+    resetSyncCode();
+  } else {
+    if (banner?.dataset) delete banner.dataset.state;
+    if (syncRow) syncRow.hidden = true;
+    if (syncUser) syncUser.textContent = "";
+    if (quota) quota.textContent = "Без входа действует лимит вашего IP.";
+    resetSyncCode();
+  }
   element("public-login").hidden = !data.enabled || !!data.login;
   element("public-logout").hidden = !data.login;
+  if (syncBtn) syncBtn.hidden = !data.login;
   element("account").hidden = !data.enabled;
   element("signed-in").hidden = !data.login;
   if (data.enabled) element("sign-in").href = "/auth/github";
@@ -482,6 +545,67 @@ function showAccount(data) {
   element("my-projects").replaceChildren();
   if (data.install) element("install").href = data.install;
   element("auth-unavailable").hidden = !!data.enabled;
+  syncHeaderAuth(data);
+}
+
+const syncCodeBtn = element("sync-code-btn");
+if (syncCodeBtn) {
+  syncCodeBtn.addEventListener("click", async () => {
+    if (syncCodeBusy || !account?.login) return;
+    syncCodeBusy = true;
+    syncCodeBtn.disabled = true;
+    syncCodeBtn.textContent = "Создаём код…";
+    const output = element("sync-code-output");
+    const row = element("sync-code-row");
+    const value = element("sync-code-value");
+    const hint = element("sync-code-hint");
+    const copyBtn = element("sync-code-copy");
+    try {
+      const data = await authRequest("sync/code");
+      const code = typeof data?.code === "string" ? data.code.trim() : "";
+      if (!code) throw new Error("Сервер не вернул код синхронизации.");
+      currentSyncCode = code;
+      if (value) value.textContent = code;
+      if (row) row.hidden = false;
+      if (hint) {
+        hint.textContent = "Действует 5 минут — вставьте в приложении или расширении, если вход не подхватился автоматически";
+        if (hint.dataset) delete hint.dataset.error;
+      }
+      if (copyBtn) copyBtn.textContent = "Копировать код";
+      if (output) output.hidden = false;
+    } catch (e) {
+      currentSyncCode = "";
+      if (e?.status === 401 || !account?.login) {
+        resetSyncCode();
+        status("status", e?.message || "Войдите через GitHub ещё раз.", true);
+      } else {
+        if (row) row.hidden = true;
+        if (hint) {
+          hint.textContent = e?.message || "Не удалось создать код синхронизации.";
+          if (hint.dataset) hint.dataset.error = "true";
+        }
+        if (output) output.hidden = false;
+      }
+    } finally {
+      syncCodeBusy = false;
+      syncCodeBtn.disabled = false;
+      syncCodeBtn.textContent = "Код для приложения";
+    }
+  });
+}
+
+const syncCodeCopy = element("sync-code-copy");
+if (syncCodeCopy) {
+  syncCodeCopy.addEventListener("click", async () => {
+    if (!currentSyncCode) return;
+    try {
+      await navigator.clipboard.writeText(currentSyncCode);
+      syncCodeCopy.textContent = "Код скопирован ✓";
+      setTimeout(() => { syncCodeCopy.textContent = "Копировать код"; }, 1800);
+    } catch {
+      status("status", "Браузер запретил доступ к буферу обмена.", true);
+    }
+  });
 }
 
 async function listProjects() {
@@ -519,7 +643,7 @@ element("sign-out").addEventListener("click", async () => {
 });
 
 async function initAccount() {
-  if (location.protocol !== "https:" && location.hostname !== "localhost") return;
+  if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
   const outcome = new URLSearchParams(location.search).get("login");
   try {
     const data = await authRequest("session", undefined, AbortSignal.timeout(5000));
@@ -527,8 +651,14 @@ async function initAccount() {
     showAccount(data);
     if (outcome) {
       history.replaceState(null, "", "/analyzer");
-      setPrivateMode(outcome !== "public");
-      if (!data.login) status("status", "Вход не завершён. Попробуйте ещё раз.", true);
+      setPrivateMode(outcome !== "public" && outcome !== "extension");
+      if (!data.login) {
+        status("status", "Вход не завершён. Попробуйте ещё раз.", true);
+      } else if (outcome === "extension") {
+        status("status", "Вход через GitHub выполнен и синхронизирован с сайтом, приложением и расширением.");
+      } else if (outcome === "public") {
+        status("status", "Вход через GitHub выполнен и синхронизирован с сайтом, приложением и расширением.");
+      }
     } else if (privateToggle.checked) void listProjects();
   } catch { /* Keep the unavailable notice visible. */ }
 }

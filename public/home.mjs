@@ -28,3 +28,38 @@ if (explain) {
     explain.setAttribute("aria-expanded", !formula.hidden);
   });
 }
+
+async function initHomeAuth() {
+  const link = element("header-github-auth");
+  const label = element("header-github-label");
+  if (!link) return;
+  if (location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") return;
+  try {
+    const response = await fetch("/auth/session", {
+      method: "GET",
+      cache: "no-store",
+      redirect: "error",
+      headers: { "X-RepoScope": "1" },
+      signal: AbortSignal.timeout(5000),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) return;
+    if (data.login) {
+      if (link.dataset) link.dataset.connected = "true";
+      if (label) label.textContent = "@" + data.login;
+      link.href = "/analyzer";
+      link.title = "Вход синхронизирован · @" + data.login;
+    } else if (data.enabled) {
+      if (link.dataset) delete link.dataset.connected;
+      if (label) label.textContent = "Войти в GitHub";
+      link.href = "/auth/github?mode=public";
+      link.title = "Войти через GitHub — вход сохранится навсегда для сайта, приложения и расширения";
+    } else {
+      if (link.dataset) delete link.dataset.connected;
+      link.href = "/analyzer";
+      link.title = "Открыть анализатор RepoScope";
+    }
+  } catch { /* Keep the default /analyzer link on offline or portable builds. */ }
+}
+
+void initHomeAuth();

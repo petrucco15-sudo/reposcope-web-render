@@ -24,12 +24,14 @@ from PySide6.QtWidgets import (
 )
 
 from models.repository import RepositoryAnalysis, RepositoryPage
+from services.auth_store import AuthStore, StoredAuthSession
 from services.github_service import AnalysisCancelledError, GitHubError, GitHubService, parse_profile_url
 from ui.components import (
     AnimatedStackedWidget,
     BottomNavigation,
     DualSectionPage,
     EvaluationSettingsDialog,
+    GitHubAccountDialog,
     HealthDetailsDialog,
     HealthScoreCard,
     ListSectionCard,
@@ -64,15 +66,28 @@ class GitHubWorker(QObject):
     cancelled = Signal()
     finished = Signal()
 
-    def __init__(self, task: str, payload: Any, cancel_event: Event) -> None:
+    def __init__(
+        self,
+        task: str,
+        payload: Any,
+        cancel_event: Event,
+        auth_store: AuthStore | None = None,
+    ) -> None:
         super().__init__()
         self.task = task
         self.payload = payload
         self.cancel_event = cancel_event
+        self.auth_store = auth_store
 
     @Slot()
     def run(self) -> None:
-        service = GitHubService()
+        if self.auth_store is not None:
+            try:
+                service = GitHubService(auth_store=self.auth_store)
+            except TypeError:
+                service = GitHubService()
+        else:
+            service = GitHubService()
         try:
             if self.task == "analyze":
                 value = str(self.payload)
@@ -131,6 +146,7 @@ class MainWindow(QMainWindow):
         self.setStyleSheet(current_stylesheet() or APP_STYLESHEET)
 
         self.current_result: RepositoryAnalysis | None = None
+        self.auth_store = AuthStore()
         self._pages = {"contributors": 1, "issues": 1, "pull_requests": 1, "releases": 1}
         self._thread: QThread | None = None
         self._worker: GitHubWorker | None = None
@@ -169,10 +185,12 @@ class MainWindow(QMainWindow):
         self.cancel_button = self.top_bar.cancel_button
         self.criteria_button = self.top_bar.criteria_button
         self.theme_button = self.top_bar.theme_button
+        self.github_auth_button = self.top_bar.github_auth_button
         self.analyze_button.clicked.connect(self.analyze)
         self.cancel_button.clicked.connect(self.cancel_analysis)
         self.criteria_button.clicked.connect(self._show_evaluation_settings)
         self.theme_button.clicked.connect(self.toggle_theme)
+        self.github_auth_button.clicked.connect(self._show_github_account)
         self.repository_input.returnPressed.connect(self.analyze)
         self.workspace_layout.addWidget(self.top_bar)
 
@@ -222,6 +240,7 @@ class MainWindow(QMainWindow):
         self.health_card.settings_requested.connect(self._show_evaluation_settings)
         self._health_dialog: HealthDetailsDialog | None = None
         self._evaluation_dialog: EvaluationSettingsDialog | None = None
+        self._account_dialog: GitHubAccountDialog | None = None
 
         self.stars_card = MetricCard("Звёзды", accent="stars")
         self.forks_card = MetricCard("Форки")
@@ -290,6 +309,8 @@ class MainWindow(QMainWindow):
 
         self.search_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
         self.search_shortcut.activated.connect(self._focus_search)
+        stored_session = self.auth_store.load()
+        self.top_bar.set_github_account(stored_session.login if stored_session else None)
         self._set_welcome()
         self._set_status("Готово к анализу", "idle")
         self._update_more_buttons()
@@ -337,6 +358,8 @@ class MainWindow(QMainWindow):
         self.readme.document().setDefaultStyleSheet(doc_css)
         if self._health_dialog is not None:
             self._health_dialog.refresh_theme()
+        if self._account_dialog is not None:
+            self._account_dialog.refresh_theme()
 
         self._set_status(self.status_label.text(), self._status_state)
         if self.current_result is not None:
@@ -625,7 +648,7 @@ class MainWindow(QMainWindow):
         self._pending_outcome = None
         self._cancel_event = Event()
         self._thread = QThread(self)
-        self._worker = GitHubWorker(task, payload, self._cancel_event)
+        self._worker = GitHubWorker(task, payload, self._cancel_event, auth_store=self.auth_store)
         self._worker.moveToThread(self._thread)
         self._thread.started.connect(self._worker.run)
         self._worker.progress.connect(self._set_loading_status)
@@ -802,6 +825,31 @@ class MainWindow(QMainWindow):
         self._health_dialog.show()
         self._health_dialog.raise_()
         self._health_dialog.activateWindow()
+
+    def _show_github_account(self) -> None:
+        if self._account_dialog is None:
+            self._account_dialog = GitHubAccountDialog(self.auth_store, self)
+            self._account_dialog.session_changed.connect(self._on_github_session_changed)
+        self._account_dialog.sync_session(self.auth_store.load())
+        self._account_dialog.show()
+        self._account_dialog.raise_()
+        self._account_dialog.activateWindow()
+
+    @Slot(object)
+    def _on_github_session_changed(self, session: StoredAuthSession | None) -> None:
+        self.top_bar.set_github_account(session.login if session else None)
+        if not self._busy:
+            if session is not None:
+                self._set_status(
+                    f"Аккаунт GitHub @{session.login} подключён и сохранён", "success"
+                )
+            else:
+                self._set_status("Выход из аккаунта GitHub выполнен", "idle")
+
+    def closeEvent(self, event) -> None:
+        if self._account_dialog is not None:
+            self._account_dialog.close()
+        super().closeEvent(event)
 
     def _show_evaluation_settings(self) -> None:
         if self._evaluation_dialog is None:

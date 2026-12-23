@@ -5,22 +5,28 @@ from __future__ import annotations
 from dataclasses import dataclass
 from html import escape
 import inspect
+from threading import Event
+import webbrowser
 
 from PySide6.QtCore import (
     Property,
     QAbstractAnimation,
     QEasingCurve,
+    QObject,
     QParallelAnimationGroup,
     QPointF,
     QPropertyAnimation,
     QRect,
     QRectF,
     QSize,
+    QThread,
     QTimer,
+    QUrl,
     Qt,
     Signal,
+    Slot,
 )
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -44,6 +50,7 @@ from PySide6.QtWidgets import (
 )
 
 import ui.theme as theme_module
+from services.auth_store import AuthStore, AuthSyncError, DesktopLoopbackAuth, StoredAuthSession
 from ui.theme import (
     ANIMATIONS_ENABLED,
     COLORS,
@@ -397,6 +404,72 @@ def refresh_icon(color: str | None = None) -> QIcon:
 def external_link_icon(color: str | None = None) -> QIcon:
     """Create a monochrome external link icon."""
     return _draw_icon("external", color or theme_color("blue"), 16)
+
+
+def octocat_icon(
+    color: str | None = None,
+    size: int = 16,
+    *,
+    status_dot: str | None = None,
+) -> QIcon:
+    """Render a crisp vector GitHub Octocat icon via QPainter (zero emojis)."""
+    resolved = (color or theme_color("text")).lower()
+    dot = (status_dot or "").lower()
+    cache_key = (f"octocat:{dot}", resolved, size)
+    cached = _ICON_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    pixmap = QPixmap(size, size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    painter.scale(size / 16.0, size / 16.0)
+
+    path = QPainterPath()
+    path.moveTo(8.0, 0.2)
+    path.cubicTo(12.31, 0.2, 15.8, 3.69, 15.8, 8.0)
+    path.cubicTo(15.8, 11.48, 13.56, 14.43, 10.55, 15.59)
+    path.cubicTo(10.15, 15.67, 10.0, 15.42, 10.0, 15.21)
+    path.lineTo(10.01, 13.01)
+    path.cubicTo(10.01, 12.26, 9.76, 11.78, 9.47, 11.53)
+    path.cubicTo(11.25, 11.33, 13.12, 10.65, 13.12, 7.58)
+    path.cubicTo(13.12, 6.70, 12.81, 5.99, 12.30, 5.43)
+    path.cubicTo(12.38, 5.23, 12.66, 4.41, 12.22, 3.31)
+    path.cubicTo(12.22, 3.31, 11.55, 3.09, 10.02, 4.13)
+    path.cubicTo(9.38, 3.95, 8.70, 3.86, 8.02, 3.86)
+    path.cubicTo(7.34, 3.86, 6.66, 3.95, 6.02, 4.13)
+    path.cubicTo(4.49, 3.10, 3.82, 3.31, 3.82, 3.31)
+    path.cubicTo(3.38, 4.41, 3.66, 5.23, 3.74, 5.43)
+    path.cubicTo(3.23, 5.99, 2.92, 6.71, 2.92, 7.58)
+    path.cubicTo(2.92, 10.64, 4.78, 11.33, 6.56, 11.53)
+    path.cubicTo(6.33, 11.73, 6.12, 12.08, 6.05, 12.60)
+    path.cubicTo(5.59, 12.81, 4.44, 13.15, 3.72, 11.94)
+    path.cubicTo(3.57, 11.70, 3.12, 11.11, 2.49, 11.12)
+    path.cubicTo(1.82, 11.13, 2.22, 11.50, 2.50, 11.65)
+    path.cubicTo(2.84, 11.84, 3.23, 12.55, 3.32, 12.78)
+    path.cubicTo(3.48, 13.23, 4.00, 14.09, 6.01, 13.72)
+    path.lineTo(6.02, 15.21)
+    path.cubicTo(6.02, 15.42, 5.87, 15.66, 5.47, 15.59)
+    path.cubicTo(2.44, 14.43, 0.2, 11.48, 0.2, 8.0)
+    path.cubicTo(0.2, 3.69, 3.69, 0.2, 8.0, 0.2)
+    path.closeSubpath()
+
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(resolved))
+    painter.drawPath(path)
+
+    if dot:
+        ring = QColor("#FFFFFF" if is_light_theme() else "#161B22")
+        painter.setBrush(ring)
+        painter.drawEllipse(QRectF(10.0, 10.0, 5.8, 5.8))
+        painter.setBrush(QColor(dot))
+        painter.drawEllipse(QRectF(10.9, 10.9, 4.0, 4.0))
+
+    painter.end()
+    icon = QIcon(pixmap)
+    _ICON_CACHE[cache_key] = icon
+    return icon
 
 
 def _mix_color(start: QColor, end: QColor, progress: float) -> QColor:
@@ -971,14 +1044,52 @@ class TopBar(QFrame):
         self.theme_button.setAccessibleName("Переключить тему")
         self.theme_button.setToolTip("Переключить светлую и тёмную тему")
 
+        self._github_login: str | None = None
+        self.github_auth_button = QPushButton("Войти в GitHub")
+        self.github_auth_button.setObjectName("githubAuthButton")
+        self.github_auth_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.github_auth_button.setIconSize(QSize(16, 16))
+        self.github_auth_button.setProperty("connected", False)
+
         self.action_stack.addWidget(self.analyze_button)
         self.action_stack.addWidget(self.cancel_button)
 
         layout.addWidget(self.repository_input, 1)
         layout.addWidget(self.criteria_button)
         layout.addWidget(self.theme_button)
+        layout.addWidget(self.github_auth_button)
         layout.addWidget(self.action_stack)
+        self.set_github_account(None)
         self.refresh_theme()
+
+    def set_github_account(self, login: str | None) -> None:
+        cleaned = login.strip().lstrip("@") if isinstance(login, str) and login.strip() else None
+        self._github_login = cleaned
+        connected = cleaned is not None
+        self.github_auth_button.setProperty("connected", connected)
+        if connected:
+            self.github_auth_button.setText(f"@{cleaned}")
+            self.github_auth_button.setToolTip("Вход сохранён и синхронизирован · 5 000 зап/ч")
+            self.github_auth_button.setAccessibleName(f"Аккаунт GitHub @{cleaned}")
+        else:
+            self.github_auth_button.setText("Войти в GitHub")
+            self.github_auth_button.setToolTip(
+                "Войти через GitHub — вход сохранится и синхронизируется с сайтом и расширением"
+            )
+            self.github_auth_button.setAccessibleName("Войти в GitHub")
+        self.github_auth_button.style().unpolish(self.github_auth_button)
+        self.github_auth_button.style().polish(self.github_auth_button)
+        self._refresh_github_auth_icon()
+
+    def _refresh_github_auth_icon(self) -> None:
+        light = is_light_theme()
+        if self._github_login:
+            icon_color = "#1F2328" if light else "#F0F6FC"
+            dot_color = "#1A7F37" if light else "#3FB950"
+            self.github_auth_button.setIcon(octocat_icon(icon_color, 16, status_dot=dot_color))
+        else:
+            icon_color = "#FFFFFF" if light else "#0D1117"
+            self.github_auth_button.setIcon(octocat_icon(icon_color, 16))
 
     def refresh_theme(self) -> None:
         light = is_light_theme()
@@ -987,6 +1098,7 @@ class TopBar(QFrame):
         self.theme_button.setToolTip(
             "Переключить на тёмную тему" if light else "Переключить на светлую тему"
         )
+        self._refresh_github_auth_icon()
 
     def set_busy(self, busy: bool) -> None:
         self.repository_input.setEnabled(not busy)
@@ -1317,6 +1429,383 @@ class HealthDetailsDialog(QDialog):
             )
         self.browser.setHtml("".join(sections))
         self.browser.verticalScrollBar().setValue(0)
+
+
+class _AuthTaskWorker(QObject):
+    """Runs loopback browser OAuth, pairing-code exchange, PAT validation, or logout off the UI thread."""
+
+    browser_ready = Signal(str)
+    status_update = Signal(str)
+    succeeded = Signal(object)
+    failed = Signal(str)
+    finished = Signal()
+
+    def __init__(
+        self,
+        action: str,
+        auth_store: AuthStore,
+        payload: str = "",
+        cancel_event: Event | None = None,
+    ) -> None:
+        super().__init__()
+        self.action = action
+        self.auth_store = auth_store
+        self.payload = payload
+        self.cancel_event = cancel_event or Event()
+
+    @Slot()
+    def run(self) -> None:
+        try:
+            if self.action == "browser":
+                with DesktopLoopbackAuth(site_url=self.auth_store.site_url) as loopback:
+                    self.browser_ready.emit(loopback.connect_url)
+                    self.status_update.emit(
+                        "Ожидание подтверждения в браузере… Если вы уже вошли на сайте, синхронизация пройдёт автоматически."
+                    )
+                    code = loopback.wait_for_code(cancel_event=self.cancel_event)
+                    self.status_update.emit("Сохраняем синхронизированную сессию…")
+                    session = self.auth_store.exchange_code(code, loopback.state)
+                self.succeeded.emit(session)
+            elif self.action == "pairing":
+                self.status_update.emit("Подключаем аккаунт по коду с сайта…")
+                session = self.auth_store.exchange_pairing_code(self.payload)
+                self.succeeded.emit(session)
+            elif self.action == "pat":
+                self.status_update.emit("Проверяем личный токен через GitHub API…")
+                session = self.auth_store.save_personal_token(self.payload)
+                self.succeeded.emit(session)
+            elif self.action == "logout":
+                self.status_update.emit("Отключаем аккаунт…")
+                self.auth_store.logout(revoke_remote=True)
+                self.succeeded.emit(None)
+            else:
+                raise AuthSyncError("Неизвестное действие авторизации.")
+        except AuthSyncError as exc:
+            self.failed.emit(str(exc))
+        except Exception as exc:
+            self.failed.emit(f"Ошибка авторизации: {exc}")
+        finally:
+            self.finished.emit()
+
+
+class GitHubAccountDialog(QDialog):
+    """GitHub Primer account & cross-surface sync dialog."""
+
+    session_changed = Signal(object)
+
+    def __init__(self, auth_store: AuthStore, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("githubAccountDialog")
+        self.setWindowTitle("Вход через GitHub и синхронизация")
+        self.setModal(False)
+        self.setMinimumSize(480, 420)
+        self.resize(540, 500)
+
+        self.auth_store = auth_store
+        self._session: StoredAuthSession | None = None
+        self._thread: QThread | None = None
+        self._worker: _AuthTaskWorker | None = None
+        self._cancel_event: Event | None = None
+        self._busy = False
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(20, 20, 20, 20)
+        root.setSpacing(12)
+
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(10)
+        self.brand_icon_label = QLabel()
+        self.brand_icon_label.setFixedSize(24, 24)
+        self.heading = QLabel("Аккаунт GitHub")
+        self.heading.setObjectName("dialogTitle")
+        header.addWidget(self.brand_icon_label)
+        header.addWidget(self.heading, 1)
+        root.addLayout(header)
+
+        self.status_card = QFrame()
+        self.status_card.setObjectName("authStatusCard")
+        self.status_card.setProperty("connected", False)
+        status_layout = QVBoxLayout(self.status_card)
+        status_layout.setContentsMargins(16, 14, 16, 14)
+        status_layout.setSpacing(6)
+        self.status_title = QLabel()
+        self.status_title.setObjectName("authStatusTitle")
+        self.status_title.setTextFormat(Qt.TextFormat.PlainText)
+        self.status_description = QLabel()
+        self.status_description.setObjectName("mutedLabel")
+        self.status_description.setWordWrap(True)
+        status_layout.addWidget(self.status_title)
+        status_layout.addWidget(self.status_description)
+        root.addWidget(self.status_card)
+
+        browser_card = QFrame()
+        browser_card.setObjectName("authSectionCard")
+        browser_layout = QVBoxLayout(browser_card)
+        browser_layout.setContentsMargins(16, 14, 16, 14)
+        browser_layout.setSpacing(10)
+
+        browser_hint = QLabel(
+            "Если вы уже вошли на сайте RepoScope, браузер синхронизирует настольное приложение в 1 клик. "
+            "Если нет — вход выполнится сразу для сайта, приложения и расширения."
+        )
+        browser_hint.setObjectName("mutedLabel")
+        browser_hint.setWordWrap(True)
+
+        browser_actions = QHBoxLayout()
+        browser_actions.setContentsMargins(0, 0, 0, 0)
+        browser_actions.setSpacing(8)
+        self.browser_auth_button = QPushButton("Войти / синхронизировать через браузер")
+        self.browser_auth_button.setObjectName("primaryButton")
+        self.browser_auth_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.browser_auth_button.setIconSize(QSize(16, 16))
+        self.browser_auth_button.setDefault(True)
+        self.browser_auth_button.clicked.connect(self._start_browser_auth)
+
+        self.cancel_auth_button = QPushButton("Отмена")
+        self.cancel_auth_button.setObjectName("cancelButton")
+        self.cancel_auth_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.cancel_auth_button.clicked.connect(self._cancel_active_auth)
+        self.cancel_auth_button.hide()
+
+        browser_actions.addWidget(self.browser_auth_button, 1)
+        browser_actions.addWidget(self.cancel_auth_button)
+
+        browser_layout.addWidget(browser_hint)
+        browser_layout.addLayout(browser_actions)
+        root.addWidget(browser_card)
+
+        pairing_card = QFrame()
+        pairing_card.setObjectName("authSectionCard")
+        pairing_layout = QVBoxLayout(pairing_card)
+        pairing_layout.setContentsMargins(16, 14, 16, 14)
+        pairing_layout.setSpacing(8)
+        pairing_title = QLabel("Ввести код с сайта (RS-XXXX-XXXX)")
+        pairing_title.setObjectName("sectionTitle")
+        pairing_row = QHBoxLayout()
+        pairing_row.setContentsMargins(0, 0, 0, 0)
+        pairing_row.setSpacing(8)
+        self.pairing_input = QLineEdit()
+        self.pairing_input.setPlaceholderText("RS-XXXX-XXXX")
+        self.pairing_input.setClearButtonEnabled(True)
+        self.pairing_input.returnPressed.connect(self._submit_pairing_code)
+        self.pairing_button = QPushButton("Подключить по коду")
+        self.pairing_button.setObjectName("secondaryButton")
+        self.pairing_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pairing_button.clicked.connect(self._submit_pairing_code)
+        pairing_row.addWidget(self.pairing_input, 1)
+        pairing_row.addWidget(self.pairing_button)
+        pairing_layout.addWidget(pairing_title)
+        pairing_layout.addLayout(pairing_row)
+        root.addWidget(pairing_card)
+
+        self.pat_toggle_button = QPushButton("Или личный токен GitHub (PAT)")
+        self.pat_toggle_button.setObjectName("linkButton")
+        self.pat_toggle_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pat_toggle_button.setCheckable(True)
+        self.pat_toggle_button.toggled.connect(self._toggle_pat_panel)
+        root.addWidget(self.pat_toggle_button, 0, Qt.AlignmentFlag.AlignLeft)
+
+        self.pat_panel = QFrame()
+        self.pat_panel.setObjectName("authSectionCard")
+        pat_layout = QVBoxLayout(self.pat_panel)
+        pat_layout.setContentsMargins(16, 12, 16, 12)
+        pat_layout.setSpacing(8)
+        pat_hint = QLabel("Локальный резервный вход без сервера синхронизации (хранится с правами 0600).")
+        pat_hint.setObjectName("mutedLabel")
+        pat_hint.setWordWrap(True)
+        pat_row = QHBoxLayout()
+        pat_row.setContentsMargins(0, 0, 0, 0)
+        pat_row.setSpacing(8)
+        self.pat_input = QLineEdit()
+        self.pat_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self.pat_input.setPlaceholderText("ghp_... или github_pat_...")
+        self.pat_input.returnPressed.connect(self._submit_pat)
+        self.pat_button = QPushButton("Сохранить токен")
+        self.pat_button.setObjectName("secondaryButton")
+        self.pat_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.pat_button.clicked.connect(self._submit_pat)
+        pat_row.addWidget(self.pat_input, 1)
+        pat_row.addWidget(self.pat_button)
+        pat_layout.addWidget(pat_hint)
+        pat_layout.addLayout(pat_row)
+        self.pat_panel.hide()
+        root.addWidget(self.pat_panel)
+
+        self.feedback_label = QLabel()
+        self.feedback_label.setObjectName("authFeedbackLabel")
+        self.feedback_label.setWordWrap(True)
+        self.feedback_label.hide()
+        root.addWidget(self.feedback_label)
+
+        root.addStretch(1)
+
+        footer = QHBoxLayout()
+        footer.setContentsMargins(0, 0, 0, 0)
+        footer.setSpacing(8)
+        self.logout_button = QPushButton("Выйти из аккаунта")
+        self.logout_button.setObjectName("cancelButton")
+        self.logout_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.logout_button.clicked.connect(self._logout)
+        self.logout_button.hide()
+
+        self.close_button = QPushButton("Закрыть")
+        self.close_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_button.clicked.connect(self.reject)
+
+        footer.addWidget(self.logout_button)
+        footer.addStretch(1)
+        footer.addWidget(self.close_button)
+        root.addLayout(footer)
+
+        self.refresh_theme()
+        self.sync_session(self.auth_store.load())
+
+    def refresh_theme(self) -> None:
+        self.brand_icon_label.setPixmap(octocat_icon(theme_color("text"), 24).pixmap(24, 24))
+        self.browser_auth_button.setIcon(octocat_icon("#FFFFFF", 16))
+
+    def sync_session(self, session: StoredAuthSession | None) -> None:
+        self._session = session
+        connected = session is not None
+        self.status_card.setProperty("connected", connected)
+        self.status_card.style().unpolish(self.status_card)
+        self.status_card.style().polish(self.status_card)
+        if session is not None:
+            self.status_title.setText(f"Подключён @{session.login} · Вход сохранён и синхронизирован")
+            if session.source == "pat":
+                self.status_description.setText(
+                    "Используется сохранённый личный токен GitHub (PAT) · лимит 5 000 запросов в час."
+                )
+            else:
+                self.status_description.setText(
+                    "Сессия сохранена локально и автоматически обновляется без повторного входа · 5 000 зап/ч."
+                )
+            self.browser_auth_button.setText("Обновить / пересинхронизировать через браузер")
+        else:
+            self.status_title.setText("Войдите через GitHub")
+            self.status_description.setText(
+                "Вход сохраняется навсегда и синхронизируется с сайтом и расширением браузера · 5 000 зап/ч."
+            )
+            self.browser_auth_button.setText("Войти / синхронизировать через браузер")
+        self.logout_button.setVisible(connected)
+
+    def _toggle_pat_panel(self, checked: bool) -> None:
+        self.pat_panel.setVisible(checked)
+
+    def _set_feedback(self, message: str, state: str = "") -> None:
+        self.feedback_label.setText(message)
+        self.feedback_label.setProperty("state", state)
+        self.feedback_label.style().unpolish(self.feedback_label)
+        self.feedback_label.style().polish(self.feedback_label)
+        self.feedback_label.setVisible(bool(message))
+
+    def _set_busy(self, busy: bool, *, cancellable: bool = False) -> None:
+        self._busy = busy
+        self.browser_auth_button.setEnabled(not busy)
+        self.pairing_input.setEnabled(not busy)
+        self.pairing_button.setEnabled(not busy)
+        self.pat_input.setEnabled(not busy)
+        self.pat_button.setEnabled(not busy)
+        self.logout_button.setEnabled(not busy)
+        self.cancel_auth_button.setVisible(busy and cancellable)
+        self.cancel_auth_button.setEnabled(busy and cancellable)
+
+    def _start_worker(self, action: str, payload: str = "", *, cancellable: bool = False) -> None:
+        if self._thread is not None:
+            return
+        self._cancel_event = Event()
+        self._thread = QThread(self)
+        self._worker = _AuthTaskWorker(action, self.auth_store, payload, self._cancel_event)
+        self._worker.moveToThread(self._thread)
+        self._thread.started.connect(self._worker.run)
+        self._worker.browser_ready.connect(self._open_connect_url)
+        self._worker.status_update.connect(lambda msg: self._set_feedback(msg, "loading"))
+        self._worker.succeeded.connect(self._on_worker_succeeded)
+        self._worker.failed.connect(self._on_worker_failed)
+        self._worker.finished.connect(self._thread.quit)
+        self._worker.finished.connect(self._worker.deleteLater)
+        self._thread.finished.connect(self._on_worker_finished)
+        self._thread.finished.connect(self._thread.deleteLater)
+        self._set_busy(True, cancellable=cancellable)
+        self._thread.start()
+
+    def _start_browser_auth(self) -> None:
+        self._set_feedback("Запускаем локальный обработчик входа…", "loading")
+        self._start_worker("browser", cancellable=True)
+
+    def _submit_pairing_code(self) -> None:
+        code = self.pairing_input.text().strip()
+        if not code:
+            self._set_feedback("Введите код с сайта RepoScope (например, RS-XXXX-XXXX).", "error")
+            return
+        self._set_feedback("Проверяем код подключения…", "loading")
+        self._start_worker("pairing", code)
+
+    def _submit_pat(self) -> None:
+        token = self.pat_input.text().strip()
+        if not token:
+            self._set_feedback("Введите личный токен GitHub (PAT).", "error")
+            return
+        self._set_feedback("Проверяем личный токен…", "loading")
+        self._start_worker("pat", token)
+
+    def _logout(self) -> None:
+        self._set_feedback("Выполняем выход из аккаунта…", "loading")
+        self._start_worker("logout")
+
+    def _cancel_active_auth(self) -> None:
+        if self._cancel_event is not None:
+            self._cancel_event.set()
+            self.cancel_auth_button.setEnabled(False)
+            self._set_feedback("Отмена авторизации…", "loading")
+
+    @Slot(str)
+    def _open_connect_url(self, url: str) -> None:
+        if not QDesktopServices.openUrl(QUrl(url)):
+            try:
+                webbrowser.open(url)
+            except Exception:
+                self._set_feedback(f"Откройте ссылку вручную в браузере: {url}", "error")
+
+    @Slot(object)
+    def _on_worker_succeeded(self, session: StoredAuthSession | None) -> None:
+        self.pairing_input.clear()
+        self.pat_input.clear()
+        self.sync_session(session)
+        if session is not None:
+            self._set_feedback(
+                f"Аккаунт @{session.login} успешно подключён и сохранён.", "success"
+            )
+        else:
+            self._set_feedback("Выход из аккаунта выполнен.", "success")
+        self.session_changed.emit(session)
+
+    @Slot(str)
+    def _on_worker_failed(self, message: str) -> None:
+        self._set_feedback(message, "error")
+
+    @Slot()
+    def _on_worker_finished(self) -> None:
+        self._worker = None
+        self._thread = None
+        self._cancel_event = None
+        self._set_busy(False)
+
+    def _stop_running_worker(self) -> None:
+        if self._cancel_event is not None:
+            self._cancel_event.set()
+        if self._thread is not None and self._thread.isRunning():
+            self._thread.quit()
+            self._thread.wait(2000)
+
+    def reject(self) -> None:
+        self._stop_running_worker()
+        super().reject()
+
+    def closeEvent(self, event) -> None:
+        self._stop_running_worker()
+        super().closeEvent(event)
 
 
 class EvaluationSettingsDialog(QDialog):

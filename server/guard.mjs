@@ -7,10 +7,34 @@ const rules = {
   model:[8,100,8], credentials:[15,180,12], login:[20,180,12],
   github:[24,240,6], download:[36,360,20], api:[100,2400,48], assets:[300,9000,100]
 };
+const CORS_AUTH_PATHS = new Set([
+  "/auth/sync/extension",
+  "/auth/desktop/exchange",
+  "/auth/client/refresh",
+  "/auth/client/logout",
+]);
+const SYNC_BODY_PATHS = new Set([
+  "/api/personal",
+  "/auth/desktop/exchange",
+  "/auth/sync/code",
+  "/auth/sync/extension",
+  "/auth/client/refresh",
+  "/auth/client/logout",
+]);
+const TOKEN_SYNC_PATHS = new Set([
+  "/auth/desktop/exchange",
+  "/auth/client/refresh",
+  "/auth/client/logout",
+]);
+const EXTENSION_ORIGIN_RE = /^(?:chrome|moz)-extension:\/\/[A-Za-z0-9._-]+$/;
+
 function group(path,method) {
   if (path==="/api/ai" && method==="POST") return "model";
   if (path==="/api/personal" || path==="/api/personal/callback") return "credentials";
-  if (path==="/auth/github" || path==="/auth/github/callback") return "login";
+  if (path==="/auth/github" || path==="/auth/github/callback" || path==="/auth/desktop/connect") return "login";
+  if (path==="/auth/desktop/exchange" || path.startsWith("/auth/sync/") || path.startsWith("/auth/client/")) {
+    return method==="OPTIONS" ? "api" : "credentials";
+  }
   if (path.startsWith("/auth/") && !["/auth/session","/auth/logout"].includes(path)) return "github";
   if (path.startsWith("/downloads/")) return "download";
   if (path.startsWith("/api/") || path.startsWith("/auth/")) return "api";
@@ -43,7 +67,8 @@ export function createGuard(render=false) {
     const method=req.method;
     const reject=(status,error,retry=0)=>({status,error,retry});
     if (req.url.length>4096) return reject(414,"Слишком длинный адрес.");
-    if (!["GET","HEAD","POST"].includes(method)) return reject(405,"Метод не поддерживается.");
+    const allowedMethod=["GET","HEAD","POST"].includes(method) || (method==="OPTIONS" && CORS_AUTH_PATHS.has(path));
+    if (!allowedMethod) return reject(405,"Метод не поддерживается.");
     const rawLength=req.headers["content-length"];
     let size=0;
     if (rawLength!==undefined && rawLength!=="") {
@@ -51,10 +76,15 @@ export function createGuard(render=false) {
       size=Number(rawLength.trim());
       if (!Number.isSafeInteger(size)) return reject(413,"Слишком большой запрос.");
     }
-    const max=method!=="POST" ? 0 : path==="/api/ai" ? 28000 : path==="/api/personal" ? 2048 : 512;
+    const max=method!=="POST" ? 0 : path==="/api/ai" ? 28000 : SYNC_BODY_PATHS.has(path) ? 2048 : 512;
     if (size>max || (!max && req.headers["transfer-encoding"])) return reject(413,"Слишком большой запрос.");
     if (req.headers["content-encoding"] && req.headers["content-encoding"]!=="identity") return reject(415,"Сжатые запросы не поддерживаются.");
-    if (method==="POST" && ["cross-site","same-site"].includes(req.headers["sec-fetch-site"])) return reject(403,"Недопустимый источник запроса.");
+    const secFetchSite=req.headers["sec-fetch-site"];
+    const reqOrigin=typeof req.headers.origin==="string" ? req.headers.origin : "";
+    const allowCrossSitePost=secFetchSite==="cross-site" && CORS_AUTH_PATHS.has(path) && (EXTENSION_ORIGIN_RE.test(reqOrigin) || TOKEN_SYNC_PATHS.has(path));
+    if (method==="POST" && ["cross-site","same-site"].includes(secFetchSite) && !allowCrossSitePost) {
+      return reject(403,"Недопустимый источник запроса.");
+    }
     if (path==="/api/health" && method!=="POST") return {release(){}};
     const now=Date.now();
     if (now>=until) {

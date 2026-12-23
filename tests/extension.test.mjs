@@ -9,6 +9,12 @@ import { activeRepository } from '../extension/target.mjs';
 import { parseTarget } from '../public/github.mjs';
 
 const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+const SITE_ORIGIN = 'https://reposcope-5z6p.onrender.com';
+const EXPECTED_PERMISSIONS = ['activeTab', 'storage'];
+const EXPECTED_HOST_PERMISSIONS = [
+  'https://api.github.com/*',
+  'https://reposcope-5z6p.onrender.com/*',
+];
 
 function readZip(buffer) {
   let eocd = -1;
@@ -46,6 +52,100 @@ function readZip(buffer) {
   return entries;
 }
 
+class MockElement {
+  style = { setProperty: () => {} };
+  attrs = new Map();
+  listeners = new Map();
+  hidden = false;
+  value = '';
+  replaceChildren(...items) { this.items = items; }
+  append(...items) { this.items = items; }
+  setAttribute(k, v) { this.attrs.set(k, v); }
+  focus() { this.focused = true; }
+  addEventListener(type, fn) {
+    this.listeners.set(type, fn);
+    if (type === 'click') this.retry = fn;
+  }
+  async trigger(type, event = { preventDefault() {} }) {
+    const fn = this.listeners.get(type);
+    if (fn) return fn(event);
+  }
+}
+
+let importCounter = 0;
+
+async function setupPopupEnv(t) {
+  const dir = process.env.UNPACKED_EXTENSION || await mkdtemp(join(tmpdir(), 'rs-extension-'));
+  if (!process.env.UNPACKED_EXTENSION) {
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    for (const path of ['public/github.mjs', 'extension/popup.mjs', 'extension/target.mjs', 'extension/manifest.json']) {
+      await copyFile(join(repoRoot, path), join(dir, path.split('/')[1]));
+    }
+  }
+  const keys = ['fetch', 'document', 'chrome', 'browser'];
+  const saved = keys.map(k => globalThis[k]);
+  t.after(() => keys.forEach((k, i) => {
+    if (saved[i] === undefined) delete globalThis[k];
+    else globalThis[k] = saved[i];
+  }));
+  const els = {};
+  globalThis.document = {
+    getElementById: id => els[id] ??= new MockElement(),
+    createElement: () => new MockElement(),
+  };
+  els['code-form'] = new MockElement();
+  els['code-form'].hidden = true;
+  els['auth-logged-in'] = new MockElement();
+  els['auth-logged-in'].hidden = true;
+  els['auth-error'] = new MockElement();
+  els['auth-error'].hidden = true;
+
+  delete globalThis.browser;
+  delete globalThis.chrome;
+
+  return {
+    dir,
+    els,
+    loadPopup: () => import(pathToFileURL(join(dir, 'popup.mjs')).href + '?case=' + (++importCounter)),
+  };
+}
+
+function makeMemoryStorage(initial = {}) {
+  const store = new Map(Object.entries(initial));
+  return {
+    store,
+    local: {
+      async get(key) {
+        return store.has(key) ? { [key]: store.get(key) } : {};
+      },
+      async set(obj) {
+        for (const [k, v] of Object.entries(obj)) store.set(k, v);
+      },
+      async remove(key) {
+        store.delete(key);
+      },
+    },
+  };
+}
+
+function mockRepoResponse(path, { isPrivate = false, fullName = 'org/demo' } = {}) {
+  const base = '/repos/' + fullName;
+  const data = {
+    [base]: {
+      full_name: fullName,
+      private: isPrivate,
+      visibility: isPrivate ? 'private' : 'public',
+      has_issues: false,
+      license: null,
+    },
+    [base + '/commits']: [],
+    [base + '/contributors']: [],
+    [base + '/releases']: [],
+    [base + '/git/trees/HEAD']: { tree: [] },
+  }[path.pathname];
+  return data ? Response.json(data) : Response.json({}, { status: 404 });
+}
+
 test('GitHub subpages resolve to roots without query, fragment or private path', () => {
   for (const origin of ['https://github.com', 'https://www.github.com']) {
     for (const suffix of ['', '/tree/main', '/issues/100', '/blob/main/code.js?foo=1#L8']) {
@@ -66,54 +166,46 @@ test('GitHub subpages resolve to roots without query, fragment or private path',
   }
 });
 
-test('popup requests GitHub only on a repository, handles missing data, retries and cross-browser tabs API', async t => {
-  const dir = process.env.UNPACKED_EXTENSION || await mkdtemp(join(tmpdir(), 'rs-extension-'));
-  if (!process.env.UNPACKED_EXTENSION) {
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    for (const path of ['public/github.mjs', 'extension/popup.mjs', 'extension/target.mjs', 'extension/manifest.json']) {
-      await copyFile(join(repoRoot, path), join(dir, path.split('/')[1]));
-    }
-  }
+test('popup requests GitHub only on a repository, handles missing data, retries, anonymous fallback, and cross-browser tabs API', async t => {
+  const { dir, els, loadPopup } = await setupPopupEnv(t);
   const manifest = JSON.parse(await readFile(join(dir, 'manifest.json'), 'utf8'));
-  assert.deepEqual(manifest.permissions, ['activeTab']);
-  assert.deepEqual(manifest.host_permissions, ['https://api.github.com/*']);
-  const els = {};
-  class Element {
-    style = { setProperty: () => {} }
-    replaceChildren(...items) { this.items = items; }
-    append(...items) { this.items = items; }
-    addEventListener(_, fn) { this.retry = fn; }
-  }
-  const keys = ['fetch', 'document', 'chrome', 'browser'];
-  const saved = keys.map(k => globalThis[k]);
-  t.after(() => keys.forEach((k, i) => {
-    if (saved[i] === undefined) delete globalThis[k];
-    else globalThis[k] = saved[i];
-  }));
-  globalThis.document = { getElementById: id => els[id] ??= new Element(), createElement: () => new Element() };
-  let url = 'https://example.com/', calls = 0, offline = true;
-  delete globalThis.browser;
+  assert.deepEqual(manifest.permissions, EXPECTED_PERMISSIONS);
+  assert.deepEqual(manifest.host_permissions, EXPECTED_HOST_PERMISSIONS);
+
+  let url = 'https://example.com/', githubCalls = 0, syncCalls = 0, offline = true;
   globalThis.chrome = { tabs: { query: async () => [{ url }] } };
-  globalThis.fetch = async input => {
-    calls++;
+  globalThis.fetch = async (input, init = {}) => {
     const path = new URL(input);
+    if (path.origin === SITE_ORIGIN) {
+      assert.equal(path.pathname, '/auth/sync/extension');
+      assert.equal(init.method, 'POST');
+      assert.equal(init.credentials, 'include');
+      assert.equal(init.headers?.['X-RepoScope'], '1');
+      assert.equal(init.body, undefined, 'sync request must not send tab URLs or repo names');
+      syncCalls++;
+      return Response.json({ error: 'unauthorized' }, { status: 401 });
+    }
+    githubCalls++;
     assert.equal(path.origin, 'https://api.github.com');
+    assert.equal(init.headers?.Authorization, undefined);
     if (offline) return Response.json({}, { status: 404 });
-    const data = {
-      '/repos/org/demo': { full_name: 'org/demo', has_issues: false, license: null },
-      '/repos/org/demo/commits': [], '/repos/org/demo/contributors': [],
-      '/repos/org/demo/releases': [], '/repos/org/demo/git/trees/HEAD': { tree: [] },
-    }[path.pathname];
-    return data ? Response.json(data) : Response.json({}, { status: 404 });
+    return mockRepoResponse(path);
   };
-  await import(pathToFileURL(join(dir, 'popup.mjs')));
-  assert.equal(calls, 0);
+
+  await loadPopup();
+  assert.equal(githubCalls, 0);
+  assert.equal(syncCalls, 1);
+  assert.equal(els['auth-logged-out'].hidden, false);
+  assert.equal(els['auth-logged-in'].hidden, true);
+
   url = 'https://github.com/org/demo/blob/main/index.md';
-  await els.retry.retry();
+  await els.retry.trigger('click');
   assert.equal(els.retry.hidden, false);
-  assert.equal(calls, 1);
+  assert.equal(githubCalls, 1);
+  assert.equal(syncCalls, 1, 'sync is attempted once per popup load');
+
   offline = false;
-  await els.retry.retry();
+  await els.retry.trigger('click');
   assert.equal(els.report.hidden, false);
   assert.equal(els.details.items.length, 7);
   assert.equal(els.score.textContent, '0/100');
@@ -131,24 +223,197 @@ test('popup requests GitHub only on a repository, handles missing data, retries 
       },
     },
   };
-  await els.refresh.retry();
+  await els.refresh.trigger('click');
   assert.equal(els.report.hidden, false);
   assert.equal(els.name.textContent, 'org/demo');
 
   // Verify Firefox browser.tabs.query Promise API
   globalThis.browser = { tabs: { query: async () => [{ url: 'https://github.com/org/demo' }] } };
   delete globalThis.chrome;
-  await els.refresh.retry();
+  await els.refresh.trigger('click');
   assert.equal(els.report.hidden, false);
   assert.equal(els.name.textContent, 'org/demo');
 });
 
-test('extension sources comply with strict CSP and store security rules', async () => {
+test('popup auto-syncs session from website, persists to storage.local, and authenticates GitHub API requests', async t => {
+  const { els, loadPopup } = await setupPopupEnv(t);
+  const mem = makeMemoryStorage();
+  const futureExp = Date.now() + 3_600_000;
+  let syncCalls = 0;
+  const authHeaders = [];
+
+  globalThis.chrome = {
+    tabs: { query: async () => [{ url: 'https://github.com/org/secret-repo/tree/main' }] },
+    storage: { local: mem.local },
+  };
+  globalThis.fetch = async (input, init = {}) => {
+    const path = new URL(input);
+    if (path.origin === SITE_ORIGIN && path.pathname === '/auth/sync/extension') {
+      syncCalls++;
+      return Response.json({
+        login: 'alice',
+        avatarUrl: 'https://avatars.githubusercontent.com/u/1',
+        syncToken: 'sync-abc',
+        githubToken: 'gho_synced_token',
+        expiresAt: futureExp,
+      });
+    }
+    assert.equal(path.origin, 'https://api.github.com');
+    authHeaders.push(init.headers?.Authorization);
+    return mockRepoResponse(path, { isPrivate: true, fullName: 'org/secret-repo' });
+  };
+
+  await loadPopup();
+  assert.equal(syncCalls, 1);
+  assert.equal(els['auth-logged-out'].hidden, true);
+  assert.equal(els['auth-logged-in'].hidden, false);
+  assert.equal(els['auth-user'].textContent, '@alice');
+  assert.equal(mem.store.get('reposcope_auth')?.githubToken, 'gho_synced_token');
+  assert.ok(authHeaders.length > 0 && authHeaders.every(h => h === 'Bearer gho_synced_token'));
+  assert.equal(els.report.hidden, false);
+  assert.equal(els.name.textContent, 'org/secret-repo');
+  // Private repository names must never be put in external ?repo= URLs
+  assert.equal(new URL(els.open.href).searchParams.get('repo'), null);
+
+  // Subsequent refresh uses cached storage.local without re-calling /auth/sync/extension
+  await els.refresh.trigger('click');
+  assert.equal(syncCalls, 1);
+});
+
+test('popup refreshes expiring or 401 tokens silently via /auth/client/refresh and stays resilient offline', async t => {
+  const { els, loadPopup } = await setupPopupEnv(t);
+  const expiringSession = {
+    login: 'alice',
+    avatarUrl: '',
+    syncToken: 'sync-old',
+    githubToken: 'gho_old',
+    expiresAt: Date.now() + 60_000, // Within 10-minute refresh window
+  };
+  const mem = makeMemoryStorage({ reposcope_auth: expiringSession });
+  const refreshBodies = [];
+  let failFirstGithub401 = true;
+
+  globalThis.browser = {
+    tabs: { query: async () => [{ url: 'https://github.com/org/demo' }] },
+    storage: { local: mem.local },
+  };
+  globalThis.fetch = async (input, init = {}) => {
+    const path = new URL(input);
+    if (path.origin === SITE_ORIGIN && path.pathname === '/auth/client/refresh') {
+      const body = init.body ? JSON.parse(init.body) : null;
+      refreshBodies.push({ auth: init.headers?.Authorization, body });
+      if (body?.force) {
+        return Response.json({
+          login: 'alice',
+          avatarUrl: '',
+          syncToken: 'sync-forced',
+          githubToken: 'gho_forced',
+          expiresAt: Date.now() + 7_200_000,
+        });
+      }
+      return Response.json({
+        login: 'alice',
+        avatarUrl: '',
+        syncToken: 'sync-fresh',
+        githubToken: 'gho_fresh',
+        expiresAt: Date.now() + 3_600_000,
+      });
+    }
+    assert.equal(path.origin, 'https://api.github.com');
+    if (failFirstGithub401 && init.headers?.Authorization === 'Bearer gho_fresh') {
+      failFirstGithub401 = false;
+      return Response.json({ message: 'Bad credentials' }, { status: 401 });
+    }
+    assert.equal(init.headers?.Authorization, 'Bearer gho_forced');
+    return mockRepoResponse(path);
+  };
+
+  await loadPopup();
+  assert.equal(refreshBodies.length, 2);
+  assert.equal(refreshBodies[0].auth, 'Bearer sync-old');
+  assert.equal(refreshBodies[0].body, null);
+  assert.equal(refreshBodies[1].auth, 'Bearer sync-fresh');
+  assert.deepEqual(refreshBodies[1].body, { force: true });
+  assert.equal(mem.store.get('reposcope_auth')?.githubToken, 'gho_forced');
+  assert.equal(els.report.hidden, false);
+  assert.equal(els['auth-user'].textContent, '@alice');
+});
+
+test('popup supports manual pairing code exchange and logout via backend endpoints', async t => {
+  const { els, loadPopup } = await setupPopupEnv(t);
+  const mem = makeMemoryStorage();
+  const siteCalls = [];
+  const githubAuthSeen = [];
+
+  globalThis.chrome = {
+    tabs: { query: async () => [{ url: 'https://github.com/org/demo' }] },
+    storage: { local: mem.local },
+  };
+  globalThis.fetch = async (input, init = {}) => {
+    const path = new URL(input);
+    if (path.origin === SITE_ORIGIN) {
+      siteCalls.push({ pathname: path.pathname, headers: init.headers, body: init.body });
+      if (path.pathname === '/auth/sync/extension') {
+        throw new Error('site sleeping');
+      }
+      if (path.pathname === '/auth/desktop/exchange') {
+        assert.deepEqual(JSON.parse(init.body), { pairingCode: 'RS-1234-ABCD' });
+        return Response.json({
+          login: 'bob',
+          avatarUrl: '',
+          syncToken: 'sync-bob',
+          githubToken: 'gho_bob',
+          expiresAt: Date.now() + 3_600_000,
+        });
+      }
+      if (path.pathname === '/auth/client/logout') {
+        assert.equal(init.headers?.Authorization, 'Bearer sync-bob');
+        return Response.json({ ok: true });
+      }
+    }
+    assert.equal(path.origin, 'https://api.github.com');
+    githubAuthSeen.push(init.headers?.Authorization ?? null);
+    return mockRepoResponse(path);
+  };
+
+  // Initial load: site offline -> anonymous fallback succeeds
+  await loadPopup();
+  assert.equal(els['auth-logged-out'].hidden, false);
+  assert.equal(els.report.hidden, false);
+  assert.ok(githubAuthSeen.every(h => h === null));
+
+  // Toggle pairing code input and submit
+  await els['toggle-code'].trigger('click');
+  assert.equal(els['code-form'].hidden, false);
+  els['code-input'].value = '  rs-1234-abcd ';
+  githubAuthSeen.length = 0;
+  await els['code-form'].trigger('submit');
+
+  assert.equal(els['auth-logged-out'].hidden, true);
+  assert.equal(els['auth-logged-in'].hidden, false);
+  assert.equal(els['auth-user'].textContent, '@bob');
+  assert.equal(mem.store.get('reposcope_auth')?.login, 'bob');
+  assert.ok(githubAuthSeen.length > 0 && githubAuthSeen.every(h => h === 'Bearer gho_bob'));
+
+  // Logout clears storage, notifies backend, and returns to anonymous mode
+  githubAuthSeen.length = 0;
+  await els['ext-logout'].trigger('click');
+  assert.equal(mem.store.has('reposcope_auth'), false);
+  assert.equal(els['auth-logged-out'].hidden, false);
+  assert.equal(els['auth-logged-in'].hidden, true);
+  assert.ok(siteCalls.some(c => c.pathname === '/auth/client/logout'));
+  assert.ok(githubAuthSeen.length > 0 && githubAuthSeen.every(h => h === null));
+});
+
+test('extension sources comply with strict CSP, store security rules, and include prominent GitHub login', async () => {
   const popupHtml = await readFile(join(repoRoot, 'extension/popup.html'), 'utf8');
   const popupJs = await readFile(join(repoRoot, 'extension/popup.mjs'), 'utf8');
   assert.doesNotMatch(popupHtml, /\son[a-z]+\s*=|<style\b|\sstyle\s*=/i);
   assert.doesNotMatch(popupHtml, /<script(?![^>]*\bsrc="popup\.mjs")[^>]*>/i);
   assert.doesNotMatch(popupJs, /\b(?:innerHTML|outerHTML|insertAdjacentHTML|eval|Function)\b/);
+  assert.match(popupHtml, /id="ext-login"/);
+  assert.match(popupHtml, /https:\/\/reposcope-5z6p\.onrender\.com\/auth\/github\?mode=public&amp;client=extension/);
+  assert.match(popupHtml, /Войти через GitHub/);
 });
 
 test('generated store archives exist, match manifest version, and have valid store-specific manifests', async () => {
@@ -190,14 +455,14 @@ test('generated store archives exist, match manifest version, and have valid sto
     const manifest = JSON.parse(entries.get('manifest.json').toString('utf8'));
     assert.equal(manifest.manifest_version, 3, `${pkg.name}: manifest_version`);
     assert.equal(manifest.version, version, `${pkg.name}: version mismatch`);
-    assert.deepEqual(manifest.permissions, ['activeTab'], `${pkg.name}: permissions`);
-    assert.deepEqual(manifest.host_permissions, ['https://api.github.com/*'], `${pkg.name}: host_permissions`);
+    assert.deepEqual(manifest.permissions, EXPECTED_PERMISSIONS, `${pkg.name}: permissions`);
+    assert.deepEqual(manifest.host_permissions, EXPECTED_HOST_PERMISSIONS, `${pkg.name}: host_permissions`);
     const csp = manifest.content_security_policy?.extension_pages ?? '';
     assert.match(csp, /default-src 'self'/);
     assert.match(csp, /script-src 'self'/);
-    assert.match(csp, /connect-src https:\/\/api\.github\.com/);
+    assert.match(csp, /connect-src https:\/\/api\.github\.com https:\/\/reposcope-5z6p\.onrender\.com/);
     assert.match(csp, /object-src 'none'/);
-    assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval/);
+    assert.doesNotMatch(csp, /unsafe-inline|unsafe-eval|http:\/\//);
 
     for (const size of ['16', '32', '48', '64', '128']) {
       assert.ok(entries.has(manifest.icons?.[size]), `${pkg.name}: missing icon ${size}`);

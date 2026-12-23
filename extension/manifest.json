@@ -1,14 +1,17 @@
 {
   "manifest_version": 3,
   "name": "RepoScope",
-  "description": "Оценка публичного репозитория GitHub, признаки тестов и результаты GitHub Actions по нажатию на значок.",
-  "version": "0.2.3",
+  "description": "Оценка репозитория GitHub, признаки тестов и результаты GitHub Actions по нажатию на значок.",
+  "version": "0.3.0",
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self'; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
+    "extension_pages": "default-src 'self'; script-src 'self'; connect-src https://api.github.com https://reposcope-5z6p.onrender.com; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'"
   },
   "minimum_chrome_version": "116",
-  "permissions": ["activeTab"],
-  "host_permissions": ["https://api.github.com/*"],
+  "permissions": ["activeTab", "storage"],
+  "host_permissions": [
+    "https://api.github.com/*",
+    "https://reposcope-5z6p.onrender.com/*"
+  ],
   "icons": {
     "16": "icon-16.png",
     "32": "icon-32.png",

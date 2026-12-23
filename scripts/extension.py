@@ -145,15 +145,23 @@ def validate_extension_archive(
             raise RuntimeError(
                 f"{archive_path.name}: version mismatch ({manifest.get('version')!r} != {expected_version!r})"
             )
-        if manifest.get("permissions") != ["activeTab"]:
+        if manifest.get("permissions") != ["activeTab", "storage"]:
             raise RuntimeError(f"{archive_path.name}: unexpected permissions {manifest.get('permissions')!r}")
-        if manifest.get("host_permissions") != ["https://api.github.com/*"]:
+        if manifest.get("host_permissions") != [
+            "https://api.github.com/*",
+            "https://reposcope-5z6p.onrender.com/*",
+        ]:
             raise RuntimeError(
                 f"{archive_path.name}: unexpected host_permissions {manifest.get('host_permissions')!r}"
             )
 
         csp = manifest.get("content_security_policy", {}).get("extension_pages", "")
-        for required_directive in ("default-src 'self'", "script-src 'self'", "object-src 'none'"):
+        for required_directive in (
+            "default-src 'self'",
+            "script-src 'self'",
+            "connect-src https://api.github.com https://reposcope-5z6p.onrender.com",
+            "object-src 'none'",
+        ):
             if required_directive not in csp:
                 raise RuntimeError(f"{archive_path.name}: CSP missing {required_directive!r}")
         for forbidden in ("unsafe-inline", "unsafe-eval", "http://"):
