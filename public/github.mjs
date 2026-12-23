@@ -459,6 +459,68 @@ function summarizeRuns(data, fullName) {
     passed: completed.filter(run => run.conclusion === "success").length,
     latest: latest?.conclusion ?? latest?.status ?? null,
     url: Number.isSafeInteger(latest?.id) ? "https://github.com/" + fullName + "/actions/runs/" + latest.id : null,
+    runs: runs.slice(0, 5).map(run => ({
+      id: Number.isSafeInteger(run.id) ? run.id : null,
+      name: String(run.name || "GitHub Actions").slice(0, 80),
+      status: run.status ?? null,
+      conclusion: run.conclusion ?? null,
+      sha: typeof run.head_sha === "string" && /^[0-9a-f]{7,40}$/i.test(run.head_sha) ? run.head_sha.slice(0, 7) : null,
+      createdAt: run.created_at ?? run.updated_at ?? null,
+      url: Number.isSafeInteger(run.id) ? "https://github.com/" + fullName + "/actions/runs/" + run.id : null,
+    })),
+  };
+}
+
+export function extractRepoSignals(tree, contributors) {
+  const blobs = Array.isArray(tree?.tree) ? tree.tree.filter(item => item?.type === "blob" && typeof item.path === "string") : null;
+  const findFirst = re => blobs ? (blobs.find(item => re.test(item.path))?.path ?? null) : null;
+  const workflows = blobs
+    ? blobs.filter(item => /^\.github\/workflows\/[^/.\s][^/]*\.ya?ml$/i.test(item.path)).map(item => item.path).sort().slice(0, 8)
+    : [];
+  const manifests = blobs
+    ? blobs.filter(item => /^(?:package\.json|Cargo\.toml|pyproject\.toml|go\.mod|pom\.xml|build\.gradle(?:\.kts)?|Gemfile|composer\.json|pubspec\.yaml|requirements\.txt)$/i.test(item.path))
+      .map(item => item.path).slice(0, 5)
+    : [];
+
+  let busFactor = null;
+  const validContribs = Array.isArray(contributors)
+    ? contributors.filter(c => Number.isFinite(c?.contributions) && c.contributions > 0)
+    : [];
+  if (validContribs.length) {
+    const sorted = [...validContribs].sort((a, b) => b.contributions - a.contributions);
+    const total = sorted.reduce((sum, c) => sum + c.contributions, 0);
+    if (total > 0) {
+      let cumulative = 0;
+      let coreCount = 0;
+      for (const c of sorted) {
+        cumulative += c.contributions;
+        coreCount++;
+        if (cumulative / total >= 0.5) break;
+      }
+      busFactor = {
+        coreCount,
+        topShare: Math.round((sorted[0].contributions / total) * 100),
+        topAuthor: sorted[0].login || sorted[0].name || "Аноним",
+        totalCommitsSampled: total,
+      };
+    }
+  }
+
+  return {
+    available: Boolean(blobs),
+    treeTruncated: Boolean(tree?.truncated),
+    workflows,
+    manifests,
+    security: findFirst(/^(?:\.github\/)?security\.md$/i),
+    contributing: findFirst(/^(?:\.github\/)?contributing\.md$/i),
+    changelog: findFirst(/^(?:changelog|changes|history|releases)(?:\.md|\.txt)?$/i),
+    codeOfConduct: findFirst(/^(?:\.github\/)?code_of_conduct\.md$/i),
+    templates: findFirst(/^\.github\/(?:issue_template|pull_request_template)/i),
+    dependencyBot: findFirst(/^(?:\.github\/dependabot\.ya?ml|(?:\.github\/)?renovate\.json5?|\.renovaterc(?:\.json)?)$/i),
+    docker: findFirst(/^(?:Dockerfile(?:\.[^/]+)?|(?:docker-)?compose\.ya?ml|\.devcontainer\/devcontainer\.json)$/i),
+    lockfile: findFirst(/^(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|poetry\.lock|uv\.lock|go\.sum|Gemfile\.lock|composer\.lock|Pipfile\.lock)$/i),
+    linter: findFirst(/^(?:tsconfig\.json|eslint\.config\.[^/]+|\.eslintrc[^/]*|biome\.jsonc?|ruff\.toml|\.prettierrc[^/]*|\.golangci\.ya?ml|clippy\.toml|\.editorconfig)$/i),
+    busFactor,
   };
 }
 
@@ -703,6 +765,13 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
     readme: readmeText.slice(0, 16000),
     aiMentions: mentions,
     ci: summarizeRuns(runs?.body, repository.full_name),
+    repoSignals: extractRepoSignals(tree?.body, publicContributors),
+    recentCommits: Array.isArray(commits?.body) ? commits.body.slice(0, 6).map(item => ({
+      sha: typeof item.sha === "string" && /^[0-9a-f]{7,40}$/i.test(item.sha) ? item.sha : null,
+      message: String(item.commit?.message ?? "").split(/\r?\n/)[0].trim().slice(0, 110),
+      author: item.author?.login || item.commit?.author?.name || "—",
+      date: item.commit?.committer?.date ?? item.commit?.author?.date ?? null,
+    })).filter(c => c.sha) : [],
     ...testEvidence(tree?.body),
   };
   if (!privateMode && Array.isArray(tree?.body?.tree)) {

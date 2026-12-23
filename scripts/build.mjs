@@ -21,6 +21,7 @@ const files = [
   ["theme.mjs", "text/javascript; charset=utf-8"],
   ["motion.mjs", "text/javascript; charset=utf-8"],
   ["contributors.mjs", "text/javascript; charset=utf-8"],
+  ["insights.mjs", "text/javascript; charset=utf-8"],
   ["markdown.mjs", "text/javascript; charset=utf-8"],
   ["history.mjs", "text/javascript; charset=utf-8"],
   ["connections.mjs", "text/javascript; charset=utf-8"],
@@ -91,7 +92,7 @@ const inline = (file) => {
 };
 for (const [page, output, modules] of [
   ["index.html", "RepoScope.html", ["theme.mjs", "motion.mjs", "chart.mjs", "home.mjs"]],
-  ["analyzer.html", "Analyzer.html", ["theme.mjs", "motion.mjs", "github.mjs", "chart.mjs", "markdown.mjs", "history.mjs", "connections.mjs", "ai-panel.mjs", "contributors.mjs", "app.mjs"]],
+  ["analyzer.html", "Analyzer.html", ["theme.mjs", "motion.mjs", "github.mjs", "chart.mjs", "markdown.mjs", "history.mjs", "connections.mjs", "ai-panel.mjs", "contributors.mjs", "insights.mjs", "app.mjs"]],
 ]) {
   const embedded = modules
     .map(file => inline(file).replace(IMPORT_RE, ""))

@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Бесплатный анализ публичных и приватных репозиториев GitHub. По ссылке на проект проверьте коммиты, открытые issues и PR, языки, релизы и Health Score.">
-  <meta name="theme-color" content="#141415">
-  <title>RepoScope — проверка репозиториев GitHub</title>
+  <meta name="theme-color" content="#010409">
+  <title>RepoScope — диагностика репозиториев GitHub</title>
   <link rel="canonical" href="__SITE_ROOT__">
   <link rel="icon" href="/brand.svg">
   <link rel="stylesheet" href="/style.css">
@@ -21,13 +21,13 @@
         <div class="intro-meta" aria-label="Сводка возможностей">
           <span class="meta-code">web-3</span>
           <span>GitHub REST API</span>
-          <span>Публичные и приватные репозитории</span>
+          <span>CI · Тесты · Bus factor · ИИ-агенты</span>
         </div>
         <h1 id="heading">Проверка репозиториев GitHub до добавления в проект</h1>
-        <p class="lead">Оценка активности коммитов, GitHub Actions, тестов, релизов и участия ИИ по ссылке или имени <code>owner/repo</code></p>
+        <p class="lead">Активность коммитов, запуски GitHub Actions, инженерные сигналы, bus factor, участие ИИ и разбор кода по ссылке или <code>owner/repo</code></p>
         <div class="hero-actions">
           <a class="open-tool" href="/analyzer">Открыть анализатор<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
-          <a class="hero-secondary" href="#overview">Пример отчёта</a>
+          <a class="hero-secondary" href="#overview">Смотреть отчёт</a>
         </div>
       </div>
     </section>
@@ -36,11 +36,13 @@
       <section class="sample" aria-labelledby="sample-title">
         <header class="sample-head">
           <div class="sample-id">
-            <img src="/vite.svg" alt="" width="24" height="24">
+            <img src="/vite.svg" alt="" width="20" height="20">
             <h2 id="sample-title"><span>vitejs /</span> vite</h2>
+            <span class="gh-pill">Public</span>
+            <span class="meta-code">main</span>
             <span class="meta-code">82f8375</span>
           </div>
-          <span class="sample-date">Срез 15 дек. 2026 · методика web-3</span>
+          <span class="sample-date">Срез 15 дек. 2026 · MIT</span>
           <a class="example refresh" href="/analyzer?repo=vitejs%2Fvite">Проверить сейчас<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
         </header>
         <div class="sample-body">
@@ -62,9 +64,9 @@
             </div>
             <div class="plot">
               <svg viewBox="0 0 400 112" preserveAspectRatio="none" role="img" aria-label="Коммиты по дням">
-                <defs><linearGradient id="demo-fill" x2="0" y2="1"><stop stop-color="#3b82f6" stop-opacity=".18"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/></linearGradient></defs>
+                <defs><linearGradient id="demo-fill" x2="0" y2="1"><stop stop-color="#3fb950" stop-opacity=".22"/><stop offset="1" stop-color="#3fb950" stop-opacity="0"/></linearGradient></defs>
                 <path class="rule" d="M0 10H400M0 42H400M0 74H400M0 106H400"/>
-                <path class="area" fill="url(#demo-fill)"/><path class="line" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+                <path class="area" fill="url(#demo-fill)"/><path class="line" fill="none" stroke="var(--success)" stroke-width="2" vector-effect="non-scaling-stroke"/>
               </svg>
               <input type="range" min="0" max="20" value="20" aria-label="Коммиты за выбранный день">
               <output class="day-value" aria-hidden="true"></output>
@@ -82,8 +84,14 @@
             </ul>
           </div>
         </div>
+        <div class="sample-signals" aria-label="Инженерные сигналы Vite">
+          <span class="sample-signal"><b>✓</b> GitHub Actions 4/5</span>
+          <span class="sample-signal"><b>✓</b> Файлы тестов ≥3</span>
+          <span class="sample-signal"><b>✓</b> Лицензия MIT</span>
+          <span class="sample-signal"><b>✓</b> Активные релизы</span>
+        </div>
         <div id="formula" hidden>
-          <p>По жёсткой методике <code>web-3</code>: у Vite успешно завершились 4 из 5 запусков GitHub Actions в основной ветке (последний запуск — успешный, 20 из 25 баллов), остальные критерии набрали максимум: 25 + 20 + 15 + 35 = 95.</p>
+          <p>По методике <code>web-3</code>: у Vite успешно завершились 4 из 5 запусков GitHub Actions в основной ветке (последний запуск — успешный, 20 из 25 баллов), остальные критерии набрали максимум: 25 + 20 + 15 + 35 = 95.</p>
           <dl>
             <div><dt>Активность (≤14 дн.)</dt><dd>25 / 25</dd></div>
             <div><dt>GitHub Actions</dt><dd>20 / 25</dd></div>
@@ -100,7 +108,7 @@
       <div>
         <h2 id="about-title">Зачем нужен RepoScope</h2>
         <p>Число звёзд на GitHub само по себе не показывает, как активно поддерживают библиотеку сегодня. У двух популярных библиотек для графиков почти одинаковое число звёзд, но одна выпустила релиз две недели назад и проходит 5 из 5 проверок CI в основной ветке, а у другой последний релиз вышел семь месяцев назад.</p>
-        <p>RepoScope собирает эти факты из разных разделов GitHub на одном экране. Проверьте нужные проекты, откройте «Историю и сравнение» и сопоставьте до трёх отчётов в одной таблице.</p>
+        <p>RepoScope собирает эти факты из разных разделов GitHub на одном экране: живые запуски CI, тепловую карту коммитов, инженерные сигналы (<code>SECURITY.md</code>, lockfile, workflows), bus factor и сравнение до трёх отчётов в одной таблице.</p>
       </div>
       <table class="comparison">
         <caption>Сравнение библиотек графиков <span>GitHub · дек. 2026</span></caption>
@@ -118,7 +126,7 @@
       <div>
         <h2 id="reading-title">Жёсткая оценка по методике web-3</h2>
         <p>Health Score оценивает признаки живого сопровождения: до 25 баллов за свежие коммиты (≤14 дн., старше года — 0 и потолок 55), до 25 за GitHub Actions (без CI — 0, упавший последний запуск штрафуется), до 15 за файлы тестов (от 3 файлов), до 10 за участников и релизы, до 8 за README и 7 за лицензию.</p>
-        <p>В примере с Vite четыре проверки из пяти завершились успешно — одна ошибка CI сразу снижает итоговый балл до 95.</p>
+        <p>В отчёте по Vite четыре проверки из пяти завершились успешно — одна ошибка CI сразу снижает итоговый балл до 95.</p>
       </div>
       <figure class="runs">
         <figcaption><span>GitHub Actions</span><span>vitejs/vite · ветка main</span></figcaption>
@@ -159,8 +167,8 @@
         </details>
         <details>
           <summary>Кому пригодится отчёт?</summary>
-          <p>Если вы только начинаете работать с библиотекой, откройте README и найдите инструкцию по установке. Если выбираете зависимость для команды, посмотрите на даты релизов, открытые задачи и результаты сборок.</p>
-          <p>Для собственного проекта можно сравнить две проверки до и после релиза. Так видно, изменился ли статус сборки и сколько задач осталось открыто.</p>
+          <p>Если вы только начинаете работать с библиотекой, откройте README и найдите инструкцию по установке. Если выбираете зависимость для команды, проверьте живые запуски CI, bus factor, <code>SECURITY.md</code>, даты релизов и историю коммитов.</p>
+          <p>Для собственного проекта можно сравнить проверки до и после релиза, а готовую сводку скопировать в Markdown одной кнопкой.</p>
         </details>
         <details>
           <summary>Как развивался проект?</summary>
@@ -169,7 +177,7 @@
         </details>
         <details>
           <summary>Откуда берутся данные и где хранится история?</summary>
-          <p>Сервис запрашивает открытые данные через GitHub REST API. Для графика он берёт до 100 последних коммитов основной ветки. У активного проекта эта выборка может охватывать меньше 21 дня.</p>
+          <p>Сервис запрашивает открытые данные через GitHub REST API. Для графика и тепловой карты активности он берёт до 100 последних коммитов основной ветки.</p>
           <p>До 50 последних сводок сохраняются в этом браузере с поиском, избранным и сравнением до 3 проектов. В разделе «История и сравнение» их можно удалить или экспортировать в Markdown/JSON.</p>
         </details>
         <details>

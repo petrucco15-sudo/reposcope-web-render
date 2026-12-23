@@ -7,6 +7,7 @@ import { initTheme } from "./theme.mjs";
 import { initMotion, animateReport } from "./motion.mjs";
 import { renderReadmeMarkdown } from "./markdown.mjs";
 import { renderContributors, summarizeAiEvidence } from "./contributors.mjs";
+import { linguistColor, formatRepoSize, renderRepoMeta, renderLanguageBar, renderCommitHeatmap, renderRecentCommits, renderLiveCiRuns, renderEngineeringSignals, buildCloneCommand, buildMarkdownSummary } from "./insights.mjs";
 
 initTheme();
 initMotion();
@@ -160,12 +161,38 @@ const copyLink = button("Копировать ссылку", async () => {
 });
 copyLink.id = "copy-link";
 copyLink.hidden = true;
+const copyClone = button("git clone", async () => {
+  const cmd = buildCloneCommand(currentReport);
+  if (!cmd) return;
+  try {
+    await navigator.clipboard.writeText(cmd);
+    copyClone.textContent = "Скопировано ✓";
+    setTimeout(() => { copyClone.textContent = "git clone"; }, 1800);
+  } catch {
+    status("status", "Браузер запретил доступ к буферу обмена.", true);
+  }
+});
+copyClone.id = "copy-clone";
+copyClone.className = "outline mono-btn";
+const copySummary = button("Отчёт .md", async () => {
+  const md = buildMarkdownSummary(currentReport, { formatNumber, formatDate });
+  if (!md) return;
+  try {
+    await navigator.clipboard.writeText(md);
+    copySummary.textContent = "Markdown скопирован ✓";
+    setTimeout(() => { copySummary.textContent = "Отчёт .md"; }, 1800);
+  } catch {
+    status("status", "Браузер запретил доступ к буферу обмена.", true);
+  }
+});
+copySummary.id = "copy-summary";
+copySummary.className = "outline";
 const closePrivate = button("Закрыть отчёт", () => {
   leavePrivateMode();
   input.focus();
 });
 closePrivate.id = "close-private";
-actions.append(element("ai-open"), originalLink, exportButton, copyLink, historyManager.compareButton, closePrivate);
+actions.append(element("ai-open"), originalLink, copyClone, copySummary, exportButton, copyLink, historyManager.compareButton, closePrivate);
 
 const checks = document.createElement("section");
 checks.id = "checks";
@@ -186,7 +213,8 @@ function renderChecks(report) {
   tests.append("RepoScope не запускает код.");
   const warnings = [...score.warnings];
   if (report.rateLimited) warnings.push("Часть сведений недоступна из-за лимита GitHub API — повторите позже или войдите через GitHub.");
-  checks.replaceChildren(...warnings.map(text => textNode("strong", text)), runStatus, tests);
+  const ciRuns = renderLiveCiRuns(report, { textNode, githubLink, formatRelative, formatDate });
+  checks.replaceChildren(...warnings.map(text => textNode("strong", text)), runStatus, ...(ciRuns ? [ciRuns] : []), tests);
 }
 
 function showActivity(report) {
@@ -203,6 +231,8 @@ function showActivity(report) {
   plot(panel, counts, end);
   panel.querySelector(".chart-note").textContent =
     "Основная ветка · UTC · Размер выборки: " + dates.length + (dates.length === 100 ? " (последние 100)" : "");
+  renderCommitHeatmap(element("commit-heatmap"), dates, end, { textNode });
+  renderRecentCommits(element("recent-commits"), report, { textNode, githubLink, formatRelative, formatDate });
 }
 
 function renderLanguages(languages) {
@@ -210,14 +240,23 @@ function renderLanguages(languages) {
   const total = entries.reduce((sum, [, size]) => sum + size, 0);
   const percentages = new Intl.NumberFormat("ru", { style: "percent", maximumFractionDigits: 1 });
   const list = element("languages");
+  renderLanguageBar(element("language-bar"), entries, total, { textNode });
   if (total === 0) {
     list.replaceChildren(textNode("li", languages ? "Данных о языках нет." : "GitHub не предоставил сведения о языках."));
     return;
   }
-  list.replaceChildren(...entries.map(([language, size]) => {
+  list.replaceChildren(...entries.map(([language, size], idx) => {
     const row = document.createElement("li");
+    const color = linguistColor(language, idx);
+    row.style?.setProperty?.("--lang-bar", color);
     const header = document.createElement("div");
-    header.append(textNode("span", language), textNode("span", percentages.format(size / total)));
+    const nameWrap = document.createElement("span");
+    nameWrap.className = "lang-name";
+    const dot = document.createElement("i");
+    dot.className = "lang-dot";
+    dot.setAttribute?.("aria-hidden", "true");
+    nameWrap.append(dot, language);
+    header.append(nameWrap, textNode("span", percentages.format(size / total)));
     const meter = document.createElement("meter");
     meter.value = size / total;
     meter.setAttribute("aria-label", "Доля языка " + language);
@@ -232,12 +271,15 @@ function renderReport(report) {
   element("github-link").href = "https://github.com/" + repo.full_name;
   element("description").textContent = repo.description ?? "";
   const relativeCommit = formatRelative(report.lastCommit);
+  const repoSize = formatRepoSize(repo.size);
+  const created = formatDate(repo.created_at);
   element("repo-info").textContent = [
-    repo.default_branch,
     repo.license?.spdx_id === "NOASSERTION" ? repo.license.name : repo.license?.spdx_id,
+    repoSize,
+    created !== "—" ? "создан " + created : "",
     relativeCommit ? "обновлён " + relativeCommit : "",
-    repo.archived ? "В архиве" : "",
   ].filter(Boolean).join(" · ");
+  renderRepoMeta(report, { element, textNode });
 
   const metrics = [
     ["Звёзды", formatNumber(repo.stargazers_count)],
@@ -287,6 +329,7 @@ function renderReport(report) {
   renderChecks(report);
   showActivity(report);
   renderLanguages(report.languages);
+  renderEngineeringSignals(report, { element, textNode, githubLink });
   renderContributors(report, { element, textNode, githubLink, formatNumber });
   renderRows("releases", (report.releases ?? []).map(release => [
     githubLink(release.name || release.tag_name, "https://github.com/" + repo.full_name +
@@ -499,8 +542,9 @@ function leavePrivateMode() {
   if (currentReport?.privateMode) {
     result.hidden = true;
     currentReport = null;
-    for (const id of ["repo-title", "description", "repo-info", "metrics", "checks", "contributors",
-      "releases", "languages", "readme", "score-breakdown", "ai-source", "contributor-faces", "ai-agent-list"]) element(id).replaceChildren();
+    for (const id of ["repo-title", "repo-badges", "repo-topics", "description", "repo-info", "metrics", "checks", "contributors",
+      "releases", "languages", "language-bar", "signals-list", "bus-factor", "workflows-list", "commit-heatmap", "recent-commits",
+      "readme", "score-breakdown", "ai-source", "contributor-faces", "ai-agent-list"]) element(id)?.replaceChildren?.();
     originalLink.removeAttribute?.("href");
     copyLink.hidden = true;
     historyManager.syncCompareButton();
@@ -681,6 +725,17 @@ more.addEventListener("click", async () => {
     if (analysisRequest === active) more.disabled = false;
   }
 });
+
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("keydown", event => {
+    if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+    const tag = event.target?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || event.target?.isContentEditable) return;
+    event.preventDefault();
+    input.focus();
+    input.select?.();
+  });
+}
 
 if (requestedRepo && requestedRepo.length <= input.maxLength) {
   input.value = requestedRepo;

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
   <meta name="description" content="Бесплатный анализ публичных и приватных репозиториев GitHub. По ссылке на проект проверьте коммиты, открытые issues и PR, языки, релизы и Health Score.">
-  <meta name="theme-color" content="#141415">
+  <meta name="theme-color" content="#0d1117">
   <title>Анализатор репозиториев GitHub — RepoScope</title>
   <link rel="canonical" href="__SITE_ROOT__analyzer">
   <link rel="icon" href="/brand.svg">
@@ -38,7 +38,7 @@
           <div class="search-field">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
             <input id="repository" name="repo" placeholder="Ссылка, owner/repo или логин" maxlength="300" required autocapitalize="off" autocomplete="off" spellcheck="false">
-            <kbd class="search-kbd" aria-hidden="true">Enter</kbd>
+            <kbd class="search-kbd" title="Нажмите / для быстрого поиска" aria-hidden="true">/</kbd>
           </div>
           <div id="private-access" hidden>
             <div id="account" hidden>
@@ -114,12 +114,16 @@
     </section>
     <section id="result" class="result" aria-labelledby="repo-title" hidden>
       <header class="repo-header">
-        <div>
-          <h2 id="repo-title"></h2>
+        <div class="repo-title-wrap">
+          <div class="repo-title-row">
+            <h2 id="repo-title"></h2>
+            <div id="repo-badges" class="repo-badges"></div>
+          </div>
           <p id="description" class="muted"></p>
           <p id="repo-info" class="repo-info"></p>
+          <div id="repo-topics" class="repo-topics" hidden></div>
         </div>
-        <a id="github-link" class="outline" target="_blank" rel="noopener noreferrer">Открыть на GitHub</a>
+        <a id="github-link" class="outline" target="_blank" rel="noopener noreferrer">GitHub ↗</a>
       </header>
       <dl id="metrics" class="metrics"></dl>
       <div class="report-grid">
@@ -138,18 +142,28 @@
             </div></div>
             <div class="plot">
             <svg viewBox="0 0 400 112" preserveAspectRatio="none" role="img" aria-label="Коммиты по дням">
-              <defs><linearGradient id="live-fill" x2="0" y2="1"><stop stop-color="#3b82f6" stop-opacity=".18"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/></linearGradient></defs>
+              <defs><linearGradient id="live-fill" x2="0" y2="1"><stop stop-color="#3fb950" stop-opacity=".22"/><stop offset="1" stop-color="#3fb950" stop-opacity="0"/></linearGradient></defs>
               <path class="rule" d="M0 10H400M0 42H400M0 74H400M0 106H400"/>
-              <path class="area" fill="url(#live-fill)"/><path class="line" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+              <path class="area" fill="url(#live-fill)"/><path class="line" fill="none" stroke="var(--success)" stroke-width="2" vector-effect="non-scaling-stroke"/>
             </svg>
             <input type="range" min="0" max="20" value="20" aria-label="Коммиты за выбранный день">
             <output class="day-value" aria-hidden="true"></output>
             </div>
             <div class="axis"></div>
-          </div><p class="chart-note"></p></div>
+          </div><p class="chart-note"></p>
+          <div id="commit-heatmap" class="commit-heatmap" hidden></div>
+          <div id="recent-commits" class="recent-commits" hidden></div>
+        </div>
         <section class="panel languages-panel" aria-labelledby="languages-heading">
           <h3 id="languages-heading">Языки</h3>
+          <div id="language-bar" class="language-bar" aria-hidden="true" hidden></div>
           <ul id="languages" class="language-list"></ul>
+        </section>
+        <section id="signals-panel" class="panel signals-panel" aria-labelledby="signals-heading" hidden>
+          <h3 id="signals-heading">Инженерные сигналы</h3>
+          <div id="bus-factor" class="bus-factor" hidden></div>
+          <ul id="signals-list" class="signals-list"></ul>
+          <div id="workflows-list" class="workflows-list" hidden></div>
         </section>
         <section class="panel contributors-panel" aria-labelledby="contributors-heading">
           <div class="panel-head">
