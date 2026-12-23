@@ -170,12 +170,49 @@
         </div>
         <div class="report-side">
           <section class="panel health" aria-labelledby="health-heading">
-            <h3 id="health-heading">Health Score</h3>
+            <div class="panel-head">
+              <h3 id="health-heading">Health Score</h3>
+              <span id="criteria-profile-badge" class="meta-code">web-3</span>
+            </div>
             <div class="score-main">
               <div class="score-ring" id="score-ring" aria-hidden="true"><span id="score-number"></span></div>
               <div><span id="ai-mention" hidden><span class="ai-badge" title="Справочная метка, не влияет на Health Score. Показывает ИИ-агентов среди участников и соавторов последних коммитов, а также явные заявления в README.">Разработка с участием ИИ</span><small id="ai-source"></small></span><p id="score-caption"></p></div>
             </div>
             <ul id="score-breakdown" class="data-list"></ul>
+            <details id="criteria-panel" class="criteria-panel">
+              <summary>Настроить критерии и веса</summary>
+              <div class="criteria-body">
+                <div class="criteria-section">
+                  <div class="criteria-section-head">
+                    <span class="criteria-label">Пресет оценки</span>
+                    <button type="button" id="criteria-reset" class="criteria-reset-btn">Сбросить</button>
+                  </div>
+                  <div id="criteria-presets" class="criteria-presets" role="group" aria-label="Пресеты оценки"></div>
+                  <p id="criteria-sum" class="criteria-sum"></p>
+                </div>
+                <div class="criteria-section">
+                  <span class="criteria-label">Веса базовых критериев</span>
+                  <div id="criteria-weights" class="criteria-weights"></div>
+                </div>
+                <div class="criteria-section">
+                  <span class="criteria-label">Дополнительные критерии</span>
+                  <div id="criteria-extras" class="criteria-extras"></div>
+                </div>
+                <div class="criteria-section">
+                  <span class="criteria-label">Свои критерии</span>
+                  <ul id="criteria-custom-list" class="criteria-custom-list"></ul>
+                  <form id="criteria-custom-form" class="criteria-custom-form" autocomplete="off">
+                    <select id="crit-rule-type" aria-label="Тип проверки"></select>
+                    <input id="crit-rule-value" type="text" maxlength="120" aria-label="Значение или шаблон">
+                    <div class="criteria-form-row">
+                      <input id="crit-rule-name" type="text" maxlength="60" placeholder="Название (необязательно)" aria-label="Название критерия">
+                      <input id="crit-rule-weight" type="number" min="1" max="40" value="10" aria-label="Вес критерия">
+                    </div>
+                    <button type="submit" class="outline">Добавить критерий</button>
+                  </form>
+                </div>
+              </div>
+            </details>
           </section>
           <section class="panel languages-panel" aria-labelledby="languages-heading">
             <h3 id="languages-heading">Языки</h3>

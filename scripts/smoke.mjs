@@ -103,6 +103,7 @@ paths.add("/theme.mjs");
 paths.add("/motion.mjs");
 paths.add("/contributors.mjs");
 paths.add("/insights.mjs");
+paths.add("/criteria.mjs");
 paths.add("/history.css");
 paths.add("/theme-light.css");
 paths.add("/animations.css");

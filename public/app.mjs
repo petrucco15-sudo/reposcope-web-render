@@ -8,6 +8,7 @@ import { initMotion, animateReport } from "./motion.mjs";
 import { renderReadmeMarkdown } from "./markdown.mjs";
 import { renderContributors, summarizeAiEvidence } from "./contributors.mjs";
 import { linguistColor, formatRepoSize, renderRepoMeta, renderLanguageBar, renderCommitHeatmap, renderRecentCommits, renderLiveCiRuns, renderEngineeringSignals, buildCloneCommand, buildMarkdownSummary } from "./insights.mjs";
+import { initCriteriaPanel } from "./criteria.mjs";
 
 initTheme();
 initMotion();
@@ -265,6 +266,47 @@ function renderLanguages(languages) {
   }));
 }
 
+function renderScoreSection(report) {
+  const repo = report.repository;
+  const score = criteriaPanel.evaluate(report);
+  report.score = score;
+  element("score-number").textContent = score?.total ?? "—";
+  const ring = element("score-ring");
+  ring.style.setProperty("--score", (score?.total ?? 0) + "%");
+  if (score?.total == null) delete ring.dataset.tier;
+  else ring.dataset.tier = scoreTier(score.total / 100);
+  const rating = score.total == null ? "Без оценки" :
+    (score.preliminary ? "Предварительно " : "") + score.total + " из 100";
+  element("score-caption").textContent = rating + " · " + scoreVerdict(score.total, repo.archived) +
+    ". Полнота анализа " + score.coverage + "%.";
+  renderRows("score-breakdown", score.breakdown.map(([label, points, max, explanation]) => {
+    const title = textNode("span", label);
+    if (explanation) title.append(textNode("small", explanation));
+    const badge = textNode("span", points == null ? "—" : points + " / " + max);
+    const bar = document.createElement("div");
+    bar.className = "score-bar";
+    bar.setAttribute("aria-hidden", "true");
+    const fill = document.createElement("span");
+    fill.className = "score-bar-fill";
+    if (points != null && max > 0) {
+      const ratio = Math.max(0, Math.min(1, points / max));
+      fill.style.setProperty("--fill", Math.round(ratio * 100) + "%");
+      fill.dataset.tier = scoreTier(ratio);
+    }
+    bar.append(fill);
+    return [title, badge, bar];
+  }), "Баллы по критериям недоступны.");
+  renderChecks(report);
+}
+
+const criteriaPanel = initCriteriaPanel({
+  element,
+  textNode,
+  onChange: () => {
+    if (currentReport) renderScoreSection(currentReport);
+  },
+});
+
 function renderReport(report) {
   const repo = report.repository;
   element("repo-title").textContent = repo.full_name;
@@ -296,37 +338,10 @@ function renderReport(report) {
     return item;
   }));
 
-  const { score } = report;
   const mentions = Array.isArray(report.aiMentions) ? report.aiMentions : [];
   element("ai-mention").hidden = !mentions.length;
   element("ai-source").textContent = mentions.length ? summarizeAiEvidence(report) : "";
-  element("score-number").textContent = score?.total ?? "—";
-  const ring = element("score-ring");
-  ring.style.setProperty("--score", (score?.total ?? 0) + "%");
-  if (score?.total == null) delete ring.dataset.tier;
-  else ring.dataset.tier = scoreTier(score.total / 100);
-  const rating = score.total == null ? "Без оценки" :
-    (score.preliminary ? "Предварительно " : "") + score.total + " из 100";
-  element("score-caption").textContent = rating + " · " + scoreVerdict(score.total, repo.archived) +
-    ". Полнота анализа " + score.coverage + "%.";
-  renderRows("score-breakdown", score.breakdown.map(([label, points, max, explanation]) => {
-    const title = textNode("span", label);
-    if (explanation) title.append(textNode("small", explanation));
-    const badge = textNode("span", points == null ? "—" : points + " / " + max);
-    const bar = document.createElement("div");
-    bar.className = "score-bar";
-    bar.setAttribute("aria-hidden", "true");
-    const fill = document.createElement("span");
-    fill.className = "score-bar-fill";
-    if (points != null && max > 0) {
-      const ratio = Math.max(0, Math.min(1, points / max));
-      fill.style.setProperty("--fill", Math.round(ratio * 100) + "%");
-      fill.dataset.tier = scoreTier(ratio);
-    }
-    bar.append(fill);
-    return [title, badge, bar];
-  }), "Баллы по критериям недоступны.");
-  renderChecks(report);
+  renderScoreSection(report);
   showActivity(report);
   renderLanguages(report.languages);
   renderEngineeringSignals(report, { element, textNode, githubLink });

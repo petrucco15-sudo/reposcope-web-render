@@ -766,6 +766,9 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
     aiMentions: mentions,
     ci: summarizeRuns(runs?.body, repository.full_name),
     repoSignals: extractRepoSignals(tree?.body, publicContributors),
+    treePaths: Array.isArray(tree?.body?.tree)
+      ? tree.body.tree.filter(f => f?.type === "blob" && typeof f.path === "string").slice(0, 5000).map(f => f.path)
+      : null,
     recentCommits: Array.isArray(commits?.body) ? commits.body.slice(0, 6).map(item => ({
       sha: typeof item.sha === "string" && /^[0-9a-f]{7,40}$/i.test(item.sha) ? item.sha : null,
       message: String(item.commit?.message ?? "").split(/\r?\n/)[0].trim().slice(0, 110),
