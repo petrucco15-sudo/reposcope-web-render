@@ -1,0 +1,1891 @@
+@font-face {
+  font-family: "Manrope";
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("../public/manrope-latin-wght-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Manrope";
+  font-weight: 200 800;
+  font-display: swap;
+  src: url("../public/manrope-cyrillic-wght-normal.woff2") format("woff2");
+  unicode-range: U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+
+/* ==========================================================================
+   RepoScope Presentation — GitHub Primer Dark & Light + Unslop Craft
+   ========================================================================== */
+:root {
+  color-scheme: dark;
+  --void: #010409;
+  --canvas: #0d1117;
+  --panel: #151b23;
+  --panel-raised: #1b222c;
+  --surface: #212830;
+  --surface-hover: #2a313c;
+  --border: #30363d;
+  --border-strong: #484f58;
+
+  /* Three text roles only */
+  --ink: #f0f6fc;
+  --ink-soft: #9198a1;
+  --ink-muted: #7d8590;
+
+  /* Primer accents & semantic roles */
+  --blue: #58a6ff;
+  --blue-soft: rgba(56, 139, 253, 0.12);
+  --blue-border: rgba(56, 139, 253, 0.36);
+  --coral: #f78166;
+  --cta-bg: #238636;
+  --cta-hover: #2ea043;
+  --cta-ink: #ffffff;
+
+  --green: #3fb950;
+  --green-bg: rgba(46, 160, 67, 0.14);
+  --green-border: rgba(63, 185, 80, 0.36);
+  --amber: #d29922;
+  --amber-bg: rgba(187, 128, 9, 0.14);
+  --amber-border: rgba(210, 153, 34, 0.36);
+  --red: #f85149;
+  --red-bg: rgba(248, 81, 73, 0.14);
+  --red-border: rgba(248, 81, 73, 0.36);
+
+  /* Nested radius scale */
+  --r-xs: 4px;
+  --r-sm: 6px;
+  --r-md: 8px;
+  --r-lg: 12px;
+
+  /* Typography & motion */
+  --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow-stage: 0 20px 56px rgba(1, 4, 9, 0.64);
+  --shadow-modal: 0 24px 64px rgba(1, 4, 9, 0.76);
+  --top-highlight: inset 0 1px 0 rgba(240, 246, 252, 0.05);
+
+  --slide-w: 1280px;
+  --slide-h: 720px;
+  --deck-scale: 1;
+}
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --void: #eef2f6;
+  --canvas: #f6f8fa;
+  --panel: #ffffff;
+  --panel-raised: #f6f8fa;
+  --surface: #f6f8fa;
+  --surface-hover: #eaeef2;
+  --border: #d0d7de;
+  --border-strong: #8c959f;
+
+  --ink: #1f2328;
+  --ink-soft: #59636e;
+  --ink-muted: #656d76;
+
+  --blue: #0969da;
+  --blue-soft: #ddf4ff;
+  --blue-border: rgba(9, 105, 218, 0.32);
+  --coral: #fd8c73;
+  --cta-bg: #1f883d;
+  --cta-hover: #1a7f37;
+  --cta-ink: #ffffff;
+
+  --green: #1a7f37;
+  --green-bg: #dafbe1;
+  --green-border: rgba(26, 127, 55, 0.3);
+  --amber: #9a6700;
+  --amber-bg: #fff8c5;
+  --amber-border: rgba(154, 103, 0, 0.3);
+  --red: #cf222e;
+  --red-bg: #ffebe9;
+  --red-border: rgba(207, 34, 46, 0.3);
+
+  --shadow-stage: 0 12px 36px rgba(31, 35, 40, 0.1);
+  --shadow-modal: 0 20px 56px rgba(31, 35, 40, 0.16);
+  --top-highlight: none;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--void);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.48;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: var(--blue);
+  text-decoration: none;
+}
+
+a:hover {
+  text-decoration: underline;
+}
+
+.num,
+code,
+pre,
+kbd,
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   Deck Shell, Top Progress Bar & Scaled 16:9 Stage
+   ========================================================================== */
+.progress-track {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--border);
+  z-index: 40;
+}
+
+.progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--coral);
+  transition: width 280ms var(--ease);
+}
+
+.deck-app {
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  height: 100vh;
+  padding-top: 3px;
+}
+
+.stage-viewport {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 20px;
+  overflow: hidden;
+}
+
+.stage-frame {
+  position: relative;
+  width: calc(var(--slide-w) * var(--deck-scale));
+  height: calc(var(--slide-h) * var(--deck-scale));
+  flex-shrink: 0;
+}
+
+.deck-slides {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--slide-w);
+  height: var(--slide-h);
+  transform: scale(var(--deck-scale));
+  transform-origin: top left;
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border);
+  background: var(--canvas);
+  box-shadow: var(--shadow-stage);
+  overflow: hidden;
+}
+
+/* ==========================================================================
+   Slide Frame & Header Rhythm (4px Grid)
+   ========================================================================== */
+.slide {
+  position: absolute;
+  inset: 0;
+  width: var(--slide-w);
+  height: var(--slide-h);
+  padding: 36px 52px 32px;
+  display: flex;
+  flex-direction: column;
+  background: var(--canvas);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translate3d(16px, 0, 0);
+}
+
+.deck-slides.is-ready .slide {
+  transition: opacity 240ms var(--ease), transform 280ms var(--ease), visibility 0s linear 260ms;
+}
+
+.slide[data-dir="prev"] {
+  transform: translate3d(-16px, 0, 0);
+}
+
+.slide.is-active {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translate3d(0, 0, 0);
+}
+
+.deck-slides.is-ready .slide.is-active {
+  transition: opacity 240ms var(--ease), transform 280ms var(--ease), visibility 0s linear 0s;
+}
+
+.slide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.slide-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.kicker-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--coral);
+  flex-shrink: 0;
+}
+
+.slide-index {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.slide-title-block {
+  margin-bottom: 20px;
+  flex-shrink: 0;
+}
+
+.slide-title {
+  margin: 0;
+  font-size: 32px;
+  line-height: 1.15;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+}
+
+.slide-lead {
+  margin: 6px 0 0;
+  font-size: 15px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  max-width: 960px;
+}
+
+.slide-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ==========================================================================
+   Shared GitHub Primer Primitives
+   ========================================================================== */
+.card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 18px 22px;
+  box-shadow: var(--top-highlight);
+}
+
+.card-compact {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 14px 18px;
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.card-title {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.3;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.card-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.44;
+  color: var(--ink-soft);
+}
+
+.meta-code {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pill-green {
+  background: var(--green-bg);
+  border-color: var(--green-border);
+  color: var(--green);
+}
+
+.pill-amber {
+  background: var(--amber-bg);
+  border-color: var(--amber-border);
+  color: var(--amber);
+}
+
+.pill-red {
+  background: var(--red-bg);
+  border-color: var(--red-border);
+  color: var(--red);
+}
+
+.pill-blue {
+  background: var(--blue-soft);
+  border-color: var(--blue-border);
+  color: var(--blue);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.dot-green { background: var(--green); }
+.dot-amber { background: var(--amber); }
+.dot-red { background: var(--red); }
+.dot-blue { background: var(--blue); }
+.dot-coral { background: var(--coral); }
+
+.icon-16 {
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+  flex-shrink: 0;
+}
+
+/* ==========================================================================
+   Slide 1 — Cover
+   ========================================================================== */
+.slide-cover {
+  padding: 40px 52px 34px;
+  justify-content: space-between;
+}
+
+.cover-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.brand-mark {
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+}
+
+.brand-name {
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+.cover-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cover-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.08fr 0.92fr;
+  gap: 44px;
+  align-items: center;
+  padding: 16px 0;
+}
+
+.cover-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.cover-title {
+  margin: 0;
+  font-size: 62px;
+  line-height: 1.02;
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  color: var(--ink);
+}
+
+.cover-subtitle {
+  margin: 18px 0 0;
+  font-size: 19px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+  max-width: 560px;
+}
+
+.cover-facts {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-content: start;
+  gap: 28px;
+  margin-top: 30px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.cover-fact-val {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cover-fact-lbl {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.preview-window {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  box-shadow: var(--top-highlight);
+}
+
+.preview-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: var(--void);
+  border-bottom: 1px solid var(--border);
+}
+
+.preview-repo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.preview-repo span {
+  color: var(--ink-soft);
+  font-weight: 400;
+}
+
+.preview-body {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.score-row {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.score-ring {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+}
+
+.score-ring svg {
+  position: absolute;
+  inset: 0;
+  width: 68px;
+  height: 68px;
+  transform: rotate(-90deg);
+}
+
+.score-ring-value {
+  font-family: var(--font-mono);
+  font-size: 23px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.signal-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.lang-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 4px;
+  overflow: hidden;
+  gap: 2px;
+  background: var(--surface);
+}
+
+.lang-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.lang-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.lang-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.cover-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 12.5px;
+  color: var(--ink-soft);
+}
+
+/* ==========================================================================
+   Slide 2 — Problem, Goal, Tasks, Glossary & SNTR RF
+   ========================================================================== */
+.intro-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 0.85fr;
+  gap: 22px;
+  flex: 1;
+  min-height: 0;
+}
+
+.intro-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+}
+
+.goal-card {
+  border-left: 3px solid var(--green);
+}
+
+.sntr-card {
+  border-left: 3px solid var(--coral);
+  margin-top: auto;
+}
+
+.task-list {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.task-list li {
+  display: grid;
+  grid-template-columns: 24px 1fr;
+  gap: 10px;
+  align-items: start;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.task-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink);
+}
+
+.term-list {
+  margin: 8px 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.term-row {
+  display: grid;
+  grid-template-columns: 144px 1fr;
+  gap: 10px;
+  align-items: baseline;
+  font-size: 12.5px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--border);
+}
+
+.term-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+}
+
+.term-key {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.term-val {
+  color: var(--ink-soft);
+  line-height: 1.38;
+}
+
+/* ==========================================================================
+   Slide 3 — Target Audience (2x2 Structured Grid)
+   ========================================================================== */
+.audience-grid {
+  display: grid;
+  grid-template-columns: 1.06fr 0.94fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 18px;
+  flex: 1;
+  min-height: 0;
+}
+
+.aud-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 20px 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.aud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.aud-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.aud-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.aud-lbl {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-bottom: 4px;
+}
+
+.aud-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.44;
+  color: var(--ink-soft);
+}
+
+/* ==========================================================================
+   Slide 4 — Solution & Hypothesis
+   ========================================================================== */
+.hypo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 16px 22px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--coral);
+  border-radius: var(--r-md);
+  margin-bottom: 16px;
+}
+
+.hypo-text {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+.hypo-metric {
+  flex-shrink: 0;
+  text-align: right;
+  padding-left: 20px;
+  border-left: 1px solid var(--border);
+}
+
+.hypo-val {
+  font-family: var(--font-mono);
+  font-size: 26px;
+  font-weight: 500;
+  color: var(--green);
+  white-space: nowrap;
+}
+
+.hypo-lbl {
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+.arch-card {
+  padding: 16px 20px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  margin-bottom: 16px;
+}
+
+.arch-svg {
+  display: block;
+  width: 100%;
+  height: 206px;
+}
+
+.arch-svg text {
+  font-family: var(--font-sans);
+}
+
+.arch-svg .svg-mono {
+  font-family: var(--font-mono);
+}
+
+.surface-row {
+  display: grid;
+  grid-template-columns: 1.12fr 1.04fr 0.84fr;
+  gap: 14px;
+  flex: 1;
+}
+
+.surface-box {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 6px;
+}
+
+/* ==========================================================================
+   Slide 5 — Competitive Analysis Table
+   ========================================================================== */
+.matrix-card {
+  padding: 0;
+  overflow: hidden;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.matrix-table {
+  width: 100%;
+  border-collapse: collapse;
+  flex: 1;
+}
+
+.matrix-table th,
+.matrix-table td {
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.38;
+  vertical-align: middle;
+}
+
+.matrix-table thead th {
+  background: var(--void);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.matrix-table tbody th {
+  font-weight: 500;
+  color: var(--ink);
+  width: 24%;
+}
+
+.matrix-table .col-ours {
+  background: var(--green-bg);
+  color: var(--ink);
+  font-weight: 500;
+  border-left: 1px solid var(--green-border);
+  border-right: 1px solid var(--green-border);
+}
+
+.matrix-table thead .col-ours {
+  background: var(--green-bg);
+  color: var(--green);
+  border-top: 2px solid var(--green);
+}
+
+.matrix-table tbody tr:last-child th,
+.matrix-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.cell-muted {
+  color: var(--ink-muted);
+}
+
+.matrix-note {
+  margin-top: 14px;
+  padding: 12px 16px;
+  border-radius: var(--r-md);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+/* ==========================================================================
+   Slide 6 — Roadmap (Horizontal 5-Stage Timeline)
+   ========================================================================== */
+.roadmap-track-wrap {
+  padding: 18px 20px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  margin-bottom: 18px;
+}
+
+.roadmap-svg {
+  display: block;
+  width: 100%;
+  height: 76px;
+}
+
+.roadmap-cards {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  flex: 1;
+}
+
+.rm-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.rm-card.is-done {
+  border-top: 2px solid var(--green);
+}
+
+.rm-card.is-next {
+  border-top: 2px solid var(--coral);
+}
+
+.rm-stage {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.rm-title {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.3;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.rm-points {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12.5px;
+  line-height: 1.44;
+  color: var(--ink-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rm-status {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+/* ==========================================================================
+   Slide 7 — Technology Stack Map
+   ========================================================================== */
+.stack-layout {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1;
+  min-height: 0;
+}
+
+.stack-top {
+  display: grid;
+  grid-template-columns: 1fr 1.08fr 0.92fr;
+  gap: 16px;
+  flex: 1;
+}
+
+.stack-bottom {
+  display: grid;
+  grid-template-columns: 0.92fr 1.08fr;
+  gap: 16px;
+  flex: 0.95;
+}
+
+.stack-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.tech-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* ==========================================================================
+   Slide 8 — Results, Tests, Approbation & Clickable QR Code
+   ========================================================================== */
+.results-layout {
+  display: grid;
+  grid-template-columns: 1.38fr 0.62fr;
+  gap: 22px;
+  flex: 1;
+  min-height: 0;
+}
+
+.results-left {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+}
+
+.kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 12px;
+}
+
+.kpi-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  padding: 14px 16px;
+}
+
+.kpi-val {
+  font-family: var(--font-mono);
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.kpi-lbl {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ink-soft);
+}
+
+.approbation-card {
+  padding: 0;
+  overflow: hidden;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  background: var(--void);
+  border-bottom: 1px solid var(--border);
+}
+
+.app-table {
+  width: 100%;
+  border-collapse: collapse;
+  flex: 1;
+}
+
+.app-table th,
+.app-table td {
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  font-size: 13px;
+}
+
+.app-table thead th {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-muted);
+  background: var(--surface);
+}
+
+.app-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.qr-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  text-align: center;
+  gap: 12px;
+}
+
+.qr-link {
+  display: inline-block;
+  padding: 12px;
+  border-radius: var(--r-md);
+  background: #ffffff;
+  border: 1px solid var(--border);
+  line-height: 0;
+  transition: transform 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.qr-link:hover {
+  border-color: var(--blue);
+  transform: translateY(-2px);
+}
+
+.qr-svg {
+  display: block;
+  width: 212px;
+  height: 212px;
+}
+
+.qr-url {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--blue);
+}
+
+.qr-caption {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.4;
+}
+
+/* ==========================================================================
+   Slide 9 — Live Demo (Airy Transition Slide)
+   ========================================================================== */
+.demo-stage {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.04fr 0.96fr;
+  gap: 48px;
+  align-items: center;
+}
+
+.demo-heading {
+  margin: 14px 0 0;
+  font-size: 50px;
+  line-height: 1.06;
+  font-weight: 500;
+  letter-spacing: -0.025em;
+  color: var(--ink);
+}
+
+.demo-sub {
+  margin: 16px 0 28px;
+  font-size: 18px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  max-width: 500px;
+}
+
+.demo-cta-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.btn-primer {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 46px;
+  padding: 0 20px;
+  border-radius: var(--r-sm);
+  background: var(--cta-bg);
+  color: var(--cta-ink);
+  font-size: 15px;
+  font-weight: 500;
+  text-decoration: none;
+  border: 1px solid rgba(240, 246, 252, 0.14);
+  transition: background-color 140ms var(--ease), transform 120ms var(--ease);
+}
+
+.btn-primer:hover {
+  background: var(--cta-hover);
+  text-decoration: none;
+}
+
+.btn-primer:active {
+  transform: scale(0.98);
+}
+
+.demo-url-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--blue);
+}
+
+.demo-plan {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.demo-step {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 16px;
+  align-items: start;
+  padding: 18px 20px;
+  border-radius: var(--r-md);
+  background: var(--panel);
+  border: 1px solid var(--border);
+}
+
+.demo-step-num {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--coral);
+}
+
+.demo-step-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.demo-step-desc {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--ink-soft);
+}
+
+/* ==========================================================================
+   Slide 10 — Engineering Challenges & Solutions
+   ========================================================================== */
+.challenges-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1;
+}
+
+.challenge-row {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 44px 1fr 24px 1.12fr;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 20px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+
+.ch-idx {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-sm);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.ch-lbl {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  margin-bottom: 3px;
+}
+
+.ch-lbl.is-err { color: var(--amber); }
+.ch-lbl.is-fix { color: var(--green); }
+
+.ch-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.ch-desc {
+  margin: 3px 0 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.ch-arrow {
+  display: grid;
+  place-items: center;
+  color: var(--ink-muted);
+}
+
+/* ==========================================================================
+   Slide 11 — Future Development Plans
+   ========================================================================== */
+.plans-grid {
+  display: grid;
+  grid-template-columns: 1.06fr 0.94fr;
+  grid-template-rows: 1fr 1fr;
+  gap: 18px;
+  flex: 1;
+  min-height: 0;
+}
+
+.plan-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.plan-title {
+  margin: 8px 0 0;
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.plan-desc {
+  margin: 6px 0 0;
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--ink-soft);
+}
+
+.plan-foot {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--ink-muted);
+}
+
+/* ==========================================================================
+   Slide 12 — Team & Contacts
+   ========================================================================== */
+.team-grid {
+  display: grid;
+  grid-template-columns: 1.12fr 0.94fr 0.94fr;
+  gap: 18px;
+  flex: 1;
+  min-height: 0;
+}
+
+.member-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 16px;
+}
+
+.member-card.is-lead {
+  border-top: 2px solid var(--coral);
+}
+
+.member-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.member-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.member-name {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.member-role {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
+.member-scope {
+  margin: 0 0 auto;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.contact-list {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.contact-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+
+.contact-k {
+  color: var(--ink-muted);
+}
+
+.contact-v {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink);
+}
+
+.closing-bar {
+  margin-top: 18px;
+  padding: 14px 20px;
+  border-radius: var(--r-md);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.closing-links {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+/* ==========================================================================
+   Bottom Quiet Chrome Toolbar
+   ========================================================================== */
+.deck-toolbar {
+  height: 48px;
+  padding: 0 20px;
+  background: var(--void);
+  border-top: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+  z-index: 30;
+}
+
+.tb-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tb-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+
+.tb-sep {
+  color: var(--border-strong);
+}
+
+.tb-current {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tb-center {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.tb-counter {
+  min-width: 64px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.tb-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--r-sm);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease), transform 100ms var(--ease);
+}
+
+.tb-btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+
+.tb-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.tb-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tb-btn:focus-visible,
+.overview-item:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+
+.tb-btn-icon {
+  width: 32px;
+  padding: 0;
+}
+
+.tb-btn-pdf {
+  background: var(--cta-bg);
+  border-color: rgba(240, 246, 252, 0.14);
+  color: var(--cta-ink);
+}
+
+.tb-btn-pdf:hover:not(:disabled) {
+  background: var(--cta-hover);
+  border-color: rgba(240, 246, 252, 0.2);
+  color: var(--cta-ink);
+}
+
+.keycap {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+/* ==========================================================================
+   Slide Overview Modal (G key)
+   ========================================================================== */
+.overview-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(1, 4, 9, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+}
+
+html[data-theme="light"] .overview-backdrop {
+  background: rgba(31, 35, 40, 0.42);
+}
+
+.overview-panel {
+  width: min(1060px, 100%);
+  max-height: 86vh;
+  background: var(--canvas);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.overview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 20px;
+  background: var(--void);
+  border-bottom: 1px solid var(--border);
+}
+
+.overview-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.overview-grid {
+  padding: 20px;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.overview-item {
+  text-align: left;
+  padding: 14px 16px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--ink);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: background-color 140ms var(--ease), border-color 140ms var(--ease);
+}
+
+.overview-item:hover {
+  background: var(--surface);
+  border-color: var(--border-strong);
+}
+
+.overview-item.is-current {
+  border-color: var(--coral);
+  box-shadow: inset 0 -2px 0 var(--coral);
+}
+
+.overview-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--ink-muted);
+}
+
+.overview-item-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.overview-item-sub {
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.theme-icon-moon { display: none; }
+html[data-theme="light"] .theme-icon-sun { display: none; }
+html[data-theme="light"] .theme-icon-moon { display: block; }
+
+@media (prefers-reduced-motion: reduce) {
+  .slide,
+  .progress-fill,
+  .tb-btn,
+  .btn-primer,
+  .qr-link {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+@media (max-width: 820px) {
+  .tb-current,
+  .tb-sep,
+  .tb-label,
+  .keycap {
+    display: none;
+  }
+  .overview-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* ==========================================================================
+   1-Click Crisp 16:9 PDF Export (@media print)
+   ========================================================================== */
+@page {
+  size: 16in 9in;
+  margin: 0;
+}
+
+@media print {
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html,
+  body {
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: var(--canvas) !important;
+  }
+
+  .progress-track,
+  .deck-toolbar,
+  .overview-backdrop {
+    display: none !important;
+  }
+
+  .deck-app,
+  .stage-viewport,
+  .stage-frame,
+  .deck-slides {
+    display: block !important;
+    position: static !important;
+    width: auto !important;
+    height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    transform: none !important;
+    overflow: visible !important;
+  }
+
+  .slide {
+    position: relative !important;
+    display: flex !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    transform: none !important;
+    width: 1280px !important;
+    height: 720px !important;
+    zoom: 1.2;
+    page-break-after: always;
+    break-after: page;
+    overflow: hidden !important;
+  }
+
+  .slide:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+}

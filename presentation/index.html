@@ -1,0 +1,1182 @@
+<!doctype html>
+<html lang="ru" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RepoScope — презентация проекта (v2.1.0)</title>
+  <link rel="icon" href="../public/brand.svg">
+  <link rel="stylesheet" href="./deck.css">
+  <script defer src="./deck.mjs"></script>
+</head>
+<body>
+  <div class="progress-track" aria-hidden="true">
+    <div id="progress-fill" class="progress-fill"></div>
+  </div>
+
+  <div class="deck-app">
+    <main id="stage-viewport" class="stage-viewport" aria-label="Презентация RepoScope">
+      <div class="stage-frame">
+        <div class="deck-slides">
+
+          <!-- ============================================================
+               SLIDE 01 — Титульный лист
+               ============================================================ -->
+          <section class="slide slide-cover"
+                   data-kicker="Титульный лист"
+                   data-title="RepoScope — оценка GitHub-репозиториев"
+                   data-summary="Health Score, CI/CD, ИИ-аудит, 5 ОС и 3 браузера">
+            <header class="cover-top">
+              <div class="brand-lockup">
+                <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                  <circle cx="16" cy="16" r="11" stroke="#3b82f6" stroke-width="2.5"/>
+                  <path d="M16 2.5v4.5M16 25v4.5M2.5 16H7M25 16h4.5" stroke="#3b82f6" stroke-width="2.5" stroke-linecap="round"/>
+                  <circle cx="16" cy="16" r="3.2" fill="#3b82f6"/>
+                </svg>
+                <span class="brand-name">RepoScope</span>
+              </div>
+              <div class="cover-badges">
+                <span class="meta-code">v2.1.0</span>
+                <span class="meta-code">MIT</span>
+                <span class="pill">Защита проекта · 7 мин + вопросы</span>
+              </div>
+            </header>
+
+            <div class="cover-grid">
+              <div>
+                <div class="cover-eyebrow">
+                  <span class="meta-code">web-3</span>
+                  <span class="pill pill-green"><i class="status-dot dot-green"></i>Web · Desktop 5 ОС · Расширение</span>
+                </div>
+                <h1 class="cover-title">RepoScope</h1>
+                <p class="cover-subtitle">Оценка состояния GitHub-репозиториев за секунды: Health Score, CI/CD, честный ИИ-аудит и инженерные сигналы</p>
+                <div class="cover-facts">
+                  <div>
+                    <span class="cover-fact-val">100</span>
+                    <span class="cover-fact-lbl">баллов Health Score</span>
+                  </div>
+                  <div>
+                    <span class="cover-fact-val">5 ОС</span>
+                    <span class="cover-fact-lbl">нативные установщики</span>
+                  </div>
+                  <div>
+                    <span class="cover-fact-val">3</span>
+                    <span class="cover-fact-lbl">движка браузеров</span>
+                  </div>
+                  <div>
+                    <span class="cover-fact-val">205+</span>
+                    <span class="cover-fact-lbl">автотестов</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="preview-window" aria-label="Пример реального отчёта vitejs/vite">
+                <div class="preview-bar">
+                  <div class="preview-repo">
+                    <span>vitejs /</span> vite
+                    <span class="meta-code">main</span>
+                    <span class="meta-code">82f8375</span>
+                  </div>
+                  <span class="meta-code">MIT</span>
+                </div>
+                <div class="preview-body">
+                  <div class="score-row">
+                    <div class="score-ring">
+                      <svg viewBox="0 0 72 72" aria-hidden="true">
+                        <circle cx="36" cy="36" r="30" fill="none" stroke="var(--surface)" stroke-width="5"/>
+                        <circle cx="36" cy="36" r="30" fill="none" stroke="var(--green)" stroke-width="5" stroke-dasharray="179 189" stroke-linecap="round"/>
+                      </svg>
+                      <span class="score-ring-value">95</span>
+                    </div>
+                    <div>
+                      <div class="card-title">Health Score · 95 из 100</div>
+                      <div class="card-sub">Активность 25 · GitHub Actions 20/25 · Тесты 15 · Сообщество и релизы 35</div>
+                    </div>
+                  </div>
+                  <div class="signal-strip">
+                    <span class="pill pill-green">GitHub Actions 4/5</span>
+                    <span class="pill pill-green">Файлы тестов ≥3</span>
+                    <span class="pill">Активные релизы</span>
+                    <span class="pill">Public</span>
+                  </div>
+                  <div>
+                    <div class="lang-bar" aria-hidden="true">
+                      <span style="width:84.9%;background:#3178c6"></span>
+                      <span style="width:8.3%;background:#f1e05a"></span>
+                      <span style="width:4.1%;background:#e34c26"></span>
+                      <span style="width:2.7%;background:#7d8590"></span>
+                    </div>
+                    <div class="lang-legend tnum">
+                      <span class="lang-legend-item"><i class="lang-dot" style="background:#3178c6"></i>TypeScript 84,9%</span>
+                      <span class="lang-legend-item"><i class="lang-dot" style="background:#f1e05a"></i>JavaScript 8,3%</span>
+                      <span class="lang-legend-item"><i class="lang-dot" style="background:#e34c26"></i>HTML 4,1%</span>
+                      <span class="lang-legend-item"><i class="lang-dot" style="background:#7d8590"></i>Другие 2,7%</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <footer class="cover-foot">
+              <span class="mono">Web · Windows / macOS / Debian / Arch / Fedora · Chrome / Firefox / Opera</span>
+              <a class="mono" href="https://reposcope-5z6p.onrender.com" target="_blank" rel="noopener noreferrer">reposcope-5z6p.onrender.com</a>
+            </footer>
+          </section>
+
+          <!-- ============================================================
+               SLIDE 02 — Проблематика, цель, задачи, термины и СНТР РФ
+               ============================================================ -->
+          <section class="slide"
+                   data-kicker="Проблематика и введение"
+                   data-title="Проблема, цель, задачи и соответствие СНТР РФ"
+                   data-summary="Почему звёзды обманывают, глоссарий и связь со СНТР РФ">
+            <header class="slide-head">
+              <div class="slide-kicker"><i class="kicker-dot"></i><span>Проблематика и введение</span></div>
+              <span class="slide-index">02 / 12</span>
+            </header>
+            <div class="slide-title-block">
+              <h2 class="slide-title">Проблема, цель, задачи и соответствие СНТР РФ</h2>
+              <p class="slide-lead">Звёзды GitHub показывают прошлую популярность, но не текущую надёжность проекта. Ручной аудит занимает 20–30 минут на один репозиторий</p>
+            </div>
+            <div class="slide-body">
+              <div class="intro-grid">
+                <div class="intro-col">
+                  <div class="card-compact">
+                    <div class="card-head">
+                      <h3 class="card-title">Проблема</h3>
+                      <span class="pill pill-amber">20–30 мин вручную</span>
+                    </div>
+                    <p class="card-sub">Заброшенные репозитории с 50k+ звёзд, сломанный CI на основной ветке, bus factor = 1 и скрытая генерация ИИ без ревью создают риски цепочки поставок ПО при выборе зависимостей</p>
+                  </div>
+
+                  <div class="card-compact goal-card">
+                    <div class="card-head">
+                      <h3 class="card-title">Цель проекта</h3>
+                      <span class="meta-code">Web + Desktop + Ext</span>
+                    </div>
+                    <p class="card-sub">Создать быстрый, прозрачный и кроссплатформенный инструмент комплексной оценки GitHub-репозиториев на базе открытых инженерных сигналов</p>
+                  </div>
+
+                  <div class="card-compact" style="flex:1">
+                    <h3 class="card-title">Задачи проекта</h3>
+                    <ol class="task-list">
+                      <li><span class="task-num">1</span><span>Реализовать прозрачный скоринг Health Score <code>web-3</code> (100 баллов) и пользовательский конструктор критериев</span></li>
+                      <li><span class="task-num">2</span><span>Собрать инженерные сигналы и статус CI/CD на одном экране без запуска чужого кода</span></li>
+                      <li><span class="task-num">3</span><span>Создать честный детектор ИИ-участия по коммитам и <code>Co-authored-by</code> без ложных срабатываний</span></li>
+                      <li><span class="task-num">4</span><span>Встроить ИИ-разбор кода с проверкой доказательной базы и защитой приватных репозиториев</span></li>
+                      <li><span class="task-num">5</span><span>Обеспечить сквозную синхронизацию GitHub-входа между Web, Desktop и расширением</span></li>
+                    </ol>
+                  </div>
+                </div>
+
+                <div class="intro-col">
+                  <div class="card-compact">
+                    <h3 class="card-title">Основные термины</h3>
+                    <div class="term-list">
+                      <div class="term-row">
+                        <span class="term-key">Health Score</span>
+                        <span class="term-val">100-балльная детерминированная оценка живости и качества сопровождения</span>
+                      </div>
+                      <div class="term-row">
+                        <span class="term-key">Bus Factor</span>
+                        <span class="term-val">Минимум ключевых авторов, от которых зависит развитие проекта</span>
+                      </div>
+                      <div class="term-row">
+                        <span class="term-key">CI/CD-сигналы</span>
+                        <span class="term-val">Статус последних 5 запусков GitHub Actions при push в основную ветку</span>
+                      </div>
+                      <div class="term-row">
+                        <span class="term-key">Linguist-стек</span>
+                        <span class="term-val">Доли языков программирования в кодовой базе по данным GitHub</span>
+                      </div>
+                      <div class="term-row">
+                        <span class="term-key">OAuth PKCE / Sync</span>
+                        <span class="term-val">Защищённый вход и единая сессия между сайтом, десктопом и браузером</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="card-compact sntr-card">
+                    <div class="card-head">
+                      <h3 class="card-title">Соответствие СНТР РФ</h3>
+                      <span class="meta-code">Приоритет НТР</span>
+                    </div>
+                    <p class="card-sub">Соответствует направлению Стратегии научно-технологического развития РФ: <strong>«Переход к передовым технологиям проектирования и создания высокотехнологичной продукции, новым системам обработки больших объёмов данных, машинного обучения и искусственного интеллекта»</strong> — автоматизация аудита open-source кода и снижение рисков цепочки поставок ПО</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============================================================
+               SLIDE 03 — Целевая аудитория
+               ============================================================ -->
+          <section class="slide"
+                   data-kicker="Целевая аудитория"
+                   data-title="Кому и в каких задачах помогает RepoScope"
+                   data-summary="4 сегмента пользователей, их боли и рабочие сценарии">
+            <header class="slide-head">
+              <div class="slide-kicker"><i class="kicker-dot"></i><span>Целевая аудитория</span></div>
+              <span class="slide-index">03 / 12</span>
+            </header>
+            <div class="slide-title-block">
+              <h2 class="slide-title">Четыре сегмента с измеримым сценарием применения</h2>
+              <p class="slide-lead">Инструмент решает прикладные задачи везде, где требуется быстро и объективно оценить чужой или собственный репозиторий</p>
+            </div>
+            <div class="slide-body">
+              <div class="audience-grid">
+                <article class="aud-card">
+                  <div class="aud-top">
+                    <h3 class="aud-title">Разработчики и тимлиды</h3>
+                    <span class="meta-code">01 · Выбор зависимостей</span>
+                  </div>
+                  <div class="aud-pair">
+                    <div>
+                      <span class="aud-lbl">Боль</span>
+                      <p class="aud-text">Риск подключить в продакшн библиотеку с 50k звёзд, но без релизов, с упавшим CI и одним автором</p>
+                    </div>
+                    <div>
+                      <span class="aud-lbl">Сценарий в RepoScope</span>
+                      <p class="aud-text">Проверка Health Score, свежих запусков Actions, релизов и табличное сравнение до 3 библиотек за 30 секунд</p>
+                    </div>
+                  </div>
+                </article>
+
+                <article class="aud-card">
+                  <div class="aud-top">
+                    <h3 class="aud-title">Тех-рекрутеры и преподаватели</h3>
+                    <span class="meta-code">02 · Оценка работ</span>
+                  </div>
+                  <div class="aud-pair">
+                    <div>
+                      <span class="aud-lbl">Боль</span>
+                      <p class="aud-text">Десятки пет-проектов кандидатов и студенческих репозиториев сложно проверять вручную по вкладкам GitHub</p>
+                    </div>
+                    <div>
+                      <span class="aud-lbl">Сценарий в RepoScope</span>
+                      <p class="aud-text">История коммитов, наличие тестов, структура кода и честный детектор ИИ-агентов в одном окне</p>
+                    </div>
+                  </div>
+                </article>
+
+                <article class="aud-card">
+                  <div class="aud-top">
+                    <h3 class="aud-title">Open-Source мейнтейнеры</h3>
+                    <span class="meta-code">03 · Здоровье релиза</span>
+                  </div>
+                  <div class="aud-pair">
+                    <div>
+                      <span class="aud-lbl">Боль</span>
+                      <p class="aud-text">Нет компактной сводки готовности проекта к публикации и объективной проверки до и после релиза</p>
+                    </div>
+                    <div>
+                      <span class="aud-lbl">Сценарий в RepoScope</span>
+                      <p class="aud-text">Контроль <code>SECURITY.md</code>, lockfile, Dependabot, bus factor и экспорт сводки в Markdown / JSON в один клик</p>
+                    </div>
+                  </div>
+                </article>
+
+                <article class="aud-card">
+                  <div class="aud-top">
+                    <h3 class="aud-title">AppSec и инженеры качества</h3>
+                    <span class="meta-code">04 · Аудит и комплаенс</span>
+                  </div>
+                  <div class="aud-pair">
+                    <div>
+                      <span class="aud-lbl">Боль</span>
+                      <p class="aud-text">Риски цепочки поставок ПО и строгий запрет на передачу закрытых репозиториев во внешние ИИ-сервисы</p>
+                    </div>
+                    <div>
+                      <span class="aud-lbl">Сценарий в RepoScope</span>
+                      <p class="aud-text">Собственные правила критериев (SPDX-лицензии, файлы, <code>no_ai</code>) и изолированный приватный режим без ИИ</p>
+                    </div>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============================================================
+               SLIDE 04 — Решение и гипотеза
+               ============================================================ -->
+          <section class="slide"
+                   data-kicker="Решение и гипотеза"
+                   data-title="Гипотеза и кроссплатформенная архитектура решения"
+                   data-summary="Сокращение аудита с 25 мин до <30 сек + 3 синхронизированных клиента">
+            <header class="slide-head">
+              <div class="slide-kicker"><i class="kicker-dot"></i><span>Решение и гипотеза</span></div>
+              <span class="slide-index">04 / 12</span>
+            </header>
+            <div class="slide-title-block">
+              <h2 class="slide-title">Единое ядро оценки в трёх синхронизированных клиентах</h2>
+            </div>
+            <div class="slide-body">
+              <div class="hypo-banner">
+                <div>
+                  <div class="card-title">Продуктовая гипотеза</div>
+                  <p class="hypo-text">Объединение детерминированного скоринга (100 баллов + конструктор критериев), инженерных сигналов, честного детектора ИИ и ИИ-разбора кода в Web, Desktop и браузерном расширении с единым входом GitHub сокращает время первичной оценки репозитория в десятки раз</p>
+                </div>
+                <div class="hypo-metric">
+                  <div class="hypo-val">25 мин → &lt;30 с</div>
+                  <div class="hypo-lbl">время аудита одного репо</div>
+                </div>
+              </div>
+
+              <div class="arch-card">
+                <svg class="arch-svg" viewBox="0 0 1136 206" role="img" aria-label="Схема архитектуры RepoScope: GitHub REST API, сквозная сессия и три клиента">
+                  <!-- Connector lines -->
+                  <g stroke="var(--border-strong)" stroke-width="1.5" fill="none">
+                    <path d="M264 103H348"/>
+                    <path d="M624 103H692"/>
+                    <path d="M692 38H744M692 103H744M692 168H744"/>
+                    <path d="M692 38V168"/>
+                  </g>
+                  <!-- Arrow heads -->
+                  <g fill="var(--border-strong)">
+                    <polygon points="348,103 340,98 340,108"/>
+                    <polygon points="744,38 736,33 736,43"/>
+                    <polygon points="744,103 736,98 736,108"/>
+                    <polygon points="744,168 736,163 736,173"/>
+                  </g>
+
+                  <!-- Source: GitHub REST API -->
+                  <rect x="8" y="42" width="256" height="122" rx="10" fill="var(--canvas)" stroke="var(--border)"/>
+                  <text x="26" y="72" fill="var(--ink)" font-size="15" font-weight="500">GitHub REST API</text>
+                  <text x="26" y="96" fill="var(--ink-soft)" font-size="12.5">Коммиты, Actions, дерево файлов</text>
+                  <text x="26" y="116" fill="var(--ink-soft)" font-size="12.5">Участники, релизы, языки, README</text>
+                  <rect x="26" y="130" width="168" height="22" rx="4" fill="var(--surface)" stroke="var(--border)"/>
+                  <text x="36" y="145" fill="var(--green)" font-size="11.5" class="svg-mono">5 000 req/h с входом</text>
+
+                  <!-- Core: Engine & Persistent Auth -->
+                  <rect x="348" y="24" width="276" height="158" rx="10" fill="var(--canvas)" stroke="var(--coral)" stroke-width="1.5"/>
+                  <text x="368" y="54" fill="var(--ink)" font-size="15" font-weight="500">Ядро RepoScope + Sync-сессия</text>
+                  <text x="368" y="78" fill="var(--ink-soft)" font-size="12.5">Health Score web-3 + конструктор весов</text>
+                  <text x="368" y="98" fill="var(--ink-soft)" font-size="12.5">Детектор 19+ ИИ-агентов и ИИ-разбор</text>
+                  <text x="368" y="118" fill="var(--ink-soft)" font-size="12.5">AES-256-GCM + автообновление токена</text>
+                  <rect x="368" y="136" width="236" height="28" rx="6" fill="var(--green-bg)" stroke="var(--green-border)"/>
+                  <text x="380" y="154" fill="var(--green)" font-size="11.5" class="svg-mono">Вошёл на сайте → работает везде</text>
+
+                  <!-- Client 1: Web -->
+                  <rect x="744" y="10" width="384" height="54" rx="8" fill="var(--canvas)" stroke="var(--border)"/>
+                  <circle cx="766" cy="37" r="4" fill="var(--green)"/>
+                  <text x="780" y="34" fill="var(--ink)" font-size="14" font-weight="500">Веб-анализатор</text>
+                  <text x="780" y="52" fill="var(--ink-soft)" font-size="12" class="svg-mono">reposcope-5z6p.onrender.com</text>
+                  <text x="1112" y="34" text-anchor="end" fill="var(--ink-muted)" font-size="11.5" class="svg-mono">web-3</text>
+
+                  <!-- Client 2: Desktop -->
+                  <rect x="744" y="76" width="384" height="54" rx="8" fill="var(--canvas)" stroke="var(--border)"/>
+                  <circle cx="766" cy="103" r="4" fill="var(--blue)"/>
+                  <text x="780" y="100" fill="var(--ink)" font-size="14" font-weight="500">Десктоп PySide6 (5 ОС)</text>
+                  <text x="780" y="118" fill="var(--ink-soft)" font-size="12" class="svg-mono">Windows · macOS · Debian · Arch · Fedora</text>
+                  <text x="1112" y="100" text-anchor="end" fill="var(--ink-muted)" font-size="11.5" class="svg-mono">v2.1.0</text>
+
+                  <!-- Client 3: Extension -->
+                  <rect x="744" y="142" width="384" height="54" rx="8" fill="var(--canvas)" stroke="var(--border)"/>
+                  <circle cx="766" cy="169" r="4" fill="var(--coral)"/>
+                  <text x="780" y="166" fill="var(--ink)" font-size="14" font-weight="500">Расширение Manifest V3</text>
+                  <text x="780" y="184" fill="var(--ink-soft)" font-size="12" class="svg-mono">Chrome · Edge · Firefox · Opera</text>
+                  <text x="1112" y="166" text-anchor="end" fill="var(--ink-muted)" font-size="11.5" class="svg-mono">v0.3.0</text>
+                </svg>
+              </div>
+
+              <div class="surface-row">
+                <div class="surface-box">
+                  <div class="card-title">Конструктор критериев</div>
+                  <p class="card-sub">3 пресета (<code>web-3</code>, <code>Open Source</code>, <code>Production</code>), 7 инженерных чеков и свои правила проверки файлов, лицензий и <code>no_ai</code></p>
+                </div>
+                <div class="surface-box">
+                  <div class="card-title">Живой дашборд в стиле Primer</div>
+                  <p class="card-sub">12-недельная тепловая карта коммитов, 5 запусков CI, полоса языков Linguist, bus factor, <code>git clone</code> и экспорт MD/JSON</p>
+                </div>
+                <div class="surface-box">
+                  <div class="card-title">Приватность по умолчанию</div>
+                  <p class="card-sub">Закрытые репо не кэшируются, не пишутся в историю и не уходят в ИИ</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============================================================
+               SLIDE 05 — Сравнительный анализ аналогов
+               ============================================================ -->
+          <section class="slide"
+                   data-kicker="Сравнительный анализ"
+                   data-title="Сравнение RepoScope с существующими аналогами"
+                   data-summary="OpenSSF Scorecard, Snyk Advisor, GitHub Insights, Libraries.io">
+            <header class="slide-head">
+              <div class="slide-kicker"><i class="kicker-dot"></i><span>Сравнительный анализ аналогов</span></div>
+              <span class="slide-index">05 / 12</span>
+            </header>
+            <div class="slide-title-block">
+              <h2 class="slide-title">Чем RepoScope отличается от существующих инструментов</h2>
+              <p class="slide-lead">Аналоги решают точечные задачи безопасности или реестров пакетов, но не объединяют настраиваемый скоринг, ИИ-аудит и 3 клиента</p>
+            </div>
+            <div class="slide-body">
+              <div class="card matrix-card">
+                <table class="matrix-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Критерий</th>
+                      <th scope="col" class="col-ours">RepoScope</th>
+                      <th scope="col">OpenSSF Scorecard</th>
+                      <th scope="col">Snyk Advisor</th>
+                      <th scope="col">GitHub Insights</th>
+                      <th scope="col">Libraries.io</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th scope="row">Web + Desktop + Расширение</th>
+                      <td class="col-ours">Все 3 клиента + Sync</td>
+                      <td>CLI / API / Action</td>
+                      <td>Только Web</td>
+                      <td>Только Web</td>
+                      <td>Только Web / API</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Настраиваемые веса и правила</th>
+                      <td class="col-ours">Конструктор + 3 пресета</td>
+                      <td class="cell-muted">Фиксированные чеки</td>
+                      <td class="cell-muted">Нет</td>
+                      <td class="cell-muted">Нет</td>
+                      <td class="cell-muted">Фикс. SourceRank</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Детектор ИИ-контрибьюторов</th>
+                      <td class="col-ours">19+ агентов + Co-authored</td>
+                      <td class="cell-muted">Нет</td>
+                      <td class="cell-muted">Нет</td>
+                      <td class="cell-muted">Нет</td>
+                      <td class="cell-muted">Нет</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">ИИ-разбор и чат по коду</th>
+                      <td class="col-ours">Да (до 5 файлов, цитаты)</td>
+                      <td class="cell-muted">Нет</td>
+                      <td class="cell-muted">Нет</td>
+                      <td>Copilot (платно)</td>
+                      <td class="cell-muted">Нет</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Приватные репо без утечки</th>
+                      <td class="col-ours">Изолированный режим</td>
+                      <td>Локальный CLI</td>
+                      <td>Платный тариф</td>
+                      <td>Да (внутри GitHub)</td>
+                      <td class="cell-muted">Только публичные</td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Стоимость и лицензия</th>
+                      <td class="col-ours">Бесплатно · MIT</td>
+                      <td>Бесплатно · Apache-2.0</td>
+                      <td>Freemium (закрытый)</td>
+                      <td>Freemium (закрытый)</td>
+                      <td>Бесплатно · AGPL</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="matrix-note">
+                <span><strong>Главное преимущество:</strong> единственный открытый (MIT) инструмент, объединяющий настраиваемый скоринг, детектор ИИ-агентов, разбор кода и синхронизацию Web / Desktop / браузер</span>
+                <span class="meta-code">0 внешних npm-зависимостей</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============================================================
+               SLIDE 06 — Дорожная карта
+               ============================================================ -->
+          <section class="slide"
+                   data-kicker="Дорожная карта"
+                   data-title="Этапы развития продукта"
+                   data-summary="От ядра скоринга до кросс-синхронизации и публикации в сторах">
+            <header class="slide-head">
+              <div class="slide-kicker"><i class="kicker-dot"></i><span>Дорожная карта проекта</span></div>
+              <span class="slide-index">06 / 12</span>
+            </header>
+            <div class="slide-title-block">
+              <h2 class="slide-title">Пять этапов эволюции RepoScope</h2>
+              <p class="slide-lead">Четыре этапа полностью реализованы, покрыты автотестами и развёрнуты; пятый этап сфокусирован на дистрибуции и CI-интеграции</p>
+            </div>
+            <div class="slide-body">
+              <div class="roadmap-track-wrap">
+                <svg class="roadmap-svg" viewBox="0 0 1136 76" role="img" aria-label="Горизонтальный таймлайн пяти этапов развития RepoScope">
+                  <line x1="96" y1="32" x2="808" y2="32" stroke="var(--green)" stroke-width="3"/>
+                  <line x1="808" y1="32" x2="1040" y2="32" stroke="var(--border-strong)" stroke-width="2" stroke-dasharray="6 6"/>
+                  <!-- Nodes 1..4 done (opaque canvas backing so track never bleeds through) -->
+                  <g>
+                    <circle cx="96" cy="32" r="15" fill="var(--panel)"/>
+                    <circle cx="96" cy="32" r="14" fill="var(--green-bg)" stroke="var(--green)" stroke-width="2"/>
+                    <text x="96" y="36" text-anchor="middle" fill="var(--green)" font-size="12" class="svg-mono">01</text>
+                    <text x="96" y="64" text-anchor="middle" fill="var(--ink-soft)" font-size="12">Ядро и Web</text>
+
+                    <circle cx="333" cy="32" r="15" fill="var(--panel)"/>
+                    <circle cx="333" cy="32" r="14" fill="var(--green-bg)" stroke="var(--green)" stroke-width="2"/>
+                    <text x="333" y="36" text-anchor="middle" fill="var(--green)" font-size="12" class="svg-mono">02</text>
+                    <text x="333" y="64" text-anchor="middle" fill="var(--ink-soft)" font-size="12">Desktop 5 ОС</text>
+
+                    <circle cx="570" cy="32" r="15" fill="var(--panel)"/>
+                    <circle cx="570" cy="32" r="14" fill="var(--green-bg)" stroke="var(--green)" stroke-width="2"/>
+                    <text x="570" y="36" text-anchor="middle" fill="var(--green)" font-size="12" class="svg-mono">03</text>
+                    <text x="570" y="64" text-anchor="middle" fill="var(--ink-soft)" font-size="12">Расширения и ИИ</text>
+
+                    <circle cx="808" cy="32" r="15" fill="var(--panel)"/>
+                    <circle cx="808" cy="32" r="14" fill="var(--green-bg)" stroke="var(--green)" stroke-width="2"/>
+                    <text x="808" y="36" text-anchor="middle" fill="var(--green)" font-size="12" class="svg-mono">04</text>
+                    <text x="808" y="64" text-anchor="middle" fill="var(--ink)" font-size="12" font-weight="500">Конструктор и Sync</text>
+
+                    <circle cx="1040" cy="32" r="15" fill="var(--panel)"/>
+                    <circle cx="1040" cy="32" r="14" fill="var(--canvas)" stroke="var(--coral)" stroke-width="2"/>
+                    <text x="1040" y="36" text-anchor="middle" fill="var(--coral)" font-size="12" class="svg-mono">05</text>
+                    <text x="1040" y="64" text-anchor="middle" fill="var(--ink-soft)" font-size="12">Сторы и CI</text>
+                  </g>
+                </svg>
+              </div>
+
+              <div class="roadmap-cards">
+                <article class="rm-card is-done">
+                  <span class="rm-stage">Этап 01</span>
+                  <h3 class="rm-title">Ядро скоринга и веб-версия</h3>
+                  <ul class="rm-points">
+                    <li>Формула Health Score <code>web-3</code> (100 баллов)</li>
+                    <li>Клиент GitHub REST API и графики активности</li>
+                    <li>Локальная история и сравнение отчётов</li>
+                  </ul>
+                  <div class="rm-status"><span class="pill pill-green">Выполнено</span></div>
+                </article>
+
+                <article class="rm-card is-done">
+                  <span class="rm-stage">Этап 02</span>
+                  <h3 class="rm-title">Десктоп PySide6 и 5 ОС</h3>
+                  <ul class="rm-points">
+                    <li>Нативное приложение на Qt 6 (<code>v2.1.0</code>)</li>
+                    <li>Сборки Windows, macOS, Debian, Arch, Fedora</li>
+                    <li>Публикация в GitHub Releases + <code>SHA256SUMS</code></li>
+                  </ul>
+                  <div class="rm-status"><span class="pill pill-green">Выполнено</span></div>
+                </article>
+
+                <article class="rm-card is-done">
+                  <span class="rm-stage">Этап 03</span>
+                  <h3 class="rm-title">Расширения и ИИ-разбор</h3>
+                  <ul class="rm-points">
+                    <li>Пакеты Chrome, Edge, Firefox и Opera</li>
+                    <li>Чат и разбор по 5 файлам с цитатами строк</li>
+                    <li>Бесплатный пул + Valkey-квоты и личные ключи</li>
+                  </ul>
+                  <div class="rm-status"><span class="pill pill-green">Выполнено</span></div>
+                </article>
+
+                <article class="rm-card is-done">
+                  <span class="rm-stage">Этап 04</span>
+                  <h3 class="rm-title">Конструктор, Primer и Sync</h3>
+                  <ul class="rm-points">
+                    <li>Конструктор критериев и 7 чеков качества</li>
+                    <li>Редизайн GitHub Primer + Unslop (Dark/Light)</li>
+                    <li>Сквозная вечная сессия GitHub и 205+ тестов</li>
+                  </ul>
+                  <div class="rm-status"><span class="pill pill-green">Выполнено</span></div>
+                </article>
+
+                <article class="rm-card is-next">
+                  <span class="rm-stage">Этап 05</span>
+                  <h3 class="rm-title">Сторы и CI-интеграции</h3>
+                  <ul class="rm-points">
+                    <li>Релиз в CWS, Firefox AMO и Opera Add-ons</li>
+                    <li>GitHub Action и CLI-бейдж для Pull Request</li>
+                    <li>Корпоративные профили и поддержка GitLab</li>
+                  </ul>
+                  <div class="rm-status"><span class="pill pill-blue">В работе</span></div>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============================================================
+               SLIDE 07 — Используемые технологии
+               ============================================================ -->
+          <section class="slide"
+                   data-kicker="Технологический стек"
+                   data-title="Используемые технологии и архитектура стека"
+                   data-summary="Frontend, Backend Node.js, Desktop PySide6, Manifest V3, AI">
+            <header class="slide-head">
+              <div class="slide-kicker"><i class="kicker-dot"></i><span>Используемые технологии</span></div>
+              <span class="slide-index">07 / 12</span>
+            </header>
+            <div class="slide-title-block">
+              <h2 class="slide-title">Лёгкий и проверяемый стек без тяжёлых фреймворков</h2>
+              <p class="slide-lead">Минимум внешних зависимостей снижает поверхность атаки, ускоряет запуск и упрощает независимый аудит исходного кода</p>
+            </div>
+            <div class="slide-body">
+              <div class="stack-layout">
+                <div class="stack-top">
+                  <article class="stack-card">
+                    <div>
+                      <div class="card-head">
+                        <h3 class="card-title">Frontend (Web)</h3>
+                        <span class="meta-code">CSP Strict</span>
+                      </div>
+                      <p class="card-sub">Модульный клиент на чистом JavaScript без бандлера, с дизайн-системой GitHub Primer Dark/Light, шрифтом Manrope и нулевым использованием <code>innerHTML</code></p>
+                    </div>
+                    <div class="tech-tags">
+                      <span class="meta-code">Vanilla ES Modules</span>
+                      <span class="meta-code">HTML5</span>
+                      <span class="meta-code">CSS Primer + Unslop</span>
+                      <span class="meta-code">style-src 'self'</span>
+                    </div>
+                  </article>
+
+                  <article class="stack-card">
+                    <div>
+                      <div class="card-head">
+                        <h3 class="card-title">Backend и безопасность</h3>
+                        <span class="meta-code">0 npm deps</span>
+                      </div>
+                      <p class="card-sub">Сервер на встроенных модулях Node.js: шифрование сессий <code>AES-256-GCM</code>, OAuth PKCE с <code>refresh_token</code>, rate-limiting в <code>guard.mjs</code> и учёт квот в Valkey</p>
+                    </div>
+                    <div class="tech-tags">
+                      <span class="meta-code">Node.js 22 / 24</span>
+                      <span class="meta-code">AES-256-GCM</span>
+                      <span class="meta-code">OAuth PKCE</span>
+                      <span class="meta-code">Render + Valkey</span>
+                    </div>
+                  </article>
+
+                  <article class="stack-card">
+                    <div>
+                      <div class="card-head">
+                        <h3 class="card-title">Desktop-клиент</h3>
+                        <span class="meta-code">v2.1.0 · 5 ОС</span>
+                      </div>
+                      <p class="card-sub">Кроссплатформенное Qt-приложение с локальным loopback-сервером синхронизации GitHub-входа и нативной упаковкой для 5 систем</p>
+                    </div>
+                    <div class="tech-tags">
+                      <span class="meta-code">Python 3</span>
+                      <span class="meta-code">PySide6 / Qt 6</span>
+                      <span class="meta-code">.exe .dmg .deb .rpm .zst</span>
+                    </div>
+                  </article>
+                </div>
+
+                <div class="stack-bottom">
+                  <article class="stack-card">
+                    <div>
+                      <div class="card-head">
+                        <h3 class="card-title">Расширение для браузеров</h3>
+                        <span class="meta-code">Manifest V3</span>
+                      </div>
+                      <p class="card-sub">Общее ядро скоринга <code>github.mjs</code> с веб-версией, доступ только по клику (<code>activeTab</code>), авто-синхронизация сессии и отсутствие фонового трекинга</p>
+                    </div>
+                    <div class="tech-tags">
+                      <span class="meta-code">Chrome / Edge</span>
+                      <span class="meta-code">Firefox 140+</span>
+                      <span class="meta-code">Opera</span>
+                      <span class="meta-code">SHA256SUMS</span>
+                    </div>
+                  </article>
+
+                  <article class="stack-card">
+                    <div>
+                      <div class="card-head">
+                        <h3 class="card-title">ИИ-модуль и защита данных</h3>
+                        <span class="meta-code">Evidence-grounded</span>
+                      </div>
+                      <p class="card-sub">Разбор кода опирается на 24 пути дерева и фрагменты до 5 исходников с номерами строк. Фильтр секретов исключает <code>.env</code> и ключи; приватные репо полностью изолированы от ИИ</p>
+                    </div>
+                    <div class="tech-tags">
+                      <span class="meta-code">OpenRouter PKCE</span>
+                      <span class="meta-code">Cloudflare Workers AI</span>
+                      <span class="meta-code">Gemma 4 / GLM 4.7</span>
+                      <span class="meta-code">CLODEX</span>
+                    </div>
+                  </article>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============================================================
+               SLIDE 08 — Результаты, тесты, апробация и QR-код
+               ============================================================ -->
+          <section class="slide"
+                   data-kicker="Результаты и апробация"
+                   data-title="Измеримые результаты, автотесты и ссылка на репозиторий"
+                   data-summary="205+ тестов, реальная апробация и сканируемый QR-код GitHub">
+            <header class="slide-head">
+              <div class="slide-kicker"><i class="kicker-dot"></i><span>Результаты и апробация</span></div>
+              <span class="slide-index">08 / 12</span>
+            </header>
+            <div class="slide-title-block">
+              <h2 class="slide-title">Работающий продукт, 205+ автотестов и реальная апробация</h2>
+            </div>
+            <div class="slide-body">
+              <div class="results-layout">
+                <div class="results-left">
+                  <div class="kpi-strip">
+                    <div class="kpi-card">
+                      <div class="kpi-val">115+</div>
+                      <div class="kpi-lbl">веб и серверных тестов (auth sync, ext, smoke)</div>
+                    </div>
+                    <div class="kpi-card">
+                      <div class="kpi-val">90+</div>
+                      <div class="kpi-lbl">десктоп-тестов PySide6 (offscreen Qt)</div>
+                    </div>
+                    <div class="kpi-card">
+                      <div class="kpi-val">5 ОС</div>
+                      <div class="kpi-lbl">нативные пакеты v2.1.0 в GitHub Releases</div>
+                    </div>
+                    <div class="kpi-card">
+                      <div class="kpi-val">v0.3.0</div>
+                      <div class="kpi-lbl">расширение для Chrome, Firefox и Opera</div>
+                    </div>
+                  </div>
+
+                  <div class="card approbation-card">
+                    <div class="app-head">
+                      <span class="card-title">Апробация на реальных проектах GitHub</span>
+                      <span class="meta-code">Срез дек. 2026</span>
+                    </div>
+                    <table class="app-table tnum">
+                      <thead>
+                        <tr>
+                          <th scope="col">Репозиторий</th>
+                          <th scope="col">Факты GitHub</th>
+                          <th scope="col">Вывод RepoScope</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr>
+                          <td class="mono">vitejs/vite</td>
+                          <td>TS 84,9% · Actions 4/5 · MIT</td>
+                          <td><span class="pill pill-green">Health Score 95 / 100</span></td>
+                        </tr>
+                        <tr>
+                          <td class="mono">chartjs/Chart.js</td>
+                          <td>67 902 ★ · релиз 6 дек. 2026 (v4.6.3)</td>
+                          <td><span class="pill pill-green">CI 5 из 5 · MIT</span></td>
+                        </tr>
+                        <tr>
+                          <td class="mono">apache/echarts</td>
+                          <td>68 032 ★ · релиз 19 мая 2026 (6.1.0)</td>
+                          <td><span class="pill pill-amber">CI push 0 запусков · Apache-2.0</span></td>
+                        </tr>
+                        <tr>
+                          <td class="mono">heydamir/unslop</td>
+                          <td>Упоминает AI/vibecoding в README</td>
+                          <td><span class="pill pill-blue">0 ложных срабатываний ИИ</span></td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                <aside class="qr-card" aria-label="QR-код на репозиторий GitHub">
+                  <div class="card-title">Исходный код на GitHub</div>
+                  <a class="qr-link"
+                     href="https://github.com/petrucco15-sudo/reposcope-web-render"
+                     target="_blank"
+                     rel="noopener noreferrer"
+                     title="Открыть репозиторий RepoScope на GitHub">
+                    <svg class="qr-svg" viewBox="0 0 41 41" shape-rendering="crispEdges" role="img" aria-label="QR-код для https://github.com/petrucco15-sudo/reposcope-web-render">
+                      <rect x="0" y="0" width="41" height="41" fill="#ffffff"/>
+                      <path stroke="#000000" stroke-width="1" fill="none" transform="translate(4,4.5)" d="M0,0h1M1,0h1M2,0h1M3,0h1M4,0h1M5,0h1M6,0h1M8,0h1M9,0h1M10,0h1M19,0h1M20,0h1M23,0h1M26,0h1M27,0h1M28,0h1M29,0h1M30,0h1M31,0h1M32,0h1M0,1h1M6,1h1M8,1h1M10,1h1M11,1h1M12,1h1M14,1h1M16,1h1M17,1h1M18,1h1M22,1h1M23,1h1M24,1h1M26,1h1M32,1h1M0,2h1M2,2h1M3,2h1M4,2h1M6,2h1M9,2h1M12,2h1M13,2h1M14,2h1M19,2h1M20,2h1M24,2h1M26,2h1M28,2h1M29,2h1M30,2h1M32,2h1M0,3h1M2,3h1M3,3h1M4,3h1M6,3h1M8,3h1M9,3h1M10,3h1M12,3h1M15,3h1M17,3h1M22,3h1M24,3h1M26,3h1M28,3h1M29,3h1M30,3h1M32,3h1M0,4h1M2,4h1M3,4h1M4,4h1M6,4h1M9,4h1M11,4h1M12,4h1M13,4h1M16,4h1M17,4h1M19,4h1M22,4h1M26,4h1M28,4h1M29,4h1M30,4h1M32,4h1M0,5h1M6,5h1M9,5h1M13,5h1M14,5h1M15,5h1M16,5h1M18,5h1M19,5h1M21,5h1M22,5h1M24,5h1M26,5h1M32,5h1M0,6h1M1,6h1M2,6h1M3,6h1M4,6h1M5,6h1M6,6h1M8,6h1M10,6h1M12,6h1M14,6h1M16,6h1M18,6h1M20,6h1M22,6h1M24,6h1M26,6h1M27,6h1M28,6h1M29,6h1M30,6h1M31,6h1M32,6h1M8,7h1M9,7h1M10,7h1M11,7h1M15,7h1M16,7h1M17,7h1M19,7h1M23,7h1M24,7h1M0,8h1M2,8h1M3,8h1M5,8h1M6,8h1M7,8h1M9,8h1M12,8h1M14,8h1M15,8h1M17,8h1M18,8h1M21,8h1M22,8h1M24,8h1M26,8h1M29,8h1M31,8h1M32,8h1M1,9h1M5,9h1M8,9h1M9,9h1M11,9h1M12,9h1M13,9h1M14,9h1M19,9h1M20,9h1M21,9h1M23,9h1M26,9h1M27,9h1M29,9h1M30,9h1M32,9h1M6,10h1M8,10h1M10,10h1M13,10h1M16,10h1M17,10h1M18,10h1M20,10h1M21,10h1M22,10h1M23,10h1M25,10h1M27,10h1M28,10h1M29,10h1M31,10h1M32,10h1M1,11h1M16,11h1M18,11h1M19,11h1M26,11h1M27,11h1M29,11h1M31,11h1M0,12h1M1,12h1M3,12h1M4,12h1M6,12h1M10,12h1M12,12h1M14,12h1M15,12h1M16,12h1M17,12h1M22,12h1M23,12h1M24,12h1M25,12h1M27,12h1M28,12h1M29,12h1M31,12h1M1,13h1M2,13h1M4,13h1M7,13h1M10,13h1M12,13h1M13,13h1M14,13h1M17,13h1M18,13h1M19,13h1M21,13h1M24,13h1M25,13h1M27,13h1M30,13h1M31,13h1M4,14h1M5,14h1M6,14h1M7,14h1M9,14h1M10,14h1M11,14h1M12,14h1M17,14h1M19,14h1M20,14h1M21,14h1M26,14h1M28,14h1M29,14h1M30,14h1M4,15h1M5,15h1M8,15h1M11,15h1M13,15h1M15,15h1M18,15h1M20,15h1M21,15h1M24,15h1M25,15h1M26,15h1M27,15h1M30,15h1M0,16h1M1,16h1M4,16h1M6,16h1M12,16h1M13,16h1M14,16h1M16,16h1M18,16h1M21,16h1M22,16h1M23,16h1M25,16h1M26,16h1M28,16h1M29,16h1M30,16h1M0,17h1M1,17h1M2,17h1M5,17h1M7,17h1M9,17h1M11,17h1M12,17h1M15,17h1M16,17h1M18,17h1M20,17h1M22,17h1M23,17h1M24,17h1M25,17h1M26,17h1M28,17h1M29,17h1M31,17h1M32,17h1M0,18h1M2,18h1M3,18h1M4,18h1M5,18h1M6,18h1M10,18h1M11,18h1M13,18h1M14,18h1M15,18h1M16,18h1M17,18h1M18,18h1M20,18h1M21,18h1M22,18h1M24,18h1M27,18h1M28,18h1M30,18h1M31,18h1M1,19h1M2,19h1M3,19h1M5,19h1M8,19h1M12,19h1M15,19h1M16,19h1M17,19h1M19,19h1M22,19h1M23,19h1M24,19h1M25,19h1M28,19h1M31,19h1M32,19h1M0,20h1M3,20h1M6,20h1M8,20h1M10,20h1M13,20h1M14,20h1M15,20h1M16,20h1M21,20h1M24,20h1M27,20h1M29,20h1M30,20h1M0,21h1M1,21h1M3,21h1M4,21h1M10,21h1M11,21h1M12,21h1M14,21h1M15,21h1M16,21h1M18,21h1M19,21h1M20,21h1M21,21h1M23,21h1M26,21h1M29,21h1M32,21h1M2,22h1M6,22h1M12,22h1M13,22h1M15,22h1M17,22h1M18,22h1M20,22h1M21,22h1M23,22h1M24,22h1M25,22h1M26,22h1M27,22h1M30,22h1M31,22h1M32,22h1M1,23h1M2,23h1M3,23h1M7,23h1M9,23h1M11,23h1M12,23h1M14,23h1M15,23h1M18,23h1M23,23h1M24,23h1M26,23h1M27,23h1M28,23h1M29,23h1M32,23h1M0,24h1M3,24h1M5,24h1M6,24h1M8,24h1M9,24h1M13,24h1M14,24h1M17,24h1M22,24h1M23,24h1M24,24h1M25,24h1M26,24h1M27,24h1M28,24h1M29,24h1M31,24h1M8,25h1M9,25h1M11,25h1M14,25h1M15,25h1M16,25h1M19,25h1M20,25h1M24,25h1M28,25h1M29,25h1M31,25h1M0,26h1M1,26h1M2,26h1M3,26h1M4,26h1M5,26h1M6,26h1M8,26h1M9,26h1M13,26h1M14,26h1M17,26h1M18,26h1M19,26h1M20,26h1M21,26h1M22,26h1M23,26h1M24,26h1M26,26h1M28,26h1M0,27h1M6,27h1M8,27h1M9,27h1M10,27h1M11,27h1M14,27h1M17,27h1M18,27h1M20,27h1M21,27h1M23,27h1M24,27h1M28,27h1M29,27h1M30,27h1M31,27h1M32,27h1M0,28h1M2,28h1M3,28h1M4,28h1M6,28h1M9,28h1M10,28h1M11,28h1M13,28h1M14,28h1M16,28h1M17,28h1M18,28h1M19,28h1M21,28h1M23,28h1M24,28h1M25,28h1M26,28h1M27,28h1M28,28h1M30,28h1M32,28h1M0,29h1M2,29h1M3,29h1M4,29h1M6,29h1M8,29h1M9,29h1M11,29h1M16,29h1M20,29h1M21,29h1M22,29h1M23,29h1M27,29h1M32,29h1M0,30h1M2,30h1M3,30h1M4,30h1M6,30h1M8,30h1M12,30h1M13,30h1M15,30h1M16,30h1M17,30h1M18,30h1M20,30h1M22,30h1M26,30h1M27,30h1M0,31h1M6,31h1M9,31h1M10,31h1M11,31h1M12,31h1M13,31h1M14,31h1M17,31h1M18,31h1M22,31h1M23,31h1M24,31h1M26,31h1M27,31h1M28,31h1M32,31h1M0,32h1M1,32h1M2,32h1M3,32h1M4,32h1M5,32h1M6,32h1M8,32h1M9,32h1M11,32h1M12,32h1M14,32h1M16,32h1M17,32h1M18,32h1M21,32h1M23,32h1M26,32h1M28,32h1M30,32h1"/>
+                    </svg>
+                  </a>
+                  <a class="qr-url" href="https://github.com/petrucco15-sudo/reposcope-web-render" target="_blank" rel="noopener noreferrer">github.com/petrucco15-sudo/<br>reposcope-web-render</a>
+                  <div class="qr-caption">Отсканируйте камерой или нажмите на QR-код · Сайт: <a class="mono" href="https://reposcope-5z6p.onrender.com" target="_blank" rel="noopener noreferrer">reposcope-5z6p.onrender.com</a></div>
+                </aside>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============================================================
+               SLIDE 09 — Живая демонстрация (Live Demo)
+               ============================================================ -->
+          <section class="slide"
+                   data-kicker="Живая демонстрация"
+                   data-title="Живая демонстрация продукта"
+                   data-summary="Показ веб-анализатора, десктопа, расширения и ИИ-разбора">
+            <header class="slide-head">
+              <div class="slide-kicker"><i class="kicker-dot"></i><span>Живая демонстрация · Live Demo</span></div>
+              <span class="slide-index">09 / 12</span>
+            </header>
+            <div class="slide-body">
+              <div class="demo-stage">
+                <div>
+                  <span class="pill pill-green"><i class="status-dot dot-green"></i>Показ на реальных данных GitHub</span>
+                  <h2 class="demo-heading">Живая демонстрация</h2>
+                  <p class="demo-sub">Проверка реального репозитория в браузере, десктоп-приложении и расширении</p>
+                  <div class="demo-cta-row">
+                    <a class="btn-primer" href="https://reposcope-5z6p.onrender.com/analyzer" target="_blank" rel="noopener noreferrer">
+                      <span>Открыть анализатор</span>
+                      <svg class="icon-16" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg>
+                    </a>
+                    <a class="demo-url-pill" href="https://reposcope-5z6p.onrender.com/analyzer" target="_blank" rel="noopener noreferrer">https://reposcope-5z6p.onrender.com/analyzer</a>
+                  </div>
+                </div>
+
+                <div class="demo-plan">
+                  <div class="demo-step">
+                    <span class="demo-step-num">01</span>
+                    <div>
+                      <h3 class="demo-step-title">Анализ репозитория и конструктор критериев</h3>
+                      <p class="demo-step-desc">Расчёт Health Score <code>web-3</code>, 12-недельная тепловая карта, запуски CI и настройка весов на лету</p>
+                    </div>
+                  </div>
+                  <div class="demo-step">
+                    <span class="demo-step-num">02</span>
+                    <div>
+                      <h3 class="demo-step-title">Вечный вход и сквозная синхронизация</h3>
+                      <p class="demo-step-desc">Единая сессия GitHub между Web, Desktop (PySide6) и расширением браузера без повторной авторизации</p>
+                    </div>
+                  </div>
+                  <div class="demo-step">
+                    <span class="demo-step-num">03</span>
+                    <div>
+                      <h3 class="demo-step-title">ИИ-разбор кода и сравнение проектов</h3>
+                      <p class="demo-step-desc">Ответ модели по реальным исходным файлам с номерами строк и табличное сравнение двух библиотек</p>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============================================================
+               SLIDE 10 — Трудности и ошибки (и как мы их решили)
+               ============================================================ -->
+          <section class="slide"
+                   data-kicker="Трудности и решения"
+                   data-title="Инженерные трудности, ошибки и решения"
+                   data-summary="4 реальных вызова при разработке и их устранение">
+            <header class="slide-head">
+              <div class="slide-kicker"><i class="kicker-dot"></i><span>Трудности и инженерные решения</span></div>
+              <span class="slide-index">10 / 12</span>
+            </header>
+            <div class="slide-title-block">
+              <h2 class="slide-title">Четыре реальных вызова и как мы их решили</h2>
+              <p class="slide-lead">Опыт эксплуатации на реальных репозиториях и бесплатной инфраструктуре напрямую определил архитектуру безопасности</p>
+            </div>
+            <div class="slide-body">
+              <div class="challenges-list">
+                <div class="challenge-row">
+                  <span class="ch-idx">01</span>
+                  <div>
+                    <span class="ch-lbl is-err">Проблема</span>
+                    <h3 class="ch-title">Ложные срабатывания детектора ИИ на README</h3>
+                    <p class="ch-desc">Репозитории, которые лишь упоминают ИИ или пишут «без ИИ» / «инструмент против AI-slop», ошибочно получали метку</p>
+                  </div>
+                  <div class="ch-arrow" aria-hidden="true">
+                    <svg class="icon-16" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+                  </div>
+                  <div>
+                    <span class="ch-lbl is-fix">Решение</span>
+                    <h3 class="ch-title">Контекстный анализ + проверка коммитов</h3>
+                    <p class="ch-desc">Добавили фильтры отрицаний/анти-слопа и перенесли основной сигнал на реальных ИИ-контрибьюторов и <code>Co-authored-by</code></p>
+                  </div>
+                </div>
+
+                <div class="challenge-row">
+                  <span class="ch-idx">02</span>
+                  <div>
+                    <span class="ch-lbl is-err">Проблема</span>
+                    <h3 class="ch-title">Потеря сессии после сна Render и TTL 8 часов</h3>
+                    <p class="ch-desc">На бесплатном хостинге память процесса очищалась при перезапуске, а токен GitHub истекал каждые 8 часов</p>
+                  </div>
+                  <div class="ch-arrow" aria-hidden="true">
+                    <svg class="icon-16" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+                  </div>
+                  <div>
+                    <span class="ch-lbl is-fix">Решение</span>
+                    <h3 class="ch-title">AES-256-GCM sealed cookies + refresh_token</h3>
+                    <p class="ch-desc">Зашифрованное восстановление сессии из cookie, автоматическое продление токена и сквозная синхронизация клиентов</p>
+                  </div>
+                </div>
+
+                <div class="challenge-row">
+                  <span class="ch-idx">03</span>
+                  <div>
+                    <span class="ch-lbl is-err">Проблема</span>
+                    <h3 class="ch-title">Лимит GitHub API 60 req/h и строгий CSP</h3>
+                    <p class="ch-desc">Гости быстро упирались в лимит по общему IP, а строгий <code>style-src 'self'</code> блокировал инлайн-стили виджетов</p>
+                  </div>
+                  <div class="ch-arrow" aria-hidden="true">
+                    <svg class="icon-16" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+                  </div>
+                  <div>
+                    <span class="ch-lbl is-fix">Решение</span>
+                    <h3 class="ch-title">Кэш, вход 5 000 req/h и чистый DOM</h3>
+                    <p class="ch-desc">Клиентский кэш, единый вход GitHub (5 000 req/h) и полный отказ от <code>innerHTML</code> и inline-CSS в пользу <code>data-*</code></p>
+                  </div>
+                </div>
+
+                <div class="challenge-row">
+                  <span class="ch-idx">04</span>
+                  <div>
+                    <span class="ch-lbl is-err">Проблема</span>
+                    <h3 class="ch-title">Фрагментация пакетов под 5 ОС и 3 браузера</h3>
+                    <p class="ch-desc">Разные форматы установщиков (Windows, macOS, 3 Linux-дистрибутива) и требования манифестов Chrome/Firefox/Opera</p>
+                  </div>
+                  <div class="ch-arrow" aria-hidden="true">
+                    <svg class="icon-16" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>
+                  </div>
+                  <div>
+                    <span class="ch-lbl is-fix">Решение</span>
+                    <h3 class="ch-title">Автоматический CI-пайплайн и детерминированные ZIP</h3>
+                    <p class="ch-desc">Единый скрипт <code>extension.py</code>, сборка 5 ОС в GitHub Releases с <code>SHA256SUMS</code> и авто-скрипт <code>install.sh</code></p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============================================================
+               SLIDE 11 — Планы дальнейшего развития
+               ============================================================ -->
+          <section class="slide"
+                   data-kicker="Развитие проекта"
+                   data-title="Планы дальнейшего развития RepoScope"
+                   data-summary="Магазины расширений, GitHub Action, GitLab/Gitea, командные профили">
+            <header class="slide-head">
+              <div class="slide-kicker"><i class="kicker-dot"></i><span>Планы дальнейшего развития</span></div>
+              <span class="slide-index">11 / 12</span>
+            </header>
+            <div class="slide-title-block">
+              <h2 class="slide-title">Четыре практических направления после релиза v2.1.0</h2>
+              <p class="slide-lead">Фокус на простоту установки для массовой аудитории, автоматизацию в CI/CD и работу с корпоративными хостингами кода</p>
+            </div>
+            <div class="slide-body">
+              <div class="plans-grid">
+                <article class="plan-card">
+                  <div>
+                    <span class="pill pill-green">Ближайший шаг</span>
+                    <h3 class="plan-title">Публикация в официальных магазинах расширений</h3>
+                    <p class="plan-desc">Завершение модерации и релиз в Chrome Web Store, Firefox Add-ons (AMO) и Opera Add-ons с автоматической доставкой обновлений</p>
+                  </div>
+                  <div class="plan-foot">
+                    <span>Установка в 1 клик без ручной загрузки ZIP</span>
+                    <span class="mono">CWS · AMO · Opera</span>
+                  </div>
+                </article>
+
+                <article class="plan-card">
+                  <div>
+                    <span class="pill pill-blue">CI/CD интеграция</span>
+                    <h3 class="plan-title">GitHub Action и CLI-бейдж для Pull Request</h3>
+                    <p class="plan-desc">Автоматический расчёт Health Score при каждом PR, проверка новых зависимостей по профилю команды и динамический SVG-бейдж для README</p>
+                  </div>
+                  <div class="plan-foot">
+                    <span>Контроль качества без ручного запуска</span>
+                    <span class="mono">npx reposcope</span>
+                  </div>
+                </article>
+
+                <article class="plan-card">
+                  <div>
+                    <span class="pill">Мульти-платформенность</span>
+                    <h3 class="plan-title">Поддержка GitLab и self-hosted Gitea</h3>
+                    <p class="plan-desc">Унификация адаптера провайдеров поверх единой формулы скоринга для аудита корпоративных и внутренних репозиториев вне GitHub</p>
+                  </div>
+                  <div class="plan-foot">
+                    <span>Единый интерфейс для разных git-хостингов</span>
+                    <span class="mono">GitHub · GitLab · Gitea</span>
+                  </div>
+                </article>
+
+                <article class="plan-card">
+                  <div>
+                    <span class="pill">Командная аналитика</span>
+                    <h3 class="plan-title">Командные профили критериев и динамика во времени</h3>
+                    <p class="plan-desc">Импорт и экспорт общих JSON-стандартов оценки для команды, а также трекинг изменения Health Score между ветками и релизами</p>
+                  </div>
+                  <div class="plan-foot">
+                    <span>Воспроизводимые стандарты аудита</span>
+                    <span class="mono">JSON-профили · Diff</span>
+                  </div>
+                </article>
+              </div>
+            </div>
+          </section>
+
+          <!-- ============================================================
+               SLIDE 12 — Команда (с контактами)
+               ============================================================ -->
+          <section class="slide"
+                   data-kicker="Команда и контакты"
+                   data-title="Команда проекта и контакты"
+                   data-summary="Участники, роли, контакты и ссылки на проект">
+            <header class="slide-head">
+              <div class="slide-kicker"><i class="kicker-dot"></i><span>Команда проекта</span></div>
+              <span class="slide-index">12 / 12</span>
+            </header>
+            <div class="slide-title-block">
+              <h2 class="slide-title">Команда и контакты</h2>
+              <p class="slide-lead">Открытый проект под лицензией MIT — исходный код, документация и установщики доступны на GitHub</p>
+            </div>
+            <div class="slide-body">
+              <div class="team-grid">
+                <article class="member-card is-lead">
+                  <div>
+                    <div class="member-head">
+                      <div class="member-avatar">P</div>
+                      <div>
+                        <h3 class="member-name">@petrucco15-sudo</h3>
+                        <p class="member-role">Руководитель проекта · Ведущий разработчик</p>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="member-scope">Архитектура RepoScope, ядро скоринга <code>web-3</code>, сервер Node.js, безопасность сессий, десктоп PySide6 и пайплайн сборок под 5 ОС</p>
+                  <div class="contact-list">
+                    <div class="contact-row">
+                      <span class="contact-k">GitHub</span>
+                      <a class="contact-v" href="https://github.com/petrucco15-sudo" target="_blank" rel="noopener noreferrer">@petrucco15-sudo</a>
+                    </div>
+                    <div class="contact-row">
+                      <span class="contact-k">Telegram</span>
+                      <span class="contact-v">[ @telegram_handle ]</span>
+                    </div>
+                    <div class="contact-row">
+                      <span class="contact-k">Email</span>
+                      <span class="contact-v">[ email@example.com ]</span>
+                    </div>
+                  </div>
+                </article>
+
+                <article class="member-card">
+                  <div>
+                    <div class="member-head">
+                      <div class="member-avatar">02</div>
+                      <div>
+                        <h3 class="member-name">[ Имя Фамилия ]</h3>
+                        <p class="member-role">Frontend · Дизайн и UX</p>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="member-scope">Интерфейс анализатора и дашборда, конструктор критериев, светлая и тёмная темы GitHub Primer, визуальная проверка и документация</p>
+                  <div class="contact-list">
+                    <div class="contact-row">
+                      <span class="contact-k">GitHub</span>
+                      <span class="contact-v">[ @github_handle ]</span>
+                    </div>
+                    <div class="contact-row">
+                      <span class="contact-k">Telegram</span>
+                      <span class="contact-v">[ @telegram_handle ]</span>
+                    </div>
+                    <div class="contact-row">
+                      <span class="contact-k">Email</span>
+                      <span class="contact-v">[ email@example.com ]</span>
+                    </div>
+                  </div>
+                </article>
+
+                <article class="member-card">
+                  <div>
+                    <div class="member-head">
+                      <div class="member-avatar">03</div>
+                      <div>
+                        <h3 class="member-name">[ Имя Фамилия ]</h3>
+                        <p class="member-role">Тестирование · Расширения и аналитика</p>
+                      </div>
+                    </div>
+                  </div>
+                  <p class="member-scope">Автотесты веб- и десктоп-модулей, сборка и проверка расширений Chrome / Firefox / Opera, апробация на реальных репозиториях</p>
+                  <div class="contact-list">
+                    <div class="contact-row">
+                      <span class="contact-k">GitHub</span>
+                      <span class="contact-v">[ @github_handle ]</span>
+                    </div>
+                    <div class="contact-row">
+                      <span class="contact-k">Telegram</span>
+                      <span class="contact-v">[ @telegram_handle ]</span>
+                    </div>
+                    <div class="contact-row">
+                      <span class="contact-k">Email</span>
+                      <span class="contact-v">[ email@example.com ]</span>
+                    </div>
+                  </div>
+                </article>
+              </div>
+
+              <div class="closing-bar">
+                <div class="brand-lockup">
+                  <svg style="width:22px;height:22px" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                    <circle cx="16" cy="16" r="11" stroke="#3b82f6" stroke-width="2.5"/>
+                    <path d="M16 2.5v4.5M16 25v4.5M2.5 16H7M25 16h4.5" stroke="#3b82f6" stroke-width="2.5" stroke-linecap="round"/>
+                    <circle cx="16" cy="16" r="3.2" fill="#3b82f6"/>
+                  </svg>
+                  <span style="font-weight:500">Спасибо за внимание · Готовы ответить на вопросы</span>
+                </div>
+                <div class="closing-links">
+                  <a href="https://reposcope-5z6p.onrender.com" target="_blank" rel="noopener noreferrer">reposcope-5z6p.onrender.com</a>
+                  <span style="color:var(--border-strong)">·</span>
+                  <a href="https://github.com/petrucco15-sudo/reposcope-web-render" target="_blank" rel="noopener noreferrer">github.com/petrucco15-sudo/reposcope-web-render</a>
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Quiet Chrome Toolbar -->
+    <footer class="deck-toolbar" aria-label="Управление презентацией">
+      <div class="tb-left">
+        <span class="tb-brand">
+          <svg style="width:18px;height:18px" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+            <circle cx="16" cy="16" r="11" stroke="#3b82f6" stroke-width="2.5"/>
+            <path d="M16 2.5v4.5M16 25v4.5M2.5 16H7M25 16h4.5" stroke="#3b82f6" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="16" cy="16" r="3.2" fill="#3b82f6"/>
+          </svg>
+          <span>RepoScope</span>
+        </span>
+        <span class="tb-sep" aria-hidden="true">/</span>
+        <span id="toolbar-title" class="tb-current">RepoScope — оценка GitHub-репозиториев</span>
+      </div>
+
+      <div class="tb-center">
+        <button id="btn-prev" class="tb-btn tb-btn-icon" type="button" aria-label="Предыдущий слайд" title="Назад (←)">
+          <svg class="icon-16" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+        <span id="slide-counter" class="tb-counter" aria-live="polite">01 / 12</span>
+        <button id="btn-next" class="tb-btn tb-btn-icon" type="button" aria-label="Следующий слайд" title="Вперёд (→)">
+          <svg class="icon-16" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+        </button>
+      </div>
+
+      <div class="tb-right">
+        <button id="btn-overview" class="tb-btn" type="button" title="Все слайды (G)">
+          <svg class="icon-16" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <span class="tb-label">Все слайды</span>
+          <span class="keycap">G</span>
+        </button>
+        <button id="btn-theme" class="tb-btn tb-btn-icon" type="button" aria-label="Переключить тему" title="Светлая тема (T)">
+          <svg class="icon-16 theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+          <svg class="icon-16 theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+        </button>
+        <button id="btn-fullscreen" class="tb-btn tb-btn-icon" type="button" aria-label="Полный экран" title="Полный экран (F)">
+          <svg class="icon-16" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        </button>
+        <button id="btn-pdf" class="tb-btn tb-btn-pdf" type="button" title="Экспорт в PDF 16:9">
+          <svg class="icon-16" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9V2h12v7M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
+          <span class="tb-label">PDF</span>
+        </button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Slide Overview Modal -->
+  <div id="overview-backdrop" class="overview-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="overview-title">
+    <div class="overview-panel">
+      <div class="overview-head">
+        <h2 id="overview-title">Навигация по слайдам · 12 слайдов</h2>
+        <button id="btn-overview-close" class="tb-btn" type="button">
+          <span>Закрыть</span>
+          <span class="keycap">Esc</span>
+        </button>
+      </div>
+      <div id="overview-grid" class="overview-grid"></div>
+    </div>
+  </div>
+</body>
+</html>
