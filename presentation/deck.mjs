@@ -10,17 +10,9 @@
   if (!total) return;
 
   var progressEl = document.getElementById("progress-fill");
-  var counterEl = document.getElementById("slide-counter");
-  var currentTitleEl = document.getElementById("toolbar-title");
-  var prevBtn = document.getElementById("btn-prev");
-  var nextBtn = document.getElementById("btn-next");
-  var overviewBtn = document.getElementById("btn-overview");
-  var overviewCloseBtn = document.getElementById("btn-overview-close");
+  var counterEl = document.getElementById("corner-counter");
   var overviewBackdrop = document.getElementById("overview-backdrop");
   var overviewGrid = document.getElementById("overview-grid");
-  var themeBtn = document.getElementById("btn-theme");
-  var fullscreenBtn = document.getElementById("btn-fullscreen");
-  var pdfBtn = document.getElementById("btn-pdf");
   var viewportEl = document.getElementById("stage-viewport");
 
   var currentIndex = 0;
@@ -40,17 +32,7 @@
     try {
       localStorage.setItem(STORAGE_THEME, next);
     } catch (_) {
-      /* Ignore storage errors under restricted file:// contexts. */
-    }
-    if (themeBtn) {
-      themeBtn.setAttribute(
-        "aria-label",
-        next === "light" ? "Переключить на тёмную тему" : "Переключить на светлую тему"
-      );
-      themeBtn.setAttribute(
-        "title",
-        next === "light" ? "Тёмная тема (T)" : "Светлая тема (T)"
-      );
+      /* Ignore storage restrictions under file:// */
     }
   }
 
@@ -73,11 +55,7 @@
   function updateScale() {
     if (!viewportEl) return;
     var rect = viewportEl.getBoundingClientRect();
-    var padX = 40;
-    var padY = 32;
-    var availW = Math.max(320, rect.width - padX);
-    var availH = Math.max(180, rect.height - padY);
-    var scale = Math.min(availW / SLIDE_W, availH / SLIDE_H);
+    var scale = Math.min(rect.width / SLIDE_W, rect.height / SLIDE_H);
     document.documentElement.style.setProperty("--deck-scale", scale.toFixed(4));
   }
 
@@ -130,7 +108,6 @@
   function goTo(index, options) {
     var opts = options || {};
     var next = clampIndex(index);
-    var dir = next < currentIndex ? "prev" : "next";
 
     slides.forEach(function (slide, idx) {
       slide.dataset.dir = idx < next ? "prev" : "next";
@@ -148,11 +125,6 @@
       var pct = ((currentIndex + 1) / total) * 100;
       progressEl.style.width = pct.toFixed(2) + "%";
     }
-    if (currentTitleEl) {
-      currentTitleEl.textContent = slides[currentIndex].dataset.title || "";
-    }
-    if (prevBtn) prevBtn.disabled = currentIndex === 0;
-    if (nextBtn) nextBtn.disabled = currentIndex === total - 1;
 
     syncOverviewActive();
 
@@ -206,32 +178,26 @@
     return 0;
   }
 
-  // Event wiring
-  if (prevBtn) prevBtn.addEventListener("click", function () { goTo(currentIndex - 1); });
-  if (nextBtn) nextBtn.addEventListener("click", function () { goTo(currentIndex + 1); });
-  if (overviewBtn) overviewBtn.addEventListener("click", function () {
-    if (isOverviewOpen()) closeOverview();
-    else openOverview();
-  });
-  if (overviewCloseBtn) overviewCloseBtn.addEventListener("click", closeOverview);
   if (overviewBackdrop) {
     overviewBackdrop.addEventListener("click", function (ev) {
       if (ev.target === overviewBackdrop) closeOverview();
     });
   }
-  if (themeBtn) {
-    themeBtn.addEventListener("click", function () {
-      var cur = document.documentElement.getAttribute("data-theme");
-      applyTheme(cur === "light" ? "dark" : "light");
+
+  // Click left/right side of stage to navigate cleanly on projector
+  if (viewportEl) {
+    viewportEl.addEventListener("click", function (ev) {
+      if (isOverviewOpen()) return;
+      var rect = viewportEl.getBoundingClientRect();
+      var relX = (ev.clientX - rect.left) / Math.max(1, rect.width);
+      if (relX < 0.35) goTo(currentIndex - 1);
+      else goTo(currentIndex + 1);
     });
   }
-  if (fullscreenBtn) fullscreenBtn.addEventListener("click", toggleFullscreen);
-  if (pdfBtn) pdfBtn.addEventListener("click", function () { window.print(); });
 
+  // Keyboard navigation
   document.addEventListener("keydown", function (ev) {
     if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
-    var tag = ev.target && ev.target.tagName ? ev.target.tagName.toLowerCase() : "";
-    if (tag === "input" || tag === "textarea" || tag === "select") return;
 
     if (ev.key === "Escape") {
       if (isOverviewOpen()) {
@@ -241,20 +207,25 @@
       return;
     }
 
-    if (isOverviewOpen()) return;
+    if (isOverviewOpen()) {
+      if (ev.key === "g" || ev.key === "G" || ev.key === "п" || ev.key === "П") {
+        ev.preventDefault();
+        closeOverview();
+      }
+      return;
+    }
 
     switch (ev.key) {
       case "ArrowRight":
       case "PageDown":
       case " ":
-        if (tag === "a" || tag === "button") {
-          if (ev.key === " ") return;
-        }
+      case "Enter":
         ev.preventDefault();
         goTo(currentIndex + 1);
         break;
       case "ArrowLeft":
       case "PageUp":
+      case "Backspace":
         ev.preventDefault();
         goTo(currentIndex - 1);
         break;
@@ -323,17 +294,11 @@
     }
   });
 
-  // Support clean screenshot mode (?print=1 or ?chrome=0)
-  var initParams = new URLSearchParams(window.location.search);
-  if (initParams.get("chrome") === "0") {
-    var tb = document.querySelector(".deck-toolbar");
-    if (tb) tb.style.display = "none";
-  }
-
   initTheme();
   buildOverview();
   updateScale();
   goTo(parseInitialSlide(), { skipHash: true });
+
   var deckSlidesEl = document.querySelector(".deck-slides");
   if (deckSlidesEl) {
     requestAnimationFrame(function () {
