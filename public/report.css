@@ -422,15 +422,16 @@ main:has(#result:not([hidden])) #free-summary { max-width: none; }
   font-weight: 600;
 }
 
-/* Asymmetric hierarchy:
-   Row 1-2: Health Score (5 cols, span 2) | Commits + Heatmap + Recent Commits (7 cols) & Signals (7 cols)
-   Row 3: Contributors (7 cols) | Languages + Releases stacked or side-by-side */
-#result .health { grid-column: span 5; grid-row: span 2; }
-#result .chart-panel { grid-column: span 7; }
-#result .signals-panel { grid-column: span 7; }
-#result .contributors-panel { grid-column: span 7; }
-#result .languages-panel { grid-column: span 5; }
-#result .releases-panel { grid-column: span 5; }
+/* GitHub-style 2-column dashboard: Main stack (61%) + Sidebar stack (39%), zero masonry gaps */
+#result .health,
+#result .chart-panel,
+#result .signals-panel,
+#result .contributors-panel,
+#result .languages-panel,
+#result .releases-panel {
+  grid-column: auto;
+  grid-row: auto;
+}
 
 #result #live-chart .activity svg {
   height: 164px;
@@ -1142,8 +1143,14 @@ body.workspace {
   #chat-panel { border: 0; padding-inline: max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-right)); }
 }
 @media (max-width: 1024px) {
-  #result .health, #result .chart-panel, #result .signals-panel, #result .languages-panel,
-  #result .contributors-panel, #result .releases-panel { grid-column: 1 / -1; grid-row: auto; }
+  .report-grid { grid-template-columns: minmax(0, 1fr); }
+  .report-main, .report-side { display: contents; }
+  #result .health { order: 1; }
+  #result .chart-panel { order: 2; }
+  #result .signals-panel { order: 3; }
+  #result .contributors-panel { order: 4; }
+  #result .languages-panel { order: 5; }
+  #result .releases-panel { order: 6; }
   .signals-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 832px) {

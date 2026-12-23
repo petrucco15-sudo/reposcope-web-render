@@ -127,62 +127,66 @@
       </header>
       <dl id="metrics" class="metrics"></dl>
       <div class="report-grid">
-        <section class="panel health" aria-labelledby="health-heading">
-          <h3 id="health-heading">Health Score</h3>
-          <div class="score-main">
-            <div class="score-ring" id="score-ring" aria-hidden="true"><span id="score-number"></span></div>
-            <div><span id="ai-mention" hidden><span class="ai-badge" title="Справочная метка, не влияет на Health Score. Показывает ИИ-агентов среди участников и соавторов последних коммитов, а также явные заявления в README.">Разработка с участием ИИ</span><small id="ai-source"></small></span><p id="score-caption"></p></div>
+        <div class="report-main">
+          <div class="panel chart-panel" id="live-chart"><div class="activity">
+              <div class="chart-top"><h3>Коммиты</h3><div class="period" aria-label="Период графика" role="group">
+                <button type="button" data-days="7" aria-pressed="false">7 дн</button>
+                <button type="button" data-days="21" aria-pressed="true">21 дн</button>
+              </div></div>
+              <div class="plot">
+              <svg viewBox="0 0 400 112" preserveAspectRatio="none" role="img" aria-label="Коммиты по дням">
+                <defs><linearGradient id="live-fill" x2="0" y2="1"><stop stop-color="#3fb950" stop-opacity=".22"/><stop offset="1" stop-color="#3fb950" stop-opacity="0"/></linearGradient></defs>
+                <path class="rule" d="M0 10H400M0 42H400M0 74H400M0 106H400"/>
+                <path class="area" fill="url(#live-fill)"/><path class="line" fill="none" stroke="var(--success)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+              </svg>
+              <input type="range" min="0" max="20" value="20" aria-label="Коммиты за выбранный день">
+              <output class="day-value" aria-hidden="true"></output>
+              </div>
+              <div class="axis"></div>
+            </div><p class="chart-note"></p>
+            <div id="commit-heatmap" class="commit-heatmap" hidden></div>
+            <div id="recent-commits" class="recent-commits" hidden></div>
           </div>
-          <ul id="score-breakdown" class="data-list"></ul>
-        </section>
-        <div class="panel chart-panel" id="live-chart"><div class="activity">
-            <div class="chart-top"><h3>Коммиты</h3><div class="period" aria-label="Период графика" role="group">
-              <button type="button" data-days="7" aria-pressed="false">7 дн</button>
-              <button type="button" data-days="21" aria-pressed="true">21 дн</button>
-            </div></div>
-            <div class="plot">
-            <svg viewBox="0 0 400 112" preserveAspectRatio="none" role="img" aria-label="Коммиты по дням">
-              <defs><linearGradient id="live-fill" x2="0" y2="1"><stop stop-color="#3fb950" stop-opacity=".22"/><stop offset="1" stop-color="#3fb950" stop-opacity="0"/></linearGradient></defs>
-              <path class="rule" d="M0 10H400M0 42H400M0 74H400M0 106H400"/>
-              <path class="area" fill="url(#live-fill)"/><path class="line" fill="none" stroke="var(--success)" stroke-width="2" vector-effect="non-scaling-stroke"/>
-            </svg>
-            <input type="range" min="0" max="20" value="20" aria-label="Коммиты за выбранный день">
-            <output class="day-value" aria-hidden="true"></output>
+          <section id="signals-panel" class="panel signals-panel" aria-labelledby="signals-heading" hidden>
+            <h3 id="signals-heading">Инженерные сигналы</h3>
+            <div id="bus-factor" class="bus-factor" hidden></div>
+            <ul id="signals-list" class="signals-list"></ul>
+            <div id="workflows-list" class="workflows-list" hidden></div>
+          </section>
+          <section class="panel contributors-panel" aria-labelledby="contributors-heading">
+            <div class="panel-head">
+              <h3 id="contributors-heading">Участники</h3>
+              <a id="contributors-all" class="panel-link" target="_blank" rel="noopener noreferrer" hidden>Все на GitHub ↗</a>
             </div>
-            <div class="axis"></div>
-          </div><p class="chart-note"></p>
-          <div id="commit-heatmap" class="commit-heatmap" hidden></div>
-          <div id="recent-commits" class="recent-commits" hidden></div>
+            <div id="contributor-faces" class="contributor-faces" aria-label="Аватары участников" hidden></div>
+            <div id="ai-agents" class="ai-agents">
+              <h4 class="ai-agents-title">ИИ в истории разработки</h4>
+              <ul id="ai-agent-list" class="ai-agent-list"></ul>
+              <p id="ai-agents-note" class="muted"></p>
+            </div>
+            <ul id="contributors" class="data-list contributor-list"></ul>
+            <button type="button" id="contributors-toggle" class="outline" aria-controls="contributors" aria-expanded="false" hidden>Показать всех участников</button>
+          </section>
         </div>
-        <section class="panel languages-panel" aria-labelledby="languages-heading">
-          <h3 id="languages-heading">Языки</h3>
-          <div id="language-bar" class="language-bar" aria-hidden="true" hidden></div>
-          <ul id="languages" class="language-list"></ul>
-        </section>
-        <section id="signals-panel" class="panel signals-panel" aria-labelledby="signals-heading" hidden>
-          <h3 id="signals-heading">Инженерные сигналы</h3>
-          <div id="bus-factor" class="bus-factor" hidden></div>
-          <ul id="signals-list" class="signals-list"></ul>
-          <div id="workflows-list" class="workflows-list" hidden></div>
-        </section>
-        <section class="panel contributors-panel" aria-labelledby="contributors-heading">
-          <div class="panel-head">
-            <h3 id="contributors-heading">Участники</h3>
-            <a id="contributors-all" class="panel-link" target="_blank" rel="noopener noreferrer" hidden>Все на GitHub ↗</a>
-          </div>
-          <div id="contributor-faces" class="contributor-faces" aria-label="Аватары участников" hidden></div>
-          <div id="ai-agents" class="ai-agents">
-            <h4 class="ai-agents-title">ИИ в истории разработки</h4>
-            <ul id="ai-agent-list" class="ai-agent-list"></ul>
-            <p id="ai-agents-note" class="muted"></p>
-          </div>
-          <ul id="contributors" class="data-list contributor-list"></ul>
-          <button type="button" id="contributors-toggle" class="outline" aria-controls="contributors" aria-expanded="false" hidden>Показать всех участников</button>
-        </section>
-        <section class="panel releases-panel" aria-labelledby="releases-heading">
-          <h3 id="releases-heading">Последние релизы</h3>
-          <ul id="releases" class="data-list"></ul>
-        </section>
+        <div class="report-side">
+          <section class="panel health" aria-labelledby="health-heading">
+            <h3 id="health-heading">Health Score</h3>
+            <div class="score-main">
+              <div class="score-ring" id="score-ring" aria-hidden="true"><span id="score-number"></span></div>
+              <div><span id="ai-mention" hidden><span class="ai-badge" title="Справочная метка, не влияет на Health Score. Показывает ИИ-агентов среди участников и соавторов последних коммитов, а также явные заявления в README.">Разработка с участием ИИ</span><small id="ai-source"></small></span><p id="score-caption"></p></div>
+            </div>
+            <ul id="score-breakdown" class="data-list"></ul>
+          </section>
+          <section class="panel languages-panel" aria-labelledby="languages-heading">
+            <h3 id="languages-heading">Языки</h3>
+            <div id="language-bar" class="language-bar" aria-hidden="true" hidden></div>
+            <ul id="languages" class="language-list"></ul>
+          </section>
+          <section class="panel releases-panel" aria-labelledby="releases-heading">
+            <h3 id="releases-heading">Последние релизы</h3>
+            <ul id="releases" class="data-list"></ul>
+          </section>
+        </div>
       </div>
       <details class="panel readme">
         <summary id="readme-summary">README</summary>

@@ -320,9 +320,15 @@ kbd {
 
 .report-grid {
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
   gap: 16px;
   align-items: start;
+}
+.report-main, .report-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
 
 .score-main { display: flex; align-items: center; gap: 16px; margin-top: 16px; }
