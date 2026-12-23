@@ -1,6 +1,6 @@
 const THEME_STORAGE_KEY = "reposcope.theme";
-const THEME_COLOR_LIGHT = "#f5f8fc";
-const THEME_COLOR_DARK = "#080c12";
+const THEME_COLOR_LIGHT = "#fafafa";
+const THEME_COLOR_DARK = "#141415";
 
 let themeInitialized = false;
 let themeBoundToggle = null;

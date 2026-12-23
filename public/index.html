@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Бесплатный анализ публичных и приватных репозиториев GitHub. По ссылке на проект проверьте коммиты, открытые issues и PR, языки, релизы и Health Score.">
-  <meta name="theme-color" content="#080c12">
-  <title>RepoScope — анализ проектов на GitHub</title>
+  <meta name="theme-color" content="#141415">
+  <title>RepoScope — проверка репозиториев GitHub</title>
   <link rel="canonical" href="__SITE_ROOT__">
   <link rel="icon" href="/brand.svg">
   <link rel="stylesheet" href="/style.css">
@@ -18,100 +18,110 @@
   <main class="shell">
     <section id="analysis" class="intro" aria-labelledby="heading">
       <div class="intro-copy">
-        <h1 id="heading">Как выбрать проект <span>на <em>GitHub</em>?</span></h1>
-        <p class="lead">RepoScope — бесплатный сервис для быстрой проверки публичных и приватных репозиториев GitHub. За секунды покажет активность, статус CI, тесты, языки, Health Score и разберёт публичный код с ИИ.</p>
+        <div class="intro-meta" aria-label="Сводка возможностей">
+          <span class="meta-code">web-3</span>
+          <span>GitHub REST API</span>
+          <span>Публичные и приватные репозитории</span>
+        </div>
+        <h1 id="heading">Проверка репозиториев GitHub до добавления в проект</h1>
+        <p class="lead">Оценка активности коммитов, GitHub Actions, тестов, релизов и участия ИИ по ссылке или имени <code>owner/repo</code></p>
         <div class="hero-actions">
-          <a class="open-tool" href="/analyzer">Открыть анализатор <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
-          <a href="#overview">Посмотреть пример отчёта</a>
+          <a class="open-tool" href="/analyzer">Открыть анализатор<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+          <a class="hero-secondary" href="#overview">Пример отчёта</a>
         </div>
+      </div>
+    </section>
 
-      </div>
-      <div class="sky" aria-hidden="true">
-        <div class="stars"></div>
-        <div class="wave left">
-          <img width="432" height="570" src="/wave-left.svg" alt="">
-          <i></i><i></i>
-        </div>
-        <div class="wave right">
-          <img width="432" height="570" src="/wave-right.svg" alt="">
-          <i></i><i></i>
-        </div>
-      </div>
-      <button id="motion" type="button" aria-label="Приостановить анимацию" title="Приостановить анимацию" hidden>
-        <svg viewBox="0 0 20 20" aria-hidden="true"><path class="pause" d="M6 4v12M14 4v12"/><path class="play" d="M6 3l10 7-10 7z"/></svg>
-      </button>
-    </section>
-    <!-- projects -->
-    <section class="about" id="about" aria-labelledby="about-title">
-      <div>
-        <h2 id="about-title">Зачем нужен RepoScope</h2>
-        <p>Допустим, вы выбираете библиотеку для построения графиков. У одной больше звёзд на GitHub. У другой на прошлой неделе вышла новая версия, а последние пять проверок прошли без ошибок. Что важнее для вашего проекта?</p>
-        <p>RepoScope собирает эти сведения из разных разделов GitHub. Проверьте обе библиотеки, откройте «Историю и сравнение» и выберите два отчёта. Различия будут подсвечены в таблице.</p>
-      </div>
-      <table class="comparison">
-        <caption>Пример сравнения <span>Условные данные</span></caption>
-        <thead><tr><th scope="col">Показатель</th><th scope="col">Библиотека A</th><th scope="col">Библиотека Б</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Звёзды</th><td>12 400</td><td>3 100</td></tr>
-          <tr><th scope="row">Последний релиз</th><td>Год назад</td><td>7 дней назад</td></tr>
-          <tr><th scope="row">Проверки GitHub Actions</th><td>3 из 5</td><td>5 из 5</td></tr>
-          <tr><th scope="row">Лицензия</th><td>MIT</td><td>Apache 2.0</td></tr>
-        </tbody>
-      </table>
-    </section>
-    <div id="overview">
-      <div class="report-intro">
-        <h2>Что входит в отчёт</h2>
-        <p>На примере Vite видно, в какие дни выходили коммиты, как проходят проверки GitHub Actions и на каких языках написан проект. Наведите на график или переключите период (7 / 21 день), а для живых данных нажмите «Проверить сейчас».</p>
-      </div>
+    <div id="overview" class="hero-preview">
       <section class="sample" aria-labelledby="sample-title">
         <header class="sample-head">
-          <h2 id="sample-title"><img src="/vite.svg" alt="" width="31" height="31"><span>vitejs /</span> vite</h2>
-          <span class="sample-date">Статический пример отчёта</span>
-          <a class="example refresh" href="/analyzer?repo=vitejs%2Fvite">Проверить сейчас <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+          <div class="sample-id">
+            <img src="/vite.svg" alt="" width="24" height="24">
+            <h2 id="sample-title"><span>vitejs /</span> vite</h2>
+            <span class="meta-code">82f8375</span>
+          </div>
+          <span class="sample-date">Срез 15 дек. 2026 · методика web-3</span>
+          <a class="example refresh" href="/analyzer?repo=vitejs%2Fvite">Проверить сейчас<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M8 7h9v9"/></svg></a>
         </header>
         <div class="sample-body">
           <div class="rating">
-            <div class="score-ring"><span>95</span></div>
-            <div><h3>Health Score</h3><p>из 100 баллов</p>
-            <button type="button" id="explain" aria-controls="formula" aria-expanded="false">Как рассчитан балл <span>↓</span></button></div>
+            <div class="score-ring" data-tier="high"><span>95</span></div>
+            <div class="rating-copy">
+              <h3>Health Score</h3>
+              <p>95 из 100 баллов</p>
+              <button type="button" id="explain" aria-controls="formula" aria-expanded="false">Разбор формулы <span>↓</span></button>
+            </div>
           </div>
           <div class="activity">
-            <div class="chart-top"><h3>Коммиты</h3><div class="period" aria-label="Период графика" role="group">
-              <button type="button" data-days="7" aria-pressed="false">7 дней</button>
-              <button type="button" data-days="21" aria-pressed="true">21 день</button>
-            </div></div>
+            <div class="chart-top">
+              <h3>Коммиты</h3>
+              <div class="period" aria-label="Период графика" role="group">
+                <button type="button" data-days="7" aria-pressed="false">7 дн</button>
+                <button type="button" data-days="21" aria-pressed="true">21 дн</button>
+              </div>
+            </div>
             <div class="plot">
-            <svg viewBox="0 0 400 112" preserveAspectRatio="none" role="img" aria-label="Коммиты по дням">
-              <defs><linearGradient id="demo-fill" x2="0" y2="1"><stop stop-color="#4f8cff" stop-opacity=".45"/><stop offset="1" stop-color="#4f8cff" stop-opacity=".01"/></linearGradient></defs>
-              <path class="rule" d="M0 10H400M0 42H400M0 74H400M0 106H400"/>
-              <path class="area" fill="url(#demo-fill)"/><path class="line" fill="none" stroke="#639cff" stroke-width="2.5" vector-effect="non-scaling-stroke"/>
-            </svg>
-            <input type="range" min="0" max="20" value="20" aria-label="Коммиты за выбранный день">
-            <output class="day-value" aria-hidden="true"></output>
+              <svg viewBox="0 0 400 112" preserveAspectRatio="none" role="img" aria-label="Коммиты по дням">
+                <defs><linearGradient id="demo-fill" x2="0" y2="1"><stop stop-color="#3b82f6" stop-opacity=".18"/><stop offset="1" stop-color="#3b82f6" stop-opacity="0"/></linearGradient></defs>
+                <path class="rule" d="M0 10H400M0 42H400M0 74H400M0 106H400"/>
+                <path class="area" fill="url(#demo-fill)"/><path class="line" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+              </svg>
+              <input type="range" min="0" max="20" value="20" aria-label="Коммиты за выбранный день">
+              <output class="day-value" aria-hidden="true"></output>
             </div>
             <div class="axis"></div>
           </div>
           <div class="stack">
             <h3>Языки</h3>
             <div class="segments" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-            <ul><li>TypeScript <span>84,9%</span></li><li>JavaScript <span>8,3%</span></li><li>HTML <span>4,1%</span></li><li>Другие <span>2,7%</span></li></ul>
+            <ul>
+              <li>TypeScript <span>84,9%</span></li>
+              <li>JavaScript <span>8,3%</span></li>
+              <li>HTML <span>4,1%</span></li>
+              <li>Другие <span>2,7%</span></li>
+            </ul>
           </div>
         </div>
         <div id="formula" hidden>
           <p>По жёсткой методике <code>web-3</code>: у Vite успешно завершились 4 из 5 запусков GitHub Actions в основной ветке (последний запуск — успешный, 20 из 25 баллов), остальные критерии набрали максимум: 25 + 20 + 15 + 35 = 95.</p>
-          <dl><div><dt>Активность (≤14 дн.)</dt><dd>25 / 25</dd></div><div><dt>GitHub Actions</dt><dd>20 / 25</dd></div><div><dt>Файлы тестов (≥3)</dt><dd>15 / 15</dd></div><div><dt>Участники, релизы, README и лицензия</dt><dd>35 / 35</dd></div></dl>
+          <dl>
+            <div><dt>Активность (≤14 дн.)</dt><dd>25 / 25</dd></div>
+            <div><dt>GitHub Actions</dt><dd>20 / 25</dd></div>
+            <div><dt>Файлы тестов (≥3)</dt><dd>15 / 15</dd></div>
+            <div><dt>Участники, релизы, README и лицензия</dt><dd>35 / 35</dd></div>
+          </dl>
         </div>
       </section>
     </div>
+
+    <!-- projects -->
+
+    <section class="about" id="about" aria-labelledby="about-title">
+      <div>
+        <h2 id="about-title">Зачем нужен RepoScope</h2>
+        <p>Число звёзд на GitHub само по себе не показывает, как активно поддерживают библиотеку сегодня. У двух популярных библиотек для графиков почти одинаковое число звёзд, но одна выпустила релиз две недели назад и проходит 5 из 5 проверок CI в основной ветке, а у другой последний релиз вышел семь месяцев назад.</p>
+        <p>RepoScope собирает эти факты из разных разделов GitHub на одном экране. Проверьте нужные проекты, откройте «Историю и сравнение» и сопоставьте до трёх отчётов в одной таблице.</p>
+      </div>
+      <table class="comparison">
+        <caption>Сравнение библиотек графиков <span>GitHub · дек. 2026</span></caption>
+        <thead><tr><th scope="col">Показатель</th><th scope="col">apache/echarts</th><th scope="col">chartjs/Chart.js</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Звёзды</th><td>68 032</td><td>67 902</td></tr>
+          <tr><th scope="row">Последний релиз</th><td>19 мая 2026 (6.1.0)</td><td>6 дек. 2026 (v4.6.3)</td></tr>
+          <tr><th scope="row">GitHub Actions (push)</th><td>0 запусков</td><td>5 из 5</td></tr>
+          <tr><th scope="row">Лицензия</th><td>Apache-2.0</td><td>MIT</td></tr>
+        </tbody>
+      </table>
+    </section>
+
     <section class="reading" aria-labelledby="reading-title">
       <div>
-        <h2 id="reading-title">Как работает жёсткая оценка?</h2>
-        <p>Health Score (<code>web-3</code>) — строгая оценка сопровождения проекта: до 25 баллов за свежие коммиты (≤14 дн., старше года — 0 и потолок 55), до 25 за GitHub Actions (отсутствие CI даёт 0, упавший последний запуск штрафуется), до 15 за файлы тестов (максимум от 3 файлов), до 10 за участников (от 10) и свежие релизы, до 8 за подробный README и 7 за лицензию.</p>
-        <p>В примере с Vite четыре проверки из пяти прошли успешно — потеря в CI сразу отражается в итоговом балле.</p>
+        <h2 id="reading-title">Жёсткая оценка по методике web-3</h2>
+        <p>Health Score оценивает признаки живого сопровождения: до 25 баллов за свежие коммиты (≤14 дн., старше года — 0 и потолок 55), до 25 за GitHub Actions (без CI — 0, упавший последний запуск штрафуется), до 15 за файлы тестов (от 3 файлов), до 10 за участников и релизы, до 8 за README и 7 за лицензию.</p>
+        <p>В примере с Vite четыре проверки из пяти завершились успешно — одна ошибка CI сразу снижает итоговый балл до 95.</p>
       </div>
       <figure class="runs">
-        <figcaption><span>GitHub Actions</span><span>vitejs/vite · пример данных</span></figcaption>
+        <figcaption><span>GitHub Actions</span><span>vitejs/vite · ветка main</span></figcaption>
         <svg viewBox="0 0 520 206" role="img" aria-labelledby="runs-title runs-desc">
           <title id="runs-title">Пять запусков GitHub Actions для двух коммитов Vite</title>
           <desc id="runs-desc">В коммите 82f8375 оба запуска успешны. В коммите 9a95c18 публикация пакета и предварительный релиз прошли успешно, CI завершился ошибкой.</desc>
@@ -123,7 +133,7 @@
             <path d="M110 66h35q15 0 15-15V36q0-12 12-12h31M110 164h35q15 0 15-15v-15q0-12 12-12h31"/>
           </g>
           <g class="run-labels"><text x="12" y="51">82f8375</text><text x="12" y="149">9a95c18</text></g>
-          <g class="commit-node"><circle cx="28" cy="66" r="6"/><circle cx="28" cy="164" r="6"/></g>
+          <g class="commit-node"><circle cx="28" cy="66" r="5"/><circle cx="28" cy="164" r="5"/></g>
           <g class="pass"><use href="#ok" x="202" y="24"/><use href="#ok" x="342" y="66"/>
             <use href="#ok" x="202" y="122"/><use href="#ok" x="342" y="164"/></g>
           <g class="fail" transform="translate(480 164)"><circle r="13"/><path d="m-4-4 8 8m0-8-8 8"/></g>
@@ -134,8 +144,9 @@
         </svg>
       </figure>
     </section>
+
     <section class="product questions" aria-labelledby="more-title">
-      <h2 id="more-title">Как пользоваться RepoScope</h2>
+      <h2 id="more-title">Частые вопросы</h2>
       <div>
         <details open>
           <summary>С чего начать?</summary>
@@ -168,78 +179,96 @@
         </details>
       </div>
     </section>
+
     <section class="product" id="downloads" aria-labelledby="download-title">
-      <div class="product-copy"><h2 id="download-title">RepoScope для компьютера</h2>
-      <p class="muted">Настройте критерии оценки под свой проект и проверьте его зависимости.</p>
-      <p class="muted">Нативные установщики для Windows, Debian/Ubuntu, Arch, Fedora и macOS размещены на <a href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a> и собираются автоматически с проверкой <code>SHA256SUMS</code>.</p></div>
-      <div class="platforms">
-        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Setup-Windows-x64.exe" target="_blank" rel="noopener noreferrer" aria-label="Скачать установщик для Windows с GitHub Releases, 10 / 11 · x64, EXE">
-          <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5 11 3.7v7.6H2zm10.4-1.5L23 2v9.3H12.4zM2 12.7h9v7.6L2 19zm10.4 0H23V22l-10.6-1.5z"/></svg>
-          <div><h3>Windows</h3><span>10 / 11 · x64 · Установщик Inno Setup</span></div>
-          <span class="download-size">EXE</span>
-          <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-        </a>
-        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Debian-Ubuntu-amd64.deb" target="_blank" rel="noopener noreferrer" aria-label="Скачать пакет для Debian и Ubuntu с GitHub Releases, DEB">
-          <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><g transform="translate(12 12)"><g transform="rotate(0)"><circle cx="-9.5" r="2.35"/><path d="M-6.2-3.1A7 7 0 0 1 3-6.3" fill="none" stroke="currentColor" stroke-width="3.2"/></g><g transform="rotate(120)"><circle cx="-9.5" r="2.35"/><path d="M-6.2-3.1A7 7 0 0 1 3-6.3" fill="none" stroke="currentColor" stroke-width="3.2"/></g><g transform="rotate(240)"><circle cx="-9.5" r="2.35"/><path d="M-6.2-3.1A7 7 0 0 1 3-6.3" fill="none" stroke="currentColor" stroke-width="3.2"/></g></g></svg>
-          <div><h3>Debian / Ubuntu</h3><span>Debian · Ubuntu · Mint · apt-пакет</span></div>
-          <span class="download-size">DEB</span>
-          <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-        </a>
-        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Arch-any.pkg.tar.zst" target="_blank" rel="noopener noreferrer" aria-label="Скачать пакет для Arch Linux с GitHub Releases, pacman">
-          <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 8 9l2.7 2L7.5 10 1 23q4-2.6 8.3-3.4C8.4 12 15.6 12 14.7 19.6Q19 20.4 23 23l-3.4-6.5-3-2.5 2.4 1z"/></svg>
-          <div><h3>Arch Linux</h3><span>Arch · CachyOS · Manjaro · pacman</span></div>
-          <span class="download-size">PKG.TAR.ZST</span>
-          <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-        </a>
-        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Fedora-noarch.rpm" target="_blank" rel="noopener noreferrer" aria-label="Скачать пакет для Fedora с GitHub Releases, RPM">
-          <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 15.5V9.5a2.5 2.5 0 0 1 5 0M9.5 12.5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
-          <div><h3>Fedora</h3><span>Fedora · Nobara · RHEL · dnf-пакет</span></div>
-          <span class="download-size">RPM</span>
-          <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-        </a>
-        <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-macOS.dmg" target="_blank" rel="noopener noreferrer" aria-label="Скачать образ для macOS с GitHub Releases, DMG">
-          <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.1 1.7-3.1 1.8-3.2-1-1.4-2.5-1.6-3.1-1.7-1.3-.1-2.6.8-3.2.8-.7 0-1.7-.8-2.8-.8-1.5 0-2.8.8-3.6 2.2-1.5 2.7-.4 6.6 1.1 8.8.7 1 1.6 2.2 2.7 2.2 1.1 0 1.5-.7 2.8-.7 1.3 0 1.7.7 2.8.7 1.2 0 1.9-1 2.6-2.1.8-1.2 1.2-2.4 1.2-2.5 0-.1-2.3-.9-2.3-3.7zM14.3 6.2c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 2-.5 2.5-1.2z"/></svg>
-          <div><h3>macOS</h3><span>Apple Silicon &amp; Intel · Образ приложения</span></div>
-          <span class="download-size">DMG</span>
-          <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-        </a>
+      <div class="product-copy">
+        <h2 id="download-title">Приложение для компьютера</h2>
+        <p class="muted">Настройте критерии оценки под свой проект и проверяйте его зависимости локально</p>
+        <p class="muted">Нативные установщики для Windows, Debian/Ubuntu, Arch, Fedora и macOS размещены на <a href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases</a> и собираются автоматически с проверкой <code>SHA256SUMS</code>.</p>
       </div>
-      <div class="guide"><details><summary>Как установить приложение</summary>
-        <p><strong>Windows:</strong> запустите <code>RepoScope-Setup-Windows-x64.exe</code> (или скрипт <code>installers/windows/install.ps1</code>) — мастер установит приложение, ярлыки и деинсталлятор.</p>
-        <p><strong>Debian / Ubuntu:</strong> выполните <code>sudo apt install ./RepoScope-Debian-Ubuntu-amd64.deb</code>.</p>
-        <p><strong>Arch Linux:</strong> выполните <code>sudo pacman -U RepoScope-Arch-any.pkg.tar.zst</code>.</p>
-        <p><strong>Fedora:</strong> выполните <code>sudo dnf install ./RepoScope-Fedora-noarch.rpm</code>.</p>
-        <p><strong>macOS:</strong> откройте <code>RepoScope-macOS.dmg</code> и перетащите <code>RepoScope.app</code> в папку <code>Applications</code>.</p>
-        <p><strong>Автоустановка (Linux / macOS):</strong> скрипт <code>installers/install.sh</code> сам определит дистрибутив и проверит <code>SHA256SUMS</code>.</p>
-      </details><a href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a></div>
+      <div class="product-main">
+        <div class="platforms">
+          <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Setup-Windows-x64.exe" target="_blank" rel="noopener noreferrer" aria-label="Скачать установщик для Windows с GitHub Releases, 10 / 11 · x64, EXE">
+            <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5 11 3.7v7.6H2zm10.4-1.5L23 2v9.3H12.4zM2 12.7h9v7.6L2 19zm10.4 0H23V22l-10.6-1.5z"/></svg>
+            <div class="platform-info"><h3>Windows</h3><span>10 / 11 · x64 · Inno Setup</span></div>
+            <span class="download-size">EXE</span>
+            <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14"/></svg>
+          </a>
+          <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Debian-Ubuntu-amd64.deb" target="_blank" rel="noopener noreferrer" aria-label="Скачать пакет для Debian и Ubuntu с GitHub Releases, DEB">
+            <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><g transform="translate(12 12)"><g transform="rotate(0)"><circle cx="-9.5" r="2.35"/><path d="M-6.2-3.1A7 7 0 0 1 3-6.3" fill="none" stroke="currentColor" stroke-width="3.2"/></g><g transform="rotate(120)"><circle cx="-9.5" r="2.35"/><path d="M-6.2-3.1A7 7 0 0 1 3-6.3" fill="none" stroke="currentColor" stroke-width="3.2"/></g><g transform="rotate(240)"><circle cx="-9.5" r="2.35"/><path d="M-6.2-3.1A7 7 0 0 1 3-6.3" fill="none" stroke="currentColor" stroke-width="3.2"/></g></g></svg>
+            <div class="platform-info"><h3>Debian / Ubuntu</h3><span>Debian · Ubuntu · Mint · apt</span></div>
+            <span class="download-size">DEB</span>
+            <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14"/></svg>
+          </a>
+          <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Arch-any.pkg.tar.zst" target="_blank" rel="noopener noreferrer" aria-label="Скачать пакет для Arch Linux с GitHub Releases, pacman">
+            <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1 8 9l2.7 2L7.5 10 1 23q4-2.6 8.3-3.4C8.4 12 15.6 12 14.7 19.6Q19 20.4 23 23l-3.4-6.5-3-2.5 2.4 1z"/></svg>
+            <div class="platform-info"><h3>Arch Linux</h3><span>Arch · CachyOS · Manjaro · pacman</span></div>
+            <span class="download-size">PKG.TAR.ZST</span>
+            <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14"/></svg>
+          </a>
+          <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-Fedora-noarch.rpm" target="_blank" rel="noopener noreferrer" aria-label="Скачать пакет для Fedora с GitHub Releases, RPM">
+            <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 15.5V9.5a2.5 2.5 0 0 1 5 0M9.5 12.5h5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>
+            <div class="platform-info"><h3>Fedora</h3><span>Fedora · Nobara · RHEL · dnf</span></div>
+            <span class="download-size">RPM</span>
+            <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14"/></svg>
+          </a>
+          <a class="platform" href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download/RepoScope-macOS.dmg" target="_blank" rel="noopener noreferrer" aria-label="Скачать образ для macOS с GitHub Releases, DMG">
+            <svg class="os" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.4 12.6c0-2.1 1.7-3.1 1.8-3.2-1-1.4-2.5-1.6-3.1-1.7-1.3-.1-2.6.8-3.2.8-.7 0-1.7-.8-2.8-.8-1.5 0-2.8.8-3.6 2.2-1.5 2.7-.4 6.6 1.1 8.8.7 1 1.6 2.2 2.7 2.2 1.1 0 1.5-.7 2.8-.7 1.3 0 1.7.7 2.8.7 1.2 0 1.9-1 2.6-2.1.8-1.2 1.2-2.4 1.2-2.5 0-.1-2.3-.9-2.3-3.7zM14.3 6.2c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 2-.5 2.5-1.2z"/></svg>
+            <div class="platform-info"><h3>macOS</h3><span>Apple Silicon и Intel · образ диска</span></div>
+            <span class="download-size">DMG</span>
+            <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14"/></svg>
+          </a>
+        </div>
+        <div class="guide">
+          <details><summary>Как установить приложение</summary>
+            <p><strong>Windows:</strong> запустите <code>RepoScope-Setup-Windows-x64.exe</code> (или скрипт <code>installers/windows/install.ps1</code>) — мастер установит приложение, ярлыки и деинсталлятор.</p>
+            <p><strong>Debian / Ubuntu:</strong> выполните <code>sudo apt install ./RepoScope-Debian-Ubuntu-amd64.deb</code>.</p>
+            <p><strong>Arch Linux:</strong> выполните <code>sudo pacman -U RepoScope-Arch-any.pkg.tar.zst</code>.</p>
+            <p><strong>Fedora:</strong> выполните <code>sudo dnf install ./RepoScope-Fedora-noarch.rpm</code>.</p>
+            <p><strong>macOS:</strong> откройте <code>RepoScope-macOS.dmg</code> и перетащите <code>RepoScope.app</code> в папку <code>Applications</code>.</p>
+            <p><strong>Автоустановка (Linux / macOS):</strong> скрипт <code>installers/install.sh</code> сам определит дистрибутив и проверит <code>SHA256SUMS</code>.</p>
+          </details>
+          <a href="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest" target="_blank" rel="noopener noreferrer">GitHub Releases ↗</a>
+        </div>
+      </div>
     </section>
+
     <section class="product extension" id="extension" aria-labelledby="ext-title">
-      <div><h2 id="ext-title">RepoScope для браузера</h2>
-      <p class="muted">Откройте публичный репозиторий на GitHub и нажмите на значок RepoScope. В окне появятся Health Score, баллы по каждому критерию и ссылка на полный отчёт. Метка «ИИ в разработке» появляется, если среди участников есть ИИ-агенты (Claude, Copilot, Cursor, Codex, Devin и другие) или в README прямо сказано, что проект создан с ИИ. На оценку она не влияет.</p>
-      <details class="instructions"><summary>Установка в Chrome и Edge</summary>
-      <ol><li>Скачайте общий ZIP для Chrome и Edge и распакуйте в отдельную папку. Сохраните её после установки.</li>
-      <li>Откройте <code>chrome://extensions</code> или <code>edge://extensions</code>.</li>
-      <li>Включите режим разработчика, нажмите «Загрузить распакованное расширение» и выберите папку с manifest.json.</li></ol></details>
-      <details class="instructions"><summary>Временная установка в Firefox</summary>
-      <ol><li>Скачайте ZIP для Firefox 140 или новее. Распаковывать его не нужно.</li>
-      <li>Откройте <code>about:debugging#/runtime/this-firefox</code>.</li>
-      <li>Нажмите «Загрузить временное дополнение» и выберите ZIP. После перезапуска Firefox загрузите его снова.</li></ol></details>
+      <div>
+        <h2 id="ext-title">Расширение для браузера</h2>
+        <p class="muted">Откройте публичный репозиторий на GitHub и нажмите на значок RepoScope. В окне появятся Health Score, баллы по каждому критерию и ссылка на полный отчёт. Метка «ИИ в разработке» появляется, если среди участников есть ИИ-агенты или в README прямо указано, что проект создан с ИИ.</p>
+        <details class="instructions"><summary>Установка в Chrome и Edge</summary>
+          <ol>
+            <li>Скачайте общий ZIP для Chrome и Edge и распакуйте в отдельную папку. Сохраните её после установки.</li>
+            <li>Откройте <code>chrome://extensions</code> или <code>edge://extensions</code>.</li>
+            <li>Включите режим разработчика, нажмите «Загрузить распакованное расширение» и выберите папку с <code>manifest.json</code>.</li>
+          </ol>
+        </details>
+        <details class="instructions"><summary>Временная установка в Firefox</summary>
+          <ol>
+            <li>Скачайте ZIP для Firefox 140 или новее. Распаковывать его не нужно.</li>
+            <li>Откройте <code>about:debugging#/runtime/this-firefox</code>.</li>
+            <li>Нажмите «Загрузить временное дополнение» и выберите ZIP. После перезапуска Firefox загрузите его снова.</li>
+          </ol>
+        </details>
       </div>
       <div>
         <div class="platforms">
           <a class="platform" download href="/downloads/RepoScope-extension.zip">
-            <div><h3>Google Chrome и Microsoft Edge</h3><span>Общая сборка · Ручная установка</span></div>
-            <span>Скачать ZIP ↓</span>
+            <div class="platform-info"><h3>Google Chrome и Microsoft Edge</h3><span>Общая сборка · ручная установка</span></div>
+            <span class="download-size">ZIP</span>
+            <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14"/></svg>
           </a>
           <a class="platform" download href="/downloads/RepoScope-Firefox.zip">
-            <div><h3>Mozilla Firefox</h3><span>До перезапуска браузера</span></div>
-            <span>Скачать ZIP ↓</span>
+            <div class="platform-info"><h3>Mozilla Firefox</h3><span>Временная установка до перезапуска</span></div>
+            <span class="download-size">ZIP</span>
+            <svg class="arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19h14"/></svg>
           </a>
         </div>
-        <p class="muted privacy">Бета 0.2.3 · Расширение читает адрес вкладки только по нажатию. Имя владельца и репозитория отправляется в API GitHub. Фонового отслеживания нет. <a href="/downloads/SHA256SUMS" download>SHA-256</a></p>
+        <p class="muted privacy">Версия 0.2.3 · Расширение читает адрес вкладки только по нажатию. Имя владельца и репозитория отправляется в API GitHub. Фонового отслеживания нет. <a href="/downloads/SHA256SUMS" download>SHA-256</a></p>
       </div>
     </section>
   </main>
-  <footer class="shell footer">RepoScope · Данные из GitHub REST API<a href="#top">Наверх ↑</a></footer>
+  <footer class="shell footer"><span>RepoScope · Данные из GitHub REST API</span><a href="#top">Наверх ↑</a></footer>
 </body>
 </html>

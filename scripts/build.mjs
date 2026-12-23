@@ -1,4 +1,3 @@
-import { layers, lightPaths } from "./layers.mjs";
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 
 const header = await readFile("public/header.html", "utf8");
@@ -48,7 +47,7 @@ await mkdir("dist/server", { recursive: true });
 for (const [file, type, binary] of files) {
   const path = "public/" + file;
   const source = await readFile(path, binary ? "base64" : "utf8");
-  let content = file === "style.css" ? source + "\n" + lightPaths() : source;
+  let content = source;
   if (file.endsWith(".html")) {
     const active = file === "index.html" ? "/" : "/analyzer";
     const navigation = header.replace(`<a href="${active}">`, `<a href="${active}" aria-current="page">`);
@@ -64,8 +63,6 @@ const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n' +
   siteRoot + '</loc></url><url><loc>' + siteRoot + 'analyzer</loc></url></urlset>\n';
 const robots = "User-agent: *\nDisallow: /api/\nSitemap: " + siteRoot + "sitemap.xml\n";
 for (const [file, type, content] of [
-  ["wave-left.svg", "image/svg+xml", layers("left")],
-  ["wave-right.svg", "image/svg+xml", layers("right")],
   ["robots.txt", "text/plain; charset=utf-8", robots],
   ["sitemap.xml", "application/xml; charset=utf-8", sitemap],
 ]) {
@@ -103,7 +100,7 @@ for (const [page, output, modules] of [
   const preview = inline(page)
     .replace(/<link rel="stylesheet" href="\/(.*?)">/g, (_, file) => "<style>" + inline(file) + "</style>")
     .replace(/\/(manrope-[a-z]+-wght-normal.woff2)/g, (_, file) => "data:font/woff2;base64," + inline(file))
-    .replace(/\/(brand|mark|wave-left|wave-right|vite)\.svg/g, (_, name) => "data:image/svg+xml;base64," + Buffer.from(inline(name+".svg")).toString("base64"))
+    .replace(/\/(brand|mark|vite)\.svg/g, (_, name) => "data:image/svg+xml;base64," + Buffer.from(inline(name+".svg")).toString("base64"))
     .replaceAll('href="/downloads/', 'href="downloads/')
     .replaceAll('href="/analyzer', 'href="Analyzer.html')
     .replaceAll('href="/#', 'href="RepoScope.html#')
