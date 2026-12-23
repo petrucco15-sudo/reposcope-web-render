@@ -1,13 +1,14 @@
 # Maintainer: RepoScope <reposcope@users.noreply.github.com>
 pkgname=reposcope
-pkgver=2.0.0
+pkgver=2.1.0
 pkgrel=1
 pkgdesc="GitHub Repository Analyzer desktop app (Health Score, activity, quality)"
 arch=('any')
 url="https://github.com/petrucco15-sudo/reposcope-web-render"
 license=('MIT')
 depends=('python' 'pyside6' 'python-requests' 'python-dotenv')
-optdepends=('hicolor-icon-theme: desktop icon theme support')
+optdepends=('hicolor-icon-theme: desktop icon theme support'
+            'qt6-svg: SVG icon rendering support')
 source=("${pkgname}-${pkgver}.tar.gz")
 sha256sums=('SKIP')
 

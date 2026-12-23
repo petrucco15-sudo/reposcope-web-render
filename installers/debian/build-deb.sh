@@ -6,7 +6,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 DESKTOP_DIR="$REPO_ROOT/desktop"
 LINUX_DIR="$REPO_ROOT/installers/linux"
 
-VERSION="${VERSION:-2.0.0}"
+VERSION="${VERSION:-2.1.0}"
 OUT_DIR="${1:-${OUT_DIR:-$REPO_ROOT/release-assets}}"
 OUTPUT_DEB="$OUT_DIR/RepoScope-Debian-Ubuntu-amd64.deb"
 
@@ -36,12 +36,32 @@ from pathlib import Path
 
 src = Path(sys.argv[1])
 dst = Path(sys.argv[2])
-ignore_names = {"__pycache__", ".pytest_cache", "tests", "pytest.ini", "requirements.txt"}
+ignore_names = {
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".venv",
+    "venv",
+    ".DS_Store",
+    ".env",
+    "tests",
+    "pytest.ini",
+}
 
 def _ignore(_dir, names):
-    return [n for n in names if n in ignore_names or n.endswith(".pyc")]
+    return [
+        n
+        for n in names
+        if n in ignore_names
+        or n.endswith((".pyc", ".pyo"))
+        or n.startswith(".env.")
+    ]
 
 shutil.copytree(src, dst, dirs_exist_ok=True, ignore=_ignore)
+for required in ("main.py", "requirements.txt", "models", "services", "ui", "utils", "assets"):
+    if not (dst / required).exists():
+        raise SystemExit(f"Error: missing required desktop item: {required}")
 for path in dst.rglob("*"):
     if path.is_file():
         path.chmod(0o644)
@@ -86,7 +106,7 @@ Maintainer: RepoScope <reposcope@users.noreply.github.com>
 Homepage: https://github.com/petrucco15-sudo/reposcope-web-render
 Installed-Size: ${installed_size}
 Depends: python3 (>= 3.10), python3-pyside6.qtwidgets, python3-pyside6.qtgui, python3-pyside6.qtcore, python3-requests, python3-dotenv
-Recommends: hicolor-icon-theme
+Recommends: hicolor-icon-theme, python3-pyside6.qtsvg
 Description: GitHub Repository Analyzer (Health Score, activity, quality)
  Local desktop application built with Python and PySide6 for analyzing
  GitHub repositories: Health Score (0-100), commit activity, contributors,
@@ -112,6 +132,18 @@ exit 0
 EOF
 chmod 0755 "$stage/DEBIAN/postinst"
 
+cat > "$stage/DEBIAN/prerm" <<'EOF'
+#!/bin/sh
+set -e
+
+if [ "$1" = "remove" ] || [ "$1" = "purge" ]; then
+    find /usr/share/reposcope -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || true
+fi
+
+exit 0
+EOF
+chmod 0755 "$stage/DEBIAN/prerm"
+
 cat > "$stage/DEBIAN/postrm" <<'EOF'
 #!/bin/sh
 set -e
@@ -132,7 +164,7 @@ chmod 0755 "$stage/DEBIAN/postrm"
 # Generate standard DEBIAN/md5sums
 (
   cd "$stage"
-  find usr -type f | LC_ALL=C sort | xargs md5sum > "$stage/DEBIAN/md5sums"
+  find usr -type f -print0 | LC_ALL=C sort -z | xargs -0 md5sum > "$stage/DEBIAN/md5sums"
 )
 chmod 0644 "$stage/DEBIAN/md5sums"
 

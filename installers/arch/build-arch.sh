@@ -6,7 +6,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 DESKTOP_DIR="$REPO_ROOT/desktop"
 LINUX_DIR="$REPO_ROOT/installers/linux"
 
-VERSION="${VERSION:-2.0.0}"
+VERSION="${VERSION:-2.1.0}"
 OUT_DIR="${1:-${OUT_DIR:-$REPO_ROOT/release-assets}}"
 OUTPUT_PKG="$OUT_DIR/RepoScope-Arch-any.pkg.tar.zst"
 
@@ -34,12 +34,32 @@ from pathlib import Path
 
 src = Path(sys.argv[1])
 dst = Path(sys.argv[2])
-ignore_names = {"__pycache__", ".pytest_cache", "tests", "pytest.ini", "requirements.txt"}
+ignore_names = {
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".venv",
+    "venv",
+    ".DS_Store",
+    ".env",
+    "tests",
+    "pytest.ini",
+}
 
 def _ignore(_dir, names):
-    return [n for n in names if n in ignore_names or n.endswith(".pyc")]
+    return [
+        n
+        for n in names
+        if n in ignore_names
+        or n.endswith((".pyc", ".pyo"))
+        or n.startswith(".env.")
+    ]
 
 shutil.copytree(src, dst, dirs_exist_ok=True, ignore=_ignore)
+for required in ("main.py", "requirements.txt", "models", "services", "ui", "utils", "assets"):
+    if not (dst / required).exists():
+        raise SystemExit(f"Error: missing required desktop item: {required}")
 for path in dst.rglob("*"):
     if path.is_file():
         path.chmod(0o644)

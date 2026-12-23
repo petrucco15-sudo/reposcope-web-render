@@ -48,7 +48,7 @@ if ($DryRun) {
     } else {
         Write-Host "[dry-run] Install args  : (interactive wizard)"
     }
-    exit 0
+    return
 }
 
 $TempDir = Join-Path ([IO.Path]::GetTempPath()) ("reposcope-install-" + [Guid]::NewGuid().ToString("N"))
@@ -89,15 +89,14 @@ try {
 
     Write-Host "SHA-256 verified: $ActualHash"
 
-    $InstallArgs = @()
     if ($Silent) {
         $InstallArgs = @("/VERYSILENT", "/NORESTART", "/CLOSEAPPLICATIONS")
         Write-Host "Running silent installation..."
+        $Process = Start-Process -FilePath $InstallerPath -ArgumentList $InstallArgs -Wait -PassThru
     } else {
         Write-Host "Launching RepoScope installer..."
+        $Process = Start-Process -FilePath $InstallerPath -Wait -PassThru
     }
-
-    $Process = Start-Process -FilePath $InstallerPath -ArgumentList $InstallArgs -Wait -PassThru
     if ($Process.ExitCode -ne 0) {
         throw "Installer exited with code $($Process.ExitCode)."
     }

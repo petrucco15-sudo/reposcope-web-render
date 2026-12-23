@@ -7,17 +7,36 @@ DESKTOP_DIR = ROOT_DIR / "desktop"
 ASSETS_DIR = DESKTOP_DIR / "assets"
 
 datas = [
-    (str(ASSETS_DIR / "github-repository-analyzer-logo.ico"), "assets"),
-    (str(ASSETS_DIR / "github-repository-analyzer-logo.png"), "assets"),
-    (str(ASSETS_DIR / "github-repository-analyzer-logo.svg"), "assets"),
+    (str(asset), "assets")
+    for asset in sorted(ASSETS_DIR.iterdir())
+    if asset.is_file()
 ]
+datas.extend([
+    (str(ROOT_DIR / "installers" / "LICENSE"), "."),
+    (str(DESKTOP_DIR / "requirements.txt"), "."),
+])
+
+hiddenimports = []
+for pkg_name in ("models", "services", "ui", "utils"):
+    pkg_dir = DESKTOP_DIR / pkg_name
+    if pkg_dir.is_dir():
+        hiddenimports.append(pkg_name)
+        for py_file in sorted(pkg_dir.rglob("*.py")):
+            rel = py_file.relative_to(DESKTOP_DIR).with_suffix("")
+            parts = list(rel.parts)
+            if parts[-1] == "__init__":
+                parts = parts[:-1]
+            if parts:
+                mod = ".".join(parts)
+                if mod not in hiddenimports:
+                    hiddenimports.append(mod)
 
 a = Analysis(
     [str(DESKTOP_DIR / "main.py")],
     pathex=[str(DESKTOP_DIR)],
     binaries=[],
     datas=datas,
-    hiddenimports=[],
+    hiddenimports=hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

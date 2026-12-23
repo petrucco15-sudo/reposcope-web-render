@@ -162,16 +162,24 @@ def verify_deb(deb_path: Path) -> None:
         raise ValueError(f"Unexpected debian-binary content: {member_map['debian-binary']!r}")
 
     with tarfile.open(fileobj=io.BytesIO(member_map["control.tar.gz"]), mode="r:gz") as ctf:
-        control_names = {m.name.lstrip("./") for m in ctf.getmembers()}
-        for required in ("control", "postinst", "postrm"):
+        control_names = {m.name.removeprefix("./") for m in ctf.getmembers()}
+        for required in ("control", "postinst", "prerm", "postrm"):
             if required not in control_names:
                 raise ValueError(f"Missing {required} in control.tar.gz (found: {sorted(control_names)})")
 
     with tarfile.open(fileobj=io.BytesIO(member_map["data.tar.gz"]), mode="r:gz") as dtf:
-        data_names = {m.name.lstrip("./") for m in dtf.getmembers()}
+        data_names = {m.name.removeprefix("./") for m in dtf.getmembers()}
         required_files = (
             "usr/bin/reposcope",
             "usr/share/reposcope/main.py",
+            "usr/share/reposcope/requirements.txt",
+            "usr/share/reposcope/models/__init__.py",
+            "usr/share/reposcope/services/__init__.py",
+            "usr/share/reposcope/ui/__init__.py",
+            "usr/share/reposcope/utils/__init__.py",
+            "usr/share/reposcope/assets/github-repository-analyzer-logo.png",
+            "usr/share/reposcope/assets/github-repository-analyzer-logo.svg",
+            "usr/share/doc/reposcope/copyright",
             "usr/share/applications/reposcope.desktop",
             "usr/share/icons/hicolor/scalable/apps/reposcope.svg",
             "usr/share/icons/hicolor/128x128/apps/reposcope.png",

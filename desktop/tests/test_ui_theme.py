@@ -1,13 +1,28 @@
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
 import pytest
 from PySide6.QtCore import QEvent, QPointF, Qt
-from PySide6.QtGui import QEnterEvent
+from PySide6.QtGui import QEnterEvent, QPalette
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialogButtonBox, QGraphicsOpacityEffect
 
 from models.repository import RepositoryAnalysis
 from ui.components import AnimatedSelectionIndicator
 from ui.main_window import MainWindow
-from ui.theme import COLORS, apply_application_theme, health_accent
+from ui.theme import (
+    COLORS,
+    DARK_COLORS,
+    LIGHT_COLORS,
+    apply_application_theme,
+    apply_theme,
+    build_palette,
+    get_document_css,
+    get_palette_colors,
+    get_stylesheet,
+    get_theme_mode,
+    health_accent,
+)
 
 
 @pytest.fixture
@@ -25,6 +40,126 @@ def window():
                                       (74, "warning"), (75, "success"), (100, "success")])
 def test_health_color_thresholds(score, key):
     assert health_accent(score)[1] == COLORS[key]
+    assert health_accent(score, mode="dark")[1] == DARK_COLORS[key]
+    assert health_accent(score, mode="light")[1] == LIGHT_COLORS[key]
+
+
+def test_dark_and_light_palette_tokens_match_github_primer():
+    dark = get_palette_colors("dark")
+    light = get_palette_colors("light")
+
+    assert dark["header"] == "#010409"
+    assert dark["background"] == "#0D1117"
+    assert dark["surface"] == "#151B23"
+    assert dark["control"] == "#212830"
+    assert dark["surface_hover"] == "#2A313C"
+    assert dark["border"] == "#30363D"
+    assert dark["border_strong"] == "#484F58"
+    assert dark["text"] == "#F0F6FC"
+    assert dark["text_secondary"] == "#9198A1"
+    assert dark["muted"] == "#7D8590"
+    assert dark["primary"] == "#238636"
+    assert dark["primary_hover"] == "#2EA043"
+    assert dark["primary_text"] == "#FFFFFF"
+    assert dark["blue"] == "#4493F8"
+    assert dark["tab_indicator"] == "#F78166"
+    assert (dark["success"], dark["warning"], dark["danger"]) == ("#3FB950", "#D29922", "#F85149")
+
+    assert light["header"] == "#F6F8FA"
+    assert light["background"] == "#FFFFFF"
+    assert light["surface"] == "#FFFFFF"
+    assert light["control"] == "#F6F8FA"
+    assert light["surface_hover"] == "#EAEEF2"
+    assert light["border"] == "#D1D9E0"
+    assert light["border_strong"] == "#8C959F"
+    assert light["text"] == "#1F2328"
+    assert light["text_secondary"] == "#59636E"
+    assert light["muted"] == "#656D76"
+    assert light["primary"] == "#1F883D"
+    assert light["primary_hover"] == "#1A7F37"
+    assert light["primary_text"] == "#FFFFFF"
+    assert light["blue"] == "#0969DA"
+    assert light["tab_indicator"] == "#FD8C73"
+    assert (light["success"], light["warning"], light["danger"]) == ("#1A7F37", "#9A6700", "#CF222E")
+
+
+@pytest.mark.parametrize("mode,colors", [("dark", DARK_COLORS), ("light", LIGHT_COLORS)])
+def test_stylesheets_enforce_github_primer_and_unslop_craft(mode, colors):
+    qss = get_stylesheet(mode)
+    lowered = qss.lower()
+
+    assert "gradient" not in lowered
+    assert "box-shadow" not in lowered
+    assert "font-weight: 700" not in lowered
+    assert "font-weight: 800" not in lowered
+    assert "font-weight: 900" not in lowered
+
+    assert f"background: {colors['background']};" in qss
+    assert f"background: {colors['surface']};" in qss
+    assert f"background: {colors['primary']};" in qss
+    assert f"background: {colors['primary_hover']};" in qss
+    assert f"border-bottom: 2px solid {colors['tab_indicator']};" in qss
+    for selector in (
+        "QTabBar::tab:selected",
+        "QScrollBar:vertical",
+        "QScrollBar:horizontal",
+        "QLineEdit",
+        "QComboBox",
+        "QSpinBox",
+        "QTableWidget",
+        "QProgressBar",
+    ):
+        assert selector in qss
+
+    doc_css = get_document_css(mode)
+    assert colors["text"] in doc_css
+    assert colors["blue"] in doc_css
+    assert colors["border"] in doc_css
+
+
+def test_apply_application_theme_switches_between_light_and_dark():
+    app = QApplication.instance() or QApplication([])
+    try:
+        assert apply_theme(app, "light") == "light"
+        assert get_theme_mode() == "light"
+        assert COLORS["background"] == "#FFFFFF"
+        assert app.property("themeMode") == "light"
+        assert app.palette().color(QPalette.ColorRole.Window).name().upper() == "#FFFFFF"
+        assert "#1F883D" in app.styleSheet()
+        assert "#FD8C73" in app.styleSheet()
+
+        palette_dark = build_palette("dark")
+        assert palette_dark.color(QPalette.ColorRole.Window).name().upper() == "#0D1117"
+        assert palette_dark.color(QPalette.ColorRole.Link).name().upper() == "#4493F8"
+    finally:
+        apply_application_theme(app, "dark")
+
+    assert get_theme_mode() == "dark"
+    assert COLORS["background"] == "#0D1117"
+    assert app.property("themeMode") == "dark"
+    assert "#238636" in app.styleSheet()
+    assert "#F78166" in app.styleSheet()
+
+
+def test_invalid_theme_mode_raises_value_error():
+    with pytest.raises(ValueError):
+        get_stylesheet("neon")
+    with pytest.raises(ValueError):
+        get_palette_colors("midnight")
+
+
+def test_logo_svg_is_flat_primer_blue_scope_mark():
+    svg_path = Path(__file__).resolve().parents[1] / "assets" / "github-repository-analyzer-logo.svg"
+    content = svg_path.read_text(encoding="utf-8")
+    lowered = content.lower()
+
+    assert "#4493f8" in lowered
+    assert "#2f81f7" in lowered
+    for forbidden in ("lineargradient", "radialgradient", "filter", "fedropshadow"):
+        assert forbidden not in lowered
+
+    root = ET.fromstring(content)
+    assert root.tag.endswith("svg")
 
 
 def result(score=80):

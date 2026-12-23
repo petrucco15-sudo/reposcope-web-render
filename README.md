@@ -13,7 +13,7 @@ RepoScope помогает оценить публичный или приват
 | Веб-версия (Render) | актуальная (`main`) | [reposcope-5z6p.onrender.com](https://reposcope-5z6p.onrender.com/) | `web-3` (`public/github.mjs`) |
 | Расширение (Chrome, Edge, Firefox) | `0.2.3` | `downloads/RepoScope-extension.zip`, `downloads/RepoScope-Firefox.zip` | `web-3` (`public/github.mjs`) |
 | Расширение (Opera / материалы магазинов) | `0.2.3` | `stores/` | `web-3` (`public/github.mjs`) |
-| Настольное приложение (Windows `.exe`, Debian/Ubuntu `.deb`, Arch `.pkg.tar.zst`, Fedora `.rpm`, macOS `.dmg`) | `2.0.0` | [GitHub Releases](https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest) · [installers/](installers/README.md) | настольная формула (`desktop/`) |
+| Настольное приложение (Windows `.exe`, Debian/Ubuntu `.deb`, Arch `.pkg.tar.zst`, Fedora `.rpm`, macOS `.dmg`) | `2.1.0` | [GitHub Releases](https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest) · [installers/](installers/README.md) | настольная формула (`desktop/`) |
 
 ## Публикация настольных релизов (GitHub Releases)
 

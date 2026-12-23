@@ -1,18 +1,21 @@
-"""Reusable dashboard widgets for GitHub Repository Analyzer."""
+"""Reusable dashboard widgets for RepoScope in GitHub Primer style."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 from html import escape
+import inspect
 
 from PySide6.QtCore import (
     Property,
     QAbstractAnimation,
     QEasingCurve,
     QParallelAnimationGroup,
+    QPointF,
     QPropertyAnimation,
     QRect,
     QRectF,
+    QSize,
     QTimer,
     Qt,
     Signal,
@@ -21,10 +24,10 @@ from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPen, QP
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
-    QFrame,
-    QGraphicsOpacityEffect,
     QDialog,
     QDialogButtonBox,
+    QFrame,
+    QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -40,14 +43,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from utils.evaluation import (
-    CRITERION_LIBRARY,
-    EvaluationCriterion,
-    EvaluationProfile,
-    PRESET_PROFILES,
-    criterion,
-)
-
+import ui.theme as theme_module
 from ui.theme import (
     ANIMATIONS_ENABLED,
     COLORS,
@@ -58,28 +54,349 @@ from ui.theme import (
     PAGE_TRANSITION_MS,
     health_accent,
 )
-
-
-PAGES = (
-    ("⌂", "Обзор"),
-    ("↗", "Активность"),
-    ("◎", "Сообщество"),
-    ("✓", "Качество проекта"),
-    ("≡", "README"),
+from utils.evaluation import (
+    CRITERION_LIBRARY,
+    EvaluationCriterion,
+    EvaluationProfile,
+    PRESET_PROFILES,
+    criterion,
 )
 
 
-def search_icon() -> QIcon:
-    """Create a small outline search icon without external assets."""
-    pixmap = QPixmap(20, 20)
+# GitHub Primer Dark & Light fallback tokens used only when a semantic key
+# is not exposed by the active ui.theme palette.
+PRIMER_DARK_TOKENS: dict[str, str] = {
+    "background": "#0d1117",
+    "panel": "#151b23",
+    "surface": "#151b23",
+    "surface_nested": "#212830",
+    "border": "#30363d",
+    "border_hover": "#484f58",
+    "text": "#f0f6fc",
+    "text_soft": "#9198a1",
+    "muted": "#7d8590",
+    "blue": "#4493f8",
+    "blue_hover": "#1f6feb",
+    "nav_hover": "#f0f6fc",
+    "nav_indicator": "#212830",
+    "nav_indicator_border": "#30363d",
+    "primary": "#238636",
+    "primary_hover": "#2ea043",
+    "success": "#3fb950",
+    "warning": "#d29922",
+    "danger": "#f85149",
+    "purple": "#a371f7",
+}
+
+PRIMER_LIGHT_TOKENS: dict[str, str] = {
+    "background": "#ffffff",
+    "panel": "#f6f8fa",
+    "surface": "#ffffff",
+    "surface_nested": "#f6f8fa",
+    "border": "#d1d9e0",
+    "border_hover": "#8c959f",
+    "text": "#1f2328",
+    "text_soft": "#59636e",
+    "muted": "#59636e",
+    "blue": "#0969da",
+    "blue_hover": "#0550ae",
+    "nav_hover": "#1f2328",
+    "nav_indicator": "#eaeef2",
+    "nav_indicator_border": "#d1d9e0",
+    "primary": "#1f883d",
+    "primary_hover": "#1a7f37",
+    "success": "#1a7f37",
+    "warning": "#9a6700",
+    "danger": "#cf222e",
+    "purple": "#8250df",
+}
+
+# Official GitHub Linguist language colors for crisp repository language bars.
+GITHUB_LANGUAGE_COLORS: dict[str, str] = {
+    "Python": "#3572A5",
+    "JavaScript": "#f1e05a",
+    "TypeScript": "#3178c6",
+    "HTML": "#e34c26",
+    "CSS": "#663399",
+    "SCSS": "#c6538c",
+    "Go": "#00ADD8",
+    "Rust": "#dea584",
+    "Java": "#b07219",
+    "Kotlin": "#A97BFF",
+    "C": "#555555",
+    "C++": "#f34b7d",
+    "C#": "#178600",
+    "Shell": "#89e051",
+    "Bash": "#89e051",
+    "PowerShell": "#012456",
+    "Ruby": "#701516",
+    "PHP": "#4F5D95",
+    "Swift": "#F05138",
+    "Dart": "#00B4AB",
+    "Vue": "#41b883",
+    "Svelte": "#ff3e00",
+    "Dockerfile": "#384d54",
+    "Makefile": "#427819",
+    "CMake": "#DA3434",
+    "Jupyter Notebook": "#DA5B0B",
+    "R": "#198CE7",
+    "Scala": "#c22d40",
+    "Elixir": "#6e4a7e",
+    "Haskell": "#5e5086",
+    "Lua": "#000080",
+    "Zig": "#ec915c",
+    "Nix": "#7e7eff",
+    "SQL": "#e38c00",
+    "PLpgSQL": "#336790",
+    "YAML": "#cb171e",
+    "JSON": "#292929",
+    "Markdown": "#083fa1",
+    "Objective-C": "#438eff",
+    "Perl": "#0298c3",
+    "Groovy": "#4298b8",
+    "TeX": "#3D6117",
+    "Batchfile": "#C1F12E",
+    "Assembly": "#6E4C13",
+}
+
+LANGUAGE_FALLBACK_PALETTE: tuple[str, ...] = (
+    "#3178c6",
+    "#3572A5",
+    "#3fb950",
+    "#d29922",
+    "#e34c26",
+    "#8957e5",
+    "#00ADD8",
+)
+
+PAGES: tuple[tuple[str, str], ...] = (
+    ("overview", "Обзор"),
+    ("activity", "Активность"),
+    ("community", "Сообщество"),
+    ("quality", "Качество проекта"),
+    ("readme", "README"),
+)
+
+_BOTTOM_LABELS: dict[str, str] = {
+    "overview": "Обзор",
+    "activity": "Активность",
+    "community": "Сообщество",
+    "quality": "Качество",
+    "readme": "README",
+}
+
+_ICON_CACHE: dict[tuple[str, str, int], QIcon] = {}
+
+
+def _live_colors() -> dict[str, str]:
+    getter = getattr(theme_module, "get_colors", None)
+    if callable(getter):
+        try:
+            resolved = getter()
+            if isinstance(resolved, dict):
+                return resolved
+        except TypeError:
+            pass
+    palette = getattr(theme_module, "COLORS", COLORS)
+    return palette if isinstance(palette, dict) else COLORS
+
+
+def is_light_theme() -> bool:
+    for name in ("get_theme_mode", "get_theme"):
+        getter = getattr(theme_module, name, None)
+        if callable(getter):
+            try:
+                return str(getter()).lower() == "light"
+            except TypeError:
+                pass
+    for attr in ("CURRENT_THEME", "ACTIVE_THEME", "THEME_MODE"):
+        value = getattr(theme_module, attr, None)
+        if isinstance(value, str):
+            return value.lower() == "light"
+    bg = _live_colors().get("background", "#0d1117")
+    return QColor(bg).lightness() > 128
+
+
+def theme_color(key: str) -> str:
+    colors = _live_colors()
+    if key in colors and colors[key]:
+        return str(colors[key])
+    defaults = PRIMER_LIGHT_TOKENS if is_light_theme() else PRIMER_DARK_TOKENS
+    return defaults.get(key, defaults["text"])
+
+
+def current_document_css() -> str:
+    for name in ("get_document_css", "build_document_css"):
+        func = getattr(theme_module, name, None)
+        if callable(func):
+            try:
+                sig = inspect.signature(func)
+                if not sig.parameters:
+                    return str(func())
+                return str(func("light" if is_light_theme() else "dark"))
+            except TypeError:
+                try:
+                    return str(func(_live_colors()))
+                except Exception:
+                    pass
+    return str(getattr(theme_module, "DOCUMENT_CSS", DOCUMENT_CSS))
+
+
+def current_stylesheet() -> str:
+    for name in ("get_stylesheet", "build_stylesheet", "get_app_stylesheet"):
+        func = getattr(theme_module, name, None)
+        if callable(func):
+            try:
+                sig = inspect.signature(func)
+                if not sig.parameters:
+                    return str(func())
+                return str(func("light" if is_light_theme() else "dark"))
+            except TypeError:
+                try:
+                    return str(func(_live_colors()))
+                except Exception:
+                    pass
+    return str(getattr(theme_module, "APP_STYLESHEET", ""))
+
+
+def current_health_accent(score: int) -> tuple[str, str]:
+    return theme_module.health_accent(score)
+
+
+def _tabular_font(pixel_size: int, weight: QFont.Weight = QFont.Weight.DemiBold) -> QFont:
+    font = QFont()
+    font.setFamilies(["Segoe UI Variable", "Segoe UI", "Inter", "Arial"])
+    font.setPixelSize(pixel_size)
+    font.setWeight(weight)
+    return font
+
+
+def _draw_icon(kind: str, color: str, size: int = 16) -> QIcon:
+    cache_key = (kind, color.lower(), size)
+    cached = _ICON_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+
+    pixmap = QPixmap(size, size)
     pixmap.fill(Qt.GlobalColor.transparent)
     painter = QPainter(pixmap)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    painter.setPen(QPen(QColor(COLORS["muted"]), 1.7))
-    painter.drawEllipse(QRectF(3.5, 3.5, 9.5, 9.5))
-    painter.drawLine(11.5, 11.5, 16.5, 16.5)
+    pen = QPen(QColor(color), 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
+    painter.setPen(pen)
+
+    scale = size / 16.0
+    painter.scale(scale, scale)
+
+    if kind == "search":
+        painter.drawEllipse(QRectF(2.5, 2.5, 8.5, 8.5))
+        painter.drawLine(QPointF(10.0, 10.0), QPointF(13.8, 13.8))
+    elif kind == "sun":
+        painter.drawEllipse(QRectF(5.2, 5.2, 5.6, 5.6))
+        for x1, y1, x2, y2 in (
+            (8.0, 1.8, 8.0, 3.2),
+            (8.0, 12.8, 8.0, 14.2),
+            (1.8, 8.0, 3.2, 8.0),
+            (12.8, 8.0, 14.2, 8.0),
+            (3.6, 3.6, 4.6, 4.6),
+            (11.4, 11.4, 12.4, 12.4),
+            (12.4, 3.6, 11.4, 4.6),
+            (4.6, 11.4, 3.6, 12.4),
+        ):
+            painter.drawLine(QPointF(x1, y1), QPointF(x2, y2))
+    elif kind == "moon":
+        path = QPainterPath()
+        path.moveTo(12.8, 9.6)
+        path.cubicTo(11.8, 12.2, 9.0, 13.7, 6.2, 13.0)
+        path.cubicTo(3.4, 12.3, 1.8, 9.5, 2.5, 6.7)
+        path.cubicTo(3.0, 4.7, 4.6, 3.2, 6.6, 2.7)
+        path.cubicTo(5.8, 4.9, 6.4, 7.5, 8.2, 9.0)
+        path.cubicTo(9.5, 10.0, 11.2, 10.2, 12.8, 9.6)
+        painter.drawPath(path)
+    elif kind == "refresh":
+        painter.drawArc(QRectF(2.5, 2.5, 11.0, 11.0), 35 * 16, 290 * 16)
+        painter.drawLine(QPointF(11.2, 2.8), QPointF(13.6, 5.2))
+        painter.drawLine(QPointF(13.6, 5.2), QPointF(10.5, 5.8))
+    elif kind == "external":
+        painter.drawLine(QPointF(9.5, 2.5), QPointF(13.5, 2.5))
+        painter.drawLine(QPointF(13.5, 2.5), QPointF(13.5, 6.5))
+        painter.drawLine(QPointF(7.5, 8.5), QPointF(13.5, 2.5))
+        path = QPainterPath()
+        path.moveTo(7.0, 3.5)
+        path.lineTo(3.5, 3.5)
+        path.quadTo(2.5, 3.5, 2.5, 4.5)
+        path.lineTo(2.5, 12.5)
+        path.quadTo(2.5, 13.5, 3.5, 13.5)
+        path.lineTo(11.5, 13.5)
+        path.quadTo(12.5, 13.5, 12.5, 12.5)
+        path.lineTo(12.5, 9.0)
+        painter.drawPath(path)
+    elif kind == "overview":
+        painter.drawRoundedRect(QRectF(2.5, 2.5, 11.0, 11.0), 2.0, 2.0)
+        painter.drawLine(QPointF(2.5, 6.2), QPointF(13.5, 6.2))
+        painter.drawLine(QPointF(7.0, 6.2), QPointF(7.0, 13.5))
+    elif kind == "activity":
+        path = QPainterPath()
+        path.moveTo(2.0, 8.5)
+        path.lineTo(5.0, 8.5)
+        path.lineTo(6.8, 3.8)
+        path.lineTo(9.4, 12.2)
+        path.lineTo(11.2, 8.5)
+        path.lineTo(14.0, 8.5)
+        painter.drawPath(path)
+    elif kind == "community":
+        painter.drawEllipse(QRectF(4.0, 3.0, 4.4, 4.4))
+        path = QPainterPath()
+        path.moveTo(2.2, 13.0)
+        path.cubicTo(2.2, 10.3, 4.0, 9.2, 6.2, 9.2)
+        path.cubicTo(8.4, 9.2, 10.2, 10.3, 10.2, 13.0)
+        painter.drawPath(path)
+        painter.drawArc(QRectF(9.0, 3.8, 3.6, 3.6), -70 * 16, 150 * 16)
+        path2 = QPainterPath()
+        path2.moveTo(11.2, 9.5)
+        path2.cubicTo(12.8, 9.8, 13.8, 10.8, 13.8, 13.0)
+        painter.drawPath(path2)
+    elif kind == "quality":
+        path = QPainterPath()
+        path.moveTo(8.0, 2.2)
+        path.lineTo(13.0, 4.2)
+        path.lineTo(13.0, 8.0)
+        path.cubicTo(13.0, 11.0, 10.8, 13.0, 8.0, 14.0)
+        path.cubicTo(5.2, 13.0, 3.0, 11.0, 3.0, 8.0)
+        path.lineTo(3.0, 4.2)
+        path.closeSubpath()
+        painter.drawPath(path)
+        painter.drawLine(QPointF(5.8, 8.1), QPointF(7.3, 9.6))
+        painter.drawLine(QPointF(7.3, 9.6), QPointF(10.4, 6.4))
+    else:  # readme / document
+        painter.drawRoundedRect(QRectF(3.0, 2.2, 10.0, 11.6), 1.8, 1.8)
+        painter.drawLine(QPointF(5.4, 5.6), QPointF(10.6, 5.6))
+        painter.drawLine(QPointF(5.4, 8.2), QPointF(10.6, 8.2))
+        painter.drawLine(QPointF(5.4, 10.8), QPointF(8.6, 10.8))
+
     painter.end()
-    return QIcon(pixmap)
+    icon = QIcon(pixmap)
+    _ICON_CACHE[cache_key] = icon
+    return icon
+
+
+def search_icon(color: str | None = None) -> QIcon:
+    """Create a monochrome outline search icon without external assets."""
+    return _draw_icon("search", color or theme_color("muted"), 16)
+
+
+def theme_icon(*, light: bool, color: str | None = None) -> QIcon:
+    """Create a monochrome sun (when dark) or moon (when light) theme icon."""
+    return _draw_icon("moon" if light else "sun", color or theme_color("muted"), 16)
+
+
+def refresh_icon(color: str | None = None) -> QIcon:
+    """Create a monochrome refresh icon."""
+    return _draw_icon("refresh", color or theme_color("muted"), 16)
+
+
+def external_link_icon(color: str | None = None) -> QIcon:
+    """Create a monochrome external link icon."""
+    return _draw_icon("external", color or theme_color("blue"), 16)
 
 
 def _mix_color(start: QColor, end: QColor, progress: float) -> QColor:
@@ -100,13 +417,14 @@ class NavigationButton(QPushButton):
         self.variant = variant
         self.setObjectName("bottomNavButton" if variant == "bottom" else "navButton")
         self.icon_text = icon_text
+        self.icon_key = icon_text if icon_text in _BOTTOM_LABELS else "readme"
         self.label = label
         self.count = 0
         self.collapsed = False
         self._animations_enabled = ANIMATIONS_ENABLED
         self._selection_progress = 0.0
         self._hover_progress = 0.0
-        self._current_text_color = QColor(COLORS["muted"])
+        self._current_text_color = QColor(theme_color("muted"))
         self._selection_animation = QPropertyAnimation(self, b"selectionProgress", self)
         self._selection_animation.setDuration(NAVIGATION_ANIMATION_MS)
         self._selection_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
@@ -115,6 +433,7 @@ class NavigationButton(QPushButton):
         self._hover_animation.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.setCheckable(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setIconSize(QSize(16, 16) if variant == "rail" else QSize(14, 14))
         self.setAccessibleName(label)
         self.setToolTip(label)
         self._refresh_text()
@@ -157,29 +476,44 @@ class NavigationButton(QPushButton):
         self._selection_animation.setEndValue(target)
         self._selection_animation.start()
 
+    def refresh_theme(self) -> None:
+        self._apply_selection_style()
+
     def _apply_selection_style(self) -> None:
         progress = self._selection_progress
-        hover_text = _mix_color(
-            QColor(COLORS["muted"]), QColor(COLORS["nav_hover"]), self._hover_progress,
-        )
-        text = _mix_color(hover_text, QColor(COLORS["blue"]), progress)
+        muted = QColor(theme_color("muted"))
+        hover_target = QColor(theme_color("nav_hover"))
+        if hover_target.name().lower() == muted.name().lower():
+            hover_target = QColor(theme_color("text"))
+        selected_text = QColor(theme_color("text"))
+        selected_icon = QColor(theme_color("blue"))
+
+        hover_text = _mix_color(muted, hover_target, self._hover_progress)
+        text = _mix_color(hover_text, selected_text, progress)
+        icon_color = _mix_color(hover_text, selected_icon, progress)
         self._current_text_color = text
+        self.setIcon(_draw_icon(self.icon_key, icon_color.name(), 16 if self.variant == "rail" else 14))
+
+        weight = 600 if progress >= 0.5 else 500
+        focus_border = theme_color("border_hover")
         if self.variant == "bottom":
             self.setStyleSheet(
                 "QPushButton {"
-                "min-height:52px; padding:4px; border:1px solid transparent; border-radius:6px; font-size:12px;"
-                f"color:{text.name()}; background:transparent;"
+                "min-height:48px; padding:4px 8px; border:1px solid transparent; border-radius:6px;"
+                f"font-size:12px; font-weight:{weight}; color:{text.name()}; background:transparent;"
                 "}"
-                f"QPushButton:focus {{ border-color:{COLORS['border_hover']}; }}"
+                f"QPushButton:focus {{ border-color:{focus_border}; }}"
             )
             return
-        padding = round(12 + 3 * progress)
+
+        align = "center" if self.collapsed else "left"
+        h_pad = 0 if self.collapsed else 12
         self.setStyleSheet(
             "QPushButton {"
-            f"min-height:42px; padding:0 {padding}px; text-align:left; color:{text.name()};"
-            "background:transparent; border:1px solid transparent; border-radius:8px;"
+            f"min-height:40px; padding:0 {h_pad}px; text-align:{align}; color:{text.name()};"
+            f"font-weight:{weight}; background:transparent; border:1px solid transparent; border-radius:6px;"
             "}"
-            f"QPushButton:focus {{ border-color:{COLORS['border_hover']}; }}"
+            f"QPushButton:focus {{ border-color:{focus_border}; }}"
         )
 
     def _animate_hover(self, hovered: bool) -> None:
@@ -207,16 +541,17 @@ class NavigationButton(QPushButton):
     def set_collapsed(self, collapsed: bool) -> None:
         self.collapsed = collapsed
         self._refresh_text()
+        self._apply_selection_style()
 
     def _refresh_text(self) -> None:
         if self.variant == "bottom":
-            self.setText(f"{self.icon_text}\n{self.label}")
+            self.setText(_BOTTOM_LABELS.get(self.icon_key, self.label))
             return
         if self.collapsed:
-            self.setText(self.icon_text)
+            self.setText("")
         else:
-            badge = f"   {self.count}" if self.count else ""
-            self.setText(f"{self.icon_text}   {self.label}{badge}")
+            badge = f"  ({self.count})" if self.count else ""
+            self.setText(f" {self.label}{badge}")
 
 
 class AnimatedSelectionIndicator(QFrame):
@@ -278,8 +613,7 @@ class _AnimatedNavigation:
 
     def _indicator_geometry(self, index: int) -> QRect:
         button = self.buttons[index]
-        geometry = button.geometry()
-        return QRect(geometry)
+        return QRect(button.geometry())
 
     def _stack_indicator_behind_buttons(self) -> None:
         self.indicator.lower()
@@ -310,6 +644,10 @@ class _AnimatedNavigation:
             button.set_animations_enabled(enabled)
         self.sync_indicator()
 
+    def refresh_theme(self) -> None:
+        for button in self.buttons:
+            button.refresh_theme()
+
     def sync_indicator(self) -> None:
         if self._current_index >= 0:
             self._move_indicator(self._current_index, animate=False)
@@ -323,13 +661,13 @@ class NavigationRail(_AnimatedNavigation, QFrame):
         self.setObjectName("navigationRail")
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(16, 20, 16, 20)
-        layout.setSpacing(8)
+        layout.setContentsMargins(12, 16, 12, 16)
+        layout.setSpacing(4)
 
         self.brand = QWidget()
         brand_layout = QHBoxLayout(self.brand)
         brand_layout.setContentsMargins(4, 0, 4, 16)
-        brand_layout.setSpacing(10)
+        brand_layout.setSpacing(12)
         mark = QLabel("R")
         mark.setObjectName("brandMark")
         mark.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -339,7 +677,7 @@ class NavigationRail(_AnimatedNavigation, QFrame):
         text_layout.setSpacing(0)
         title = QLabel("RepoScope")
         title.setObjectName("brandTitle")
-        caption = QLabel("GitHub Analyzer")
+        caption = QLabel("Анализ GitHub")
         caption.setObjectName("brandCaption")
         text_layout.addWidget(title)
         text_layout.addWidget(caption)
@@ -347,21 +685,26 @@ class NavigationRail(_AnimatedNavigation, QFrame):
         brand_layout.addWidget(self.brand_text, 1)
         layout.addWidget(self.brand)
 
-        section = QLabel("НАВИГАЦИЯ")
+        section = QLabel("Разделы")
         section.setObjectName("railSection")
+        section.setContentsMargins(8, 0, 8, 4)
         self.section_label = section
         layout.addWidget(section)
+
         self.buttons: list[NavigationButton] = []
         for index, (icon, label) in enumerate(PAGES):
             button = NavigationButton(icon, label)
             button.clicked.connect(lambda checked=False, page=index: self.page_requested.emit(page))
             layout.addWidget(button)
             self.buttons.append(button)
+
         layout.addStretch(1)
-        version = QLabel("Локальный анализатор")
+        version = QLabel("Локальный анализ")
         version.setObjectName("railFooter")
+        version.setContentsMargins(8, 8, 8, 0)
         self.footer = version
         layout.addWidget(version)
+
         self._init_indicator(bottom=False)
         self.set_collapsed(False)
         self.set_current(0, animate=False)
@@ -371,7 +714,7 @@ class NavigationRail(_AnimatedNavigation, QFrame):
         self.buttons[2].set_count(community)
 
     def set_collapsed(self, collapsed: bool) -> None:
-        self.setFixedWidth(76 if collapsed else 224)
+        self.setFixedWidth(64 if collapsed else 224)
         self.brand_text.setVisible(not collapsed)
         self.section_label.setVisible(not collapsed)
         self.footer.setVisible(not collapsed)
@@ -391,7 +734,7 @@ class BottomNavigation(_AnimatedNavigation, QFrame):
         super().__init__()
         self.setObjectName("bottomNavigation")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 6, 8, 6)
+        layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(4)
         self.buttons: list[NavigationButton] = []
         for index, (icon, label) in enumerate(PAGES):
@@ -505,7 +848,7 @@ class AnimatedStackedWidget(QStackedWidget):
             self.setFocus(Qt.FocusReason.OtherFocusReason)
 
         base = self.contentsRect()
-        distance = max(18, min(46, round(base.width() * 0.035)))
+        distance = max(16, min(40, round(base.width() * 0.032)))
         outgoing_end = base.translated(-direction * distance, 0)
         incoming_start = base.translated(direction * distance, 0)
         outgoing_effect = self._ensure_effect(outgoing)
@@ -588,31 +931,62 @@ class TopBar(QFrame):
         super().__init__()
         self.setObjectName("topBar")
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(14, 12, 14, 12)
-        layout.setSpacing(10)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(8)
+
         self.repository_input = QLineEdit()
         self.repository_input.setPlaceholderText("owner/repository или ссылка GitHub")
         self.repository_input.setClearButtonEnabled(True)
-        self.repository_input.addAction(search_icon(), QLineEdit.ActionPosition.LeadingPosition)
+        self._search_action = self.repository_input.addAction(
+            search_icon(), QLineEdit.ActionPosition.LeadingPosition,
+        )
         self.repository_input.setAccessibleName("Репозиторий или профиль GitHub")
-        self.repository_input.setToolTip("Введите owner/repository, ссылку на репозиторий или профиль GitHub · Ctrl+K")
+        self.repository_input.setToolTip(
+            "Введите owner/repository, ссылку на репозиторий или профиль GitHub (Ctrl+K)"
+        )
+
         self.action_stack = QStackedWidget()
         self.action_stack.setObjectName("actionStack")
-        self.action_stack.setFixedWidth(142)
-        self.action_stack.setFixedHeight(44)
+        self.action_stack.setFixedWidth(144)
+        self.action_stack.setFixedHeight(38)
+
         self.analyze_button = QPushButton("Анализировать")
         self.analyze_button.setObjectName("primaryButton")
+        self.analyze_button.setCursor(Qt.CursorShape.PointingHandCursor)
+
         self.cancel_button = QPushButton("Отменить")
         self.cancel_button.setObjectName("cancelButton")
+        self.cancel_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.cancel_button.setEnabled(False)
+
         self.criteria_button = QPushButton("Критерии")
         self.criteria_button.setObjectName("secondaryButton")
+        self.criteria_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.criteria_button.setToolTip("Выбрать профиль, пороги и веса оценки")
+
+        self.theme_button = QPushButton()
+        self.theme_button.setObjectName("themeToggleButton")
+        self.theme_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.theme_button.setIconSize(QSize(16, 16))
+        self.theme_button.setAccessibleName("Переключить тему")
+        self.theme_button.setToolTip("Переключить светлую и тёмную тему")
+
         self.action_stack.addWidget(self.analyze_button)
         self.action_stack.addWidget(self.cancel_button)
+
         layout.addWidget(self.repository_input, 1)
         layout.addWidget(self.criteria_button)
+        layout.addWidget(self.theme_button)
         layout.addWidget(self.action_stack)
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        light = is_light_theme()
+        self._search_action.setIcon(search_icon())
+        self.theme_button.setIcon(theme_icon(light=light))
+        self.theme_button.setToolTip(
+            "Переключить на тёмную тему" if light else "Переключить на светлую тему"
+        )
 
     def set_busy(self, busy: bool) -> None:
         self.repository_input.setEnabled(not busy)
@@ -630,41 +1004,63 @@ class RepositoryHeader(QFrame):
         super().__init__()
         self.setObjectName("repositoryHeader")
         self.header_layout = QGridLayout(self)
-        self.header_layout.setContentsMargins(20, 18, 20, 18)
+        self.header_layout.setContentsMargins(20, 16, 20, 16)
         self.header_layout.setHorizontalSpacing(16)
-        self.header_layout.setVerticalSpacing(6)
-        self.eyebrow = QLabel("PUBLIC REPOSITORY  •  АНАЛИЗ ЗАВЕРШЁН")
+        self.header_layout.setVerticalSpacing(8)
+
+        self.eyebrow = QLabel("Публичный репозиторий")
         self.eyebrow.setObjectName("repositoryEyebrow")
+
         self.title = QLabel()
         self.title.setObjectName("repositoryTitle")
         self.title.setTextFormat(Qt.TextFormat.PlainText)
         self.title.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+
         self.description = QLabel()
         self.description.setObjectName("repositoryDescription")
         self.description.setTextFormat(Qt.TextFormat.PlainText)
         self.description.setWordWrap(True)
-        self.open_button = QPushButton("Открыть на GitHub  ↗")
+
+        self.open_button = QPushButton("Открыть на GitHub")
         self.open_button.setObjectName("secondaryButton")
-        self.refresh_button = QPushButton("↻")
+        self.open_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.open_button.setIconSize(QSize(14, 14))
+
+        self.refresh_button = QPushButton()
         self.refresh_button.setObjectName("iconButton")
+        self.refresh_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.refresh_button.setIconSize(QSize(16, 16))
+        self.refresh_button.setAccessibleName("Повторить анализ")
         self.refresh_button.setToolTip("Повторить анализ")
+
         self.open_button.clicked.connect(self.open_requested)
         self.refresh_button.clicked.connect(self.refresh_requested)
+
         self.actions_widget = QWidget()
         actions = QHBoxLayout(self.actions_widget)
         actions.setContentsMargins(0, 0, 0, 0)
         actions.setSpacing(8)
         actions.addWidget(self.open_button)
         actions.addWidget(self.refresh_button)
+
         self.header_layout.addWidget(self.eyebrow, 0, 0)
-        self.header_layout.addWidget(self.actions_widget, 0, 1, 2, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        self.header_layout.addWidget(
+            self.actions_widget, 0, 1, 2, 1,
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop,
+        )
         self.header_layout.addWidget(self.title, 1, 0)
         self.header_layout.addWidget(self.description, 2, 0, 1, 2)
         self.header_layout.setColumnStretch(0, 1)
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        self.open_button.setIcon(external_link_icon())
+        self.refresh_button.setIcon(refresh_icon())
 
     def set_repository(self, full_name: str, description: str) -> None:
         self.title.setText(full_name)
         self.description.setText(description)
+        self.description.setVisible(bool(description.strip()))
 
     def set_compact(self, compact: bool) -> None:
         if compact:
@@ -675,7 +1071,10 @@ class RepositoryHeader(QFrame):
         else:
             self.header_layout.addWidget(self.eyebrow, 0, 0)
             self.header_layout.addWidget(self.title, 1, 0)
-            self.header_layout.addWidget(self.actions_widget, 0, 1, 2, 1, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+            self.header_layout.addWidget(
+                self.actions_widget, 0, 1, 2, 1,
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop,
+            )
             self.header_layout.addWidget(self.description, 2, 0, 1, 2)
 
 
@@ -683,27 +1082,37 @@ class ScoreRing(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.score = 0
-        self.color = COLORS["danger"]
-        self.setFixedSize(128, 128)
+        self.color = theme_color("danger")
+        self.setFixedSize(96, 96)
 
     def set_score(self, score: int) -> None:
         self.score = max(0, min(100, score))
-        self.color = health_accent(self.score)[1]
+        self.color = current_health_accent(self.score)[1]
+        self.update()
+
+    def refresh_theme(self) -> None:
+        self.color = current_health_accent(self.score)[1]
         self.update()
 
     def paintEvent(self, event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        rect = QRectF(12, 12, self.width() - 24, self.height() - 24)
-        painter.setPen(QPen(QColor(COLORS["surface_nested"]), 10, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+        rect = QRectF(8, 8, self.width() - 16, self.height() - 16)
+        track = QPen(
+            QColor(theme_color("border")), 7,
+            Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+        )
+        painter.setPen(track)
         painter.drawArc(rect, 0, 360 * 16)
-        painter.setPen(QPen(QColor(self.color), 10, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
-        painter.drawArc(rect, 90 * 16, -int(360 * 16 * self.score / 100))
-        painter.setPen(QColor(COLORS["text"]))
-        font = QFont("Segoe UI Variable")
-        font.setPixelSize(29)
-        font.setWeight(QFont.Weight.Bold)
-        painter.setFont(font)
+        if self.score > 0:
+            arc = QPen(
+                QColor(self.color), 7,
+                Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap,
+            )
+            painter.setPen(arc)
+            painter.drawArc(rect, 90 * 16, -int(360 * 16 * self.score / 100))
+        painter.setPen(QColor(theme_color("text")))
+        painter.setFont(_tabular_font(24, QFont.Weight.DemiBold))
         painter.drawText(rect, Qt.AlignmentFlag.AlignCenter, str(self.score))
         painter.end()
 
@@ -715,49 +1124,64 @@ class HealthScoreCard(QFrame):
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("healthCard")
-        self.setMinimumHeight(168)
+        self.setMinimumHeight(128)
         self._interactive = False
+        self._score = 0
+        self._has_score = False
         self.setProperty("interactive", False)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
-        layout.setSpacing(18)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(16)
+
         self.ring = ScoreRing()
         # Kept as a non-visual accessibility/testing value source.
         self.value_label = QLabel("0 / 100", self)
         self.value_label.hide()
+
         labels = QVBoxLayout()
-        labels.setSpacing(6)
+        labels.setContentsMargins(0, 0, 0, 0)
+        labels.setSpacing(4)
+
         title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
         title_row.setSpacing(8)
-        title = QLabel("Оценка по вашим критериям")
+
+        title = QLabel("Оценка проекта")
         title.setObjectName("metricTitle")
         self.profile_label = QLabel("Open Source")
         self.profile_label.setObjectName("profileBadge")
         self.settings_button = QPushButton("Настроить")
         self.settings_button.setObjectName("linkButton")
+        self.settings_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.settings_button.setToolTip("Изменить критерии, пороги и веса")
         self.settings_button.clicked.connect(self.settings_requested)
+
         title_row.addWidget(title)
         title_row.addWidget(self.profile_label)
         title_row.addStretch(1)
         title_row.addWidget(self.settings_button)
+
         self.rating = QLabel("Оценка недоступна")
         self.rating.setObjectName("healthRating")
-        self.explanation = QLabel("Ваши требования, пороги и веса")
+        self.explanation = QLabel("По выбранным требованиям и весам")
         self.explanation.setObjectName("mutedLabel")
         self.explanation.setWordWrap(True)
-        self.interaction_hint = QLabel("↗  Нажмите, чтобы посмотреть подробности")
+        self.interaction_hint = QLabel("Подробнее о расчёте")
         self.interaction_hint.setObjectName("healthHint")
         self.interaction_hint.hide()
+
         labels.addStretch(1)
         labels.addLayout(title_row)
         labels.addWidget(self.rating)
         labels.addWidget(self.explanation)
         labels.addWidget(self.interaction_hint)
         labels.addStretch(1)
+
         layout.addWidget(self.ring)
         layout.addLayout(labels, 1)
+
         for child in (self.ring, title, self.rating, self.explanation, self.interaction_hint):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
@@ -765,9 +1189,12 @@ class HealthScoreCard(QFrame):
         self.profile_label.setText(profile_name)
 
     def set_score(self, score: int) -> None:
+        self._score = score
+        self._has_score = True
         self.ring.set_score(score)
         self.value_label.setText(f"{score} / 100")
-        self.value_label.setProperty("accent", health_accent(score)[0])
+        accent_name, accent_color = current_health_accent(score)
+        self.value_label.setProperty("accent", accent_name)
         if score >= 75:
             rating = "Отличное состояние"
         elif score >= 40:
@@ -775,14 +1202,19 @@ class HealthScoreCard(QFrame):
         else:
             rating = "Низкий показатель"
         self.rating.setText(rating)
-        self.rating.setStyleSheet(f"color: {health_accent(score)[1]};")
+        self.rating.setStyleSheet(f"color: {accent_color}; font-weight: 600;")
+
+    def refresh_theme(self) -> None:
+        self.ring.refresh_theme()
+        if self._has_score:
+            self.set_score(self._score)
 
     def set_interactive(self, interactive: bool) -> None:
         self._interactive = interactive
         self.setProperty("interactive", interactive)
         self.setCursor(Qt.CursorShape.PointingHandCursor if interactive else Qt.CursorShape.ArrowCursor)
         self.interaction_hint.setVisible(interactive)
-        self.setToolTip("Нажмите, чтобы посмотреть подробности" if interactive else "")
+        self.setToolTip("Нажмите, чтобы посмотреть расшифровку оценки" if interactive else "")
         self.style().unpolish(self)
         self.style().polish(self)
 
@@ -790,7 +1222,11 @@ class HealthScoreCard(QFrame):
         return self._interactive
 
     def mouseReleaseEvent(self, event) -> None:
-        if self._interactive and event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+        if (
+            self._interactive
+            and event.button() == Qt.MouseButton.LeftButton
+            and self.rect().contains(event.position().toPoint())
+        ):
             self.details_requested.emit()
             event.accept()
             return
@@ -816,49 +1252,67 @@ class HealthDetailsDialog(QDialog):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("healthDetailsDialog")
-        self.setWindowTitle("Расшифровка Health Score")
+        self.setWindowTitle("Расшифровка оценки")
         self.setModal(False)
         self.setMinimumSize(460, 380)
         self.resize(700, 640)
+        self._last_report: tuple[int, list[dict], str] | None = None
+
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setContentsMargins(20, 20, 20, 20)
         layout.setSpacing(12)
-        self.heading = QLabel("Расшифровка Health Score")
+
+        self.heading = QLabel("Расшифровка оценки")
         self.heading.setObjectName("dialogTitle")
         self.score_label = QLabel()
         self.score_label.setObjectName("dialogScore")
+
         self.browser = QTextBrowser()
         self.browser.setObjectName("healthDetailsBrowser")
-        self.browser.document().setDefaultStyleSheet(DOCUMENT_CSS)
+        self.browser.document().setDefaultStyleSheet(current_document_css())
         self.browser.setOpenLinks(False)
         self.browser.setOpenExternalLinks(False)
+
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         self.buttons.button(QDialogButtonBox.StandardButton.Close).setText("Закрыть")
         self.buttons.rejected.connect(self.reject)
+
         layout.addWidget(self.heading)
         layout.addWidget(self.score_label)
         layout.addWidget(self.browser, 1)
         layout.addWidget(self.buttons)
 
+    def refresh_theme(self) -> None:
+        self.browser.document().setDefaultStyleSheet(current_document_css())
+        if self._last_report is not None:
+            self.set_report(*self._last_report)
+
     def set_report(self, score: int, categories: list[dict], profile_name: str = "") -> None:
-        color = health_accent(score)[1]
+        self._last_report = (score, categories, profile_name)
+        color = current_health_accent(score)[1]
+        border = theme_color("border")
+        muted = theme_color("muted")
         profile_suffix = f" · {profile_name}" if profile_name else ""
         self.score_label.setText(f"Итоговая оценка: {score} из 100{profile_suffix}")
-        self.score_label.setStyleSheet(f"color: {color};")
+        self.score_label.setStyleSheet(f"color: {color}; font-weight: 600;")
+
         sections: list[str] = []
-        for category in categories:
+        for index, category in enumerate(categories):
             title = escape(str(category.get("title", "Категория")))
             points = escape(str(category.get("points", 0)))
             maximum = escape(str(category.get("maximum", 0)))
-            explanation = escape(str(category.get("explanation", "Нет пояснения.")))
-            recommendation = escape(str(category.get("recommendation", "Нет рекомендаций.")))
+            explanation = escape(str(category.get("explanation", "Нет пояснения")))
+            recommendation = escape(str(category.get("recommendation", "Нет рекомендаций")))
             available = bool(category.get("available", True))
             result_text = f"{points} из {maximum}" if available else "не учитывается"
+            divider = f"border-bottom: 1px solid {border}; padding-bottom: 12px;" if index < len(categories) - 1 else ""
             sections.append(
-                '<div style="margin-bottom:18px;">'
-                f'<h3>{title} — {result_text}</h3>'
-                f'<p>{explanation}</p>'
-                f'<p><b>Рекомендация:</b> {recommendation}</p>'
+                f'<div style="margin-bottom: 12px; {divider}">'
+                f'<h3 style="margin-top: 0; margin-bottom: 4px;">{title} — '
+                f'<span style="color:{muted}; font-weight: 500;">{result_text}</span></h3>'
+                f'<p style="margin-top: 4px; margin-bottom: 6px;">{explanation}</p>'
+                f'<p style="margin-top: 0; margin-bottom: 0; color:{muted};">'
+                f'<b style="color:{theme_color("text")}; font-weight: 600;">Рекомендация:</b> {recommendation}</p>'
                 '</div>'
             )
         self.browser.setHtml("".join(sections))
@@ -876,17 +1330,18 @@ class EvaluationSettingsDialog(QDialog):
         self.setWindowTitle("Критерии оценки")
         self.setModal(False)
         self.setMinimumSize(660, 520)
-        self.resize(790, 680)
+        self.resize(780, 660)
         self._controls: dict[str, tuple[QCheckBox, QSpinBox, QSpinBox, EvaluationCriterion]] = {}
         self._current_profile = PRESET_PROFILES["open_source"]
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(22, 20, 22, 20)
+        root.setContentsMargins(20, 20, 20, 20)
         root.setSpacing(12)
-        heading = QLabel("Настройте оценку под свою задачу")
+
+        heading = QLabel("Критерии оценки")
         heading.setObjectName("dialogTitle")
         intro = QLabel(
-            "Выберите готовый профиль или измените требования. Итог всегда приводится к шкале 0–100."
+            "Выберите готовый профиль или настройте пороги и веса. Итоговый балл всегда приводится к шкале 0–100."
         )
         intro.setObjectName("mutedLabel")
         intro.setWordWrap(True)
@@ -894,13 +1349,16 @@ class EvaluationSettingsDialog(QDialog):
         root.addWidget(intro)
 
         preset_row = QHBoxLayout()
-        preset_row.addWidget(QLabel("Профиль:"))
+        preset_row.setContentsMargins(0, 0, 0, 0)
+        preset_row.setSpacing(12)
+        preset_row.addWidget(QLabel("Профиль"))
         self.profile_combo = QComboBox()
         for key, profile in PRESET_PROFILES.items():
             self.profile_combo.addItem(profile.name, key)
         self.profile_combo.currentIndexChanged.connect(self._load_selected_profile)
         preset_row.addWidget(self.profile_combo, 1)
         root.addLayout(preset_row)
+
         self.description = QLabel()
         self.description.setObjectName("mutedLabel")
         self.description.setWordWrap(True)
@@ -911,21 +1369,26 @@ class EvaluationSettingsDialog(QDialog):
         self.criteria_scroll.setObjectName("criteriaScroll")
         self.criteria_host = QWidget()
         self.criteria_grid = QGridLayout(self.criteria_host)
-        self.criteria_grid.setContentsMargins(4, 4, 8, 4)
+        self.criteria_grid.setContentsMargins(12, 12, 12, 12)
         self.criteria_grid.setHorizontalSpacing(12)
-        self.criteria_grid.setVerticalSpacing(9)
+        self.criteria_grid.setVerticalSpacing(8)
         self.criteria_scroll.setWidget(self.criteria_host)
         root.addWidget(self.criteria_scroll, 1)
 
         self.total_label = QLabel()
         self.total_label.setObjectName("weightTotal")
         root.addWidget(self.total_label)
+
         self.buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Apply | QDialogButtonBox.StandardButton.Close
         )
-        self.buttons.button(QDialogButtonBox.StandardButton.Apply).setText("Применить оценку")
-        self.buttons.button(QDialogButtonBox.StandardButton.Close).setText("Закрыть")
-        self.buttons.button(QDialogButtonBox.StandardButton.Apply).setObjectName("primaryButton")
+        apply_button = self.buttons.button(QDialogButtonBox.StandardButton.Apply)
+        close_button = self.buttons.button(QDialogButtonBox.StandardButton.Close)
+        apply_button.setText("Применить")
+        apply_button.setObjectName("primaryButton")
+        apply_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        close_button.setText("Закрыть")
+        close_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.buttons.clicked.connect(self._handle_button)
         self.buttons.rejected.connect(self.reject)
         root.addWidget(self.buttons)
@@ -956,7 +1419,7 @@ class EvaluationSettingsDialog(QDialog):
     def _render_profile(self, profile: EvaluationProfile) -> None:
         self._clear_grid()
         self.description.setText(profile.description)
-        for column, text in enumerate(("Критерий", "Требование", "Порог", "Вес")):
+        for column, text in enumerate(("Критерий", "Условие", "Порог", "Вес")):
             label = QLabel(text)
             label.setObjectName("tableHeader")
             self.criteria_grid.addWidget(label, 0, column)
@@ -969,7 +1432,10 @@ class EvaluationSettingsDialog(QDialog):
             enabled = QCheckBox(item.title)
             enabled.setChecked(item.enabled)
             condition = QLabel({
-                "min": "не менее", "max": "не более", "max_zero": "не более", "bool": "обязательно",
+                "min": "не менее",
+                "max": "не более",
+                "max_zero": "не более",
+                "bool": "обязательно",
             }[item.comparison])
             condition.setObjectName("mutedLabel")
             target = QSpinBox(self.criteria_host)
@@ -1001,9 +1467,13 @@ class EvaluationSettingsDialog(QDialog):
         self._update_total()
 
     def _update_total(self) -> None:
-        total = sum(weight.value() for enabled, _target, weight, _item in self._controls.values() if enabled.isChecked())
-        note = "Итоговые веса будут автоматически приведены к 100%." if total != 100 else "Профиль сбалансирован."
-        self.total_label.setText(f"Сумма активных весов: {total}% · {note}")
+        total = sum(
+            weight.value()
+            for enabled, _target, weight, _item in self._controls.values()
+            if enabled.isChecked()
+        )
+        note = "итоговые веса будут приведены к 100%" if total != 100 else "профиль сбалансирован"
+        self.total_label.setText(f"Сумма активных весов: {total}% — {note}")
         self.total_label.setProperty("balanced", total == 100)
         self.total_label.style().unpolish(self.total_label)
         self.total_label.style().polish(self.total_label)
@@ -1013,8 +1483,14 @@ class EvaluationSettingsDialog(QDialog):
         base = PRESET_PROFILES[base_key]
         criteria = tuple(
             EvaluationCriterion(
-                key=item.key, title=item.title, metric=item.metric, comparison=item.comparison,
-                target=target.value(), weight=weight.value(), unit=item.unit, enabled=enabled.isChecked(),
+                key=item.key,
+                title=item.title,
+                metric=item.metric,
+                comparison=item.comparison,
+                target=target.value(),
+                weight=weight.value(),
+                unit=item.unit,
+                enabled=enabled.isChecked(),
             )
             for enabled, target, weight, item in self._controls.values()
         )
@@ -1025,13 +1501,13 @@ class EvaluationSettingsDialog(QDialog):
         )
         if criteria == expanded_base:
             return base
-        return EvaluationProfile("custom", f"{base.name} · свой", "Пользовательские критерии и веса.", criteria)
+        return EvaluationProfile("custom", f"{base.name} · свой", "Пользовательские критерии и веса", criteria)
 
     def _handle_button(self, button: QPushButton) -> None:
         if self.buttons.standardButton(button) == QDialogButtonBox.StandardButton.Apply:
             profile = self._build_profile()
             if not any(item.enabled and item.weight > 0 for item in profile.criteria):
-                self.total_label.setText("Включите хотя бы один критерий с ненулевым весом.")
+                self.total_label.setText("Включите хотя бы один критерий с ненулевым весом")
                 self.total_label.setProperty("balanced", False)
                 return
             self._current_profile = profile
@@ -1044,7 +1520,7 @@ class MetricCard(QFrame):
         self.setObjectName("metricCard")
         self.setMinimumHeight(112)
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(8)
         self.title_label = QLabel(title)
         self.title_label.setObjectName("metricTitle")
@@ -1053,6 +1529,9 @@ class MetricCard(QFrame):
         self.value_label.setProperty("technical", technical)
         self.value_label.setTextFormat(Qt.TextFormat.PlainText)
         self.value_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.value_label.setFont(
+            _tabular_font(16 if technical else 24, QFont.Weight.DemiBold)
+        )
         self.accent = accent
         layout.addWidget(self.title_label)
         layout.addStretch(1)
@@ -1072,11 +1551,20 @@ class LanguagePart:
     color: str
 
 
+def language_color(name: str, index: int) -> str:
+    """Return official GitHub Linguist color or a clean fallback token."""
+    if name == "Другие":
+        return theme_color("muted")
+    if name in GITHUB_LANGUAGE_COLORS:
+        return GITHUB_LANGUAGE_COLORS[name]
+    return LANGUAGE_FALLBACK_PALETTE[index % len(LANGUAGE_FALLBACK_PALETTE)]
+
+
 class LanguageBar(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.parts: list[LanguagePart] = []
-        self.setFixedHeight(12)
+        self.setFixedHeight(8)
 
     def set_parts(self, parts: list[LanguagePart]) -> None:
         self.parts = parts
@@ -1086,55 +1574,93 @@ class LanguageBar(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         path = QPainterPath()
-        path.addRoundedRect(QRectF(0, 1, self.width(), 10), 5, 5)
+        path.addRoundedRect(QRectF(0, 0, self.width(), self.height()), 4, 4)
         painter.setClipPath(path)
-        painter.fillRect(self.rect(), QColor(COLORS["surface_nested"]))
+        painter.fillRect(self.rect(), QColor(theme_color("surface_nested")))
+
         x = 0.0
-        for part in self.parts:
-            width = self.width() * part.percent / 100
-            painter.fillRect(QRectF(x, 1, width + 1, 10), QColor(part.color))
+        gap = 2.0 if len(self.parts) > 1 else 0.0
+        separator_color = QColor(theme_color("surface"))
+        for index, part in enumerate(self.parts):
+            width = self.width() * part.percent / 100.0
+            if width <= 0:
+                continue
+            draw_width = max(1.0, width - (gap if index < len(self.parts) - 1 else 0.0))
+            painter.fillRect(QRectF(x, 0, draw_width, self.height()), QColor(part.color))
+            if gap and index < len(self.parts) - 1:
+                painter.fillRect(QRectF(x + draw_width, 0, gap, self.height()), separator_color)
             x += width
         painter.end()
 
 
 class LanguageDistribution(QFrame):
-    PALETTE = (COLORS["blue"], COLORS["purple"], COLORS["success"], COLORS["warning"], "#DB61A2", "#56D4DD")
+    PALETTE = LANGUAGE_FALLBACK_PALETTE
 
     def __init__(self) -> None:
         super().__init__()
         self.setObjectName("contentCard")
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        self._last_languages: dict[str, int] = {}
+
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setContentsMargins(16, 16, 16, 16)
         layout.setSpacing(12)
-        title = QLabel("Языки проекта")
+
+        title = QLabel("Языки")
         title.setObjectName("sectionTitle")
         self.bar = LanguageBar()
         self.legend = QWidget()
         self.legend_layout = QGridLayout(self.legend)
         self.legend_layout.setContentsMargins(0, 0, 0, 0)
-        self.legend_layout.setSpacing(8)
+        self.legend_layout.setHorizontalSpacing(16)
+        self.legend_layout.setVerticalSpacing(8)
+
         layout.addWidget(title)
         layout.addWidget(self.bar)
         layout.addWidget(self.legend)
+        layout.addStretch(1)
+
+    def refresh_theme(self) -> None:
+        if self._last_languages:
+            self.set_languages(self._last_languages)
+        else:
+            self.bar.update()
 
     def set_languages(self, languages: dict[str, int]) -> None:
+        self._last_languages = dict(languages)
         while self.legend_layout.count():
             item = self.legend_layout.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
+
         total = sum(languages.values())
         ordered = sorted(languages.items(), key=lambda item: item[1], reverse=True)
         visible = ordered[:7]
         if len(ordered) > 7:
             visible.append(("Другие", sum(value for _, value in ordered[7:])))
+
+        muted = theme_color("muted")
         parts: list[LanguagePart] = []
+        if not visible or total <= 0:
+            empty = QLabel("Языки не определены")
+            empty.setObjectName("mutedLabel")
+            self.legend_layout.addWidget(empty, 0, 0)
+            self.bar.set_parts([])
+            return
+
         for index, (name, size) in enumerate(visible):
-            percent = size / total * 100 if total else 0
-            color = self.PALETTE[index % len(self.PALETTE)]
+            percent = size / total * 100.0 if total else 0.0
+            color = language_color(name, index)
             parts.append(LanguagePart(name, percent, color))
-            item = QLabel(f'<span style="color:{color}">●</span> {escape(name)}  <b>{percent:.1f}%</b>')
+            item = QLabel(
+                f'<span style="color:{color};">&#9679;</span>&nbsp;'
+                f'<span style="font-weight:600;">{escape(name)}</span>&nbsp;'
+                f'<span style="color:{muted};">{percent:.1f}%</span>'
+            )
             item.setTextFormat(Qt.TextFormat.RichText)
-            self.legend_layout.addWidget(item, index // 3, index % 3)
+            self.legend_layout.addWidget(item, index // 2, index % 2)
+        self.legend_layout.setColumnStretch(0, 1)
+        self.legend_layout.setColumnStretch(1, 1)
         self.bar.set_parts(parts)
 
 
@@ -1143,18 +1669,66 @@ class OverviewPage(QScrollArea):
         super().__init__()
         self.setWidgetResizable(True)
         self.setFrameShape(QFrame.Shape.NoFrame)
+        self._compact = False
+        self._languages_visible = False
+
         content = QWidget()
-        self.content_layout = QVBoxLayout(content)
+        self.content_layout = QGridLayout(content)
         self.content_layout.setContentsMargins(0, 0, 4, 4)
-        self.content_layout.setSpacing(14)
+        self.content_layout.setHorizontalSpacing(12)
+        self.content_layout.setVerticalSpacing(12)
+
         self.summary = QTextBrowser()
         self.summary.setObjectName("overviewSummary")
         self.summary.setMinimumHeight(220)
-        self.summary.document().setDefaultStyleSheet(DOCUMENT_CSS)
+        self.summary.document().setDefaultStyleSheet(current_document_css())
+        self.summary.setOpenLinks(False)
+        self.summary.setOpenExternalLinks(False)
+
         self.languages = LanguageDistribution()
-        self.content_layout.addWidget(self.summary, 1)
-        self.content_layout.addWidget(self.languages)
+        self.languages.hide()
+
+        self._apply_layout()
         self.setWidget(content)
+
+    def set_compact(self, compact: bool) -> None:
+        if self._compact == compact:
+            return
+        self._compact = compact
+        self._apply_layout()
+
+    def set_languages_visible(self, visible: bool) -> None:
+        self._languages_visible = visible
+        self.languages.setVisible(visible)
+        self._apply_layout()
+
+    def refresh_theme(self) -> None:
+        self.summary.document().setDefaultStyleSheet(current_document_css())
+        self.languages.refresh_theme()
+
+    def _apply_layout(self) -> None:
+        self.content_layout.removeWidget(self.summary)
+        self.content_layout.removeWidget(self.languages)
+        self.content_layout.setColumnStretch(0, 0)
+        self.content_layout.setColumnStretch(1, 0)
+        self.content_layout.setRowStretch(0, 0)
+        self.content_layout.setRowStretch(1, 0)
+
+        if self._languages_visible and not self._compact:
+            self.content_layout.addWidget(self.summary, 0, 0)
+            self.content_layout.addWidget(self.languages, 0, 1, Qt.AlignmentFlag.AlignTop)
+            self.content_layout.setColumnStretch(0, 3)
+            self.content_layout.setColumnStretch(1, 2)
+            self.content_layout.setRowStretch(0, 1)
+        elif self._languages_visible:
+            self.content_layout.addWidget(self.summary, 0, 0)
+            self.content_layout.addWidget(self.languages, 1, 0)
+            self.content_layout.setColumnStretch(0, 1)
+            self.content_layout.setRowStretch(0, 1)
+        else:
+            self.content_layout.addWidget(self.summary, 0, 0, 1, 2)
+            self.content_layout.setColumnStretch(0, 1)
+            self.content_layout.setRowStretch(0, 1)
 
 
 class ReportSectionCard(QFrame):
@@ -1162,17 +1736,20 @@ class ReportSectionCard(QFrame):
         super().__init__()
         self.setObjectName("contentCard")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(10)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(12)
         heading = QLabel(title)
         heading.setObjectName("sectionTitle")
         self.browser = QTextBrowser()
         self.browser.setObjectName("qualityBrowser")
-        self.browser.document().setDefaultStyleSheet(DOCUMENT_CSS)
+        self.browser.document().setDefaultStyleSheet(current_document_css())
         self.browser.setOpenLinks(False)
         self.browser.setOpenExternalLinks(False)
         layout.addWidget(heading)
         layout.addWidget(self.browser, 1)
+
+    def refresh_theme(self) -> None:
+        self.browser.document().setDefaultStyleSheet(current_document_css())
 
 
 class QualityPage(QScrollArea):
@@ -1183,7 +1760,8 @@ class QualityPage(QScrollArea):
         self.content = QWidget()
         self.grid = QGridLayout(self.content)
         self.grid.setContentsMargins(0, 0, 4, 4)
-        self.grid.setSpacing(12)
+        self.grid.setHorizontalSpacing(12)
+        self.grid.setVerticalSpacing(12)
         self.standards = ReportSectionCard("Файлы и настройки")
         self.activity = ReportSectionCard("Метрики активности")
         self.dependencies = ReportSectionCard("Зависимости и обновления")
@@ -1192,6 +1770,10 @@ class QualityPage(QScrollArea):
         self._columns = 0
         self.set_compact(False)
         self.setWidget(self.content)
+
+    def refresh_theme(self) -> None:
+        for card in self.cards:
+            card.refresh_theme()
 
     def set_compact(self, compact: bool) -> None:
         columns = 1 if compact else 2
@@ -1212,23 +1794,43 @@ class ListSectionCard(QFrame):
         self.setObjectName("listCard")
         self.base_title = title
         self.empty_text = empty_text
+
         layout = QVBoxLayout(self)
         layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(10)
+        layout.setSpacing(12)
+
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.setSpacing(8)
         self.title_label = QLabel(title)
         self.title_label.setObjectName("sectionTitle")
+        self.count_badge = QLabel("0")
+        self.count_badge.setObjectName("profileBadge")
+        self.count_badge.hide()
+        header.addWidget(self.title_label)
+        header.addWidget(self.count_badge)
+        header.addStretch(1)
+
         self.browser = QTextBrowser()
         self.browser.setObjectName("listBrowser")
-        self.browser.document().setDefaultStyleSheet(DOCUMENT_CSS)
+        self.browser.document().setDefaultStyleSheet(current_document_css())
+
         self.more_button = QPushButton(button_text)
         self.more_button.setObjectName("loadMoreButton")
+        self.more_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.more_button.hide()
-        layout.addWidget(self.title_label)
+
+        layout.addLayout(header)
         layout.addWidget(self.browser, 1)
         layout.addWidget(self.more_button, 0, Qt.AlignmentFlag.AlignLeft)
 
+    def refresh_theme(self) -> None:
+        self.browser.document().setDefaultStyleSheet(current_document_css())
+
     def set_count(self, count: int) -> None:
-        self.title_label.setText(f"{self.base_title}  ·  {count}")
+        self.count_badge.setText(str(max(0, count)))
+        self.count_badge.setVisible(count > 0)
+        self.title_label.setText(self.base_title)
 
 
 class DualSectionPage(QWidget):
@@ -1246,6 +1848,10 @@ class DualSectionPage(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.splitter)
+
+    def refresh_theme(self) -> None:
+        self.first.refresh_theme()
+        self.second.refresh_theme()
 
     def set_compact(self, compact: bool) -> None:
         self.splitter.setOrientation(Qt.Orientation.Vertical if compact else Qt.Orientation.Horizontal)

@@ -1,21 +1,24 @@
 from datetime import datetime
 from html import escape
+import inspect
 import re
 from threading import Event
 from typing import Any
 
 from PySide6.QtCore import QEasingCurve, QObject, QPropertyAnimation, QThread, QUrl, Qt, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QKeySequence, QResizeEvent, QTextDocument, QShortcut
+from PySide6.QtGui import QDesktopServices, QKeySequence, QResizeEvent, QShortcut, QTextDocument
 from PySide6.QtWidgets import (
-    QGridLayout,
+    QApplication,
     QGraphicsOpacityEffect,
+    QGridLayout,
     QHBoxLayout,
-    QLabel,
     QInputDialog,
+    QLabel,
     QMainWindow,
     QMessageBox,
     QProgressBar,
     QScrollArea,
+    QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
@@ -36,13 +39,19 @@ from ui.components import (
     QualityPage,
     RepositoryHeader,
     TopBar,
+    current_document_css,
+    current_stylesheet,
+    is_light_theme,
+    theme_color,
 )
+import ui.theme as theme_module
 from ui.theme import (
     ANIMATIONS_ENABLED,
     APP_STYLESHEET,
     COLORS,
     DOCUMENT_CSS,
     NAVIGATION_ANIMATION_MS,
+    apply_application_theme,
     style_markdown,
 )
 from utils.evaluation import EvaluationProfile, PRESET_PROFILES, evaluate_repository
@@ -116,10 +125,11 @@ class GitHubWorker(QObject):
 class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
-        self.setWindowTitle("RepoScope — GitHub Repository Analyzer")
+        self.setWindowTitle("RepoScope — анализатор GitHub-репозиториев")
         self.resize(1380, 880)
         self.setMinimumSize(560, 620)
-        self.setStyleSheet(APP_STYLESHEET)
+        self.setStyleSheet(current_stylesheet() or APP_STYLESHEET)
+
         self.current_result: RepositoryAnalysis | None = None
         self._pages = {"contributors": 1, "issues": 1, "pull_requests": 1, "releases": 1}
         self._thread: QThread | None = None
@@ -131,6 +141,7 @@ class MainWindow(QMainWindow):
         self._layout_mode = ""
         self._uses_bottom_navigation: bool | None = None
         self._animations_enabled = ANIMATIONS_ENABLED
+        self._status_state = "idle"
         self.evaluation_profile = PRESET_PROFILES["open_source"]
 
         root = QWidget()
@@ -157,24 +168,27 @@ class MainWindow(QMainWindow):
         self.analyze_button = self.top_bar.analyze_button
         self.cancel_button = self.top_bar.cancel_button
         self.criteria_button = self.top_bar.criteria_button
+        self.theme_button = self.top_bar.theme_button
         self.analyze_button.clicked.connect(self.analyze)
         self.cancel_button.clicked.connect(self.cancel_analysis)
         self.criteria_button.clicked.connect(self._show_evaluation_settings)
+        self.theme_button.clicked.connect(self.toggle_theme)
         self.repository_input.returnPressed.connect(self.analyze)
         self.workspace_layout.addWidget(self.top_bar)
 
         status_row = QHBoxLayout()
+        status_row.setContentsMargins(4, 0, 4, 0)
         status_row.setSpacing(8)
         self.status_dot = QLabel("●")
         self.status_dot.setFixedWidth(12)
-        self.status_label = QLabel("Готово к анализу.")
+        self.status_label = QLabel("Готово к анализу")
         self.status_label.setObjectName("mutedLabel")
         self.status_label.setTextFormat(Qt.TextFormat.PlainText)
         self.status_label.setWordWrap(True)
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 0)
         self.progress_bar.setTextVisible(False)
-        self.progress_bar.setFixedWidth(130)
+        self.progress_bar.setFixedWidth(128)
         self.progress_bar.hide()
         status_row.addWidget(self.status_dot)
         status_row.addWidget(self.status_label, 1)
@@ -200,14 +214,17 @@ class MainWindow(QMainWindow):
         self.metrics_panel = QWidget()
         self.metrics_layout = QGridLayout(self.metrics_panel)
         self.metrics_layout.setContentsMargins(0, 0, 0, 0)
-        self.metrics_layout.setSpacing(12)
+        self.metrics_layout.setHorizontalSpacing(12)
+        self.metrics_layout.setVerticalSpacing(12)
+
         self.health_card = HealthScoreCard()
         self.health_card.details_requested.connect(self._show_health_details)
         self.health_card.settings_requested.connect(self._show_evaluation_settings)
         self._health_dialog: HealthDetailsDialog | None = None
         self._evaluation_dialog: EvaluationSettingsDialog | None = None
-        self.stars_card = MetricCard("★  Stars", accent="stars")
-        self.forks_card = MetricCard("Forks")
+
+        self.stars_card = MetricCard("Звёзды", accent="stars")
+        self.forks_card = MetricCard("Форки")
         self.updated_card = MetricCard("Последнее обновление", technical=True)
         self.metric_cards = [self.health_card, self.stars_card, self.forks_card, self.updated_card]
         self._layout_metric_cards(4)
@@ -221,11 +238,11 @@ class MainWindow(QMainWindow):
 
         self.overview_page = OverviewPage()
         self.overview = self.overview_page.summary
-        self.issues_card = ListSectionCard("Открытые issues", "Нет открытых issues.", "Показать ещё issues")
-        self.pulls_card = ListSectionCard("Pull requests", "Нет открытых pull requests.", "Показать ещё pull requests")
+        self.issues_card = ListSectionCard("Открытые issues", "Нет открытых issues", "Показать ещё issues")
+        self.pulls_card = ListSectionCard("Pull requests", "Нет открытых pull requests", "Показать ещё pull requests")
         self.activity_page = DualSectionPage(self.issues_card, self.pulls_card)
-        self.contributors_card = ListSectionCard("Contributors", "Нет данных об участниках.", "Показать ещё contributors")
-        self.releases_card = ListSectionCard("Releases", "Релизы не найдены.", "Показать ещё releases")
+        self.contributors_card = ListSectionCard("Участники", "Нет данных об участниках", "Показать ещё участников")
+        self.releases_card = ListSectionCard("Релизы", "Релизы не найдены", "Показать ещё релизы")
         self.community_page = DualSectionPage(self.contributors_card, self.releases_card)
         self.quality_page = QualityPage()
         self.readme = self._make_readme_browser()
@@ -242,9 +259,13 @@ class MainWindow(QMainWindow):
         self.more_pulls_button.clicked.connect(lambda: self.load_more("pull_requests"))
         self.more_contributors_button.clicked.connect(lambda: self.load_more("contributors"))
         self.more_releases_button.clicked.connect(lambda: self.load_more("releases"))
-        for browser in (self.issues_card.browser, self.pulls_card.browser,
-                        self.contributors_card.browser, self.releases_card.browser,
-                        *(card.browser for card in self.quality_page.cards)):
+        for browser in (
+            self.issues_card.browser,
+            self.pulls_card.browser,
+            self.contributors_card.browser,
+            self.releases_card.browser,
+            *(card.browser for card in self.quality_page.cards),
+        ):
             browser.setOpenLinks(False)
             browser.setOpenExternalLinks(False)
             browser.anchorClicked.connect(self._open_github_link)
@@ -270,39 +291,95 @@ class MainWindow(QMainWindow):
         self.search_shortcut = QShortcut(QKeySequence("Ctrl+K"), self)
         self.search_shortcut.activated.connect(self._focus_search)
         self._set_welcome()
-        self._set_status("Готово к анализу.", "idle")
+        self._set_status("Готово к анализу", "idle")
         self._update_more_buttons()
         self._apply_responsive_layout(self.width())
 
-    def _make_readme_browser(self):
-        from PySide6.QtWidgets import QTextBrowser
-
+    def _make_readme_browser(self) -> QTextBrowser:
         browser = QTextBrowser()
         browser.setObjectName("readmeBrowser")
-        browser.document().setDefaultStyleSheet(DOCUMENT_CSS)
+        browser.document().setDefaultStyleSheet(current_document_css())
         browser.setOpenLinks(False)
         browser.setOpenExternalLinks(False)
         browser.anchorClicked.connect(self._open_safe_link)
         return browser
 
-    def _set_welcome(self) -> None:
-        self.overview.setHtml(
-            f'<p style="color:{COLORS["blue"]}; font-size:12px;">ДОБРО ПОЖАЛОВАТЬ В REPOSCOPE</p>'
-            '<h1>Исследуйте GitHub-репозиторий</h1>'
-            f'<p style="color:{COLORS["muted"]};">Введите адрес в верхней строке. Анализ выполняется в фоне, '
-            'его можно отменить в любой момент.</p>'
-            '<h3>Поддерживаемые форматы</h3>'
-            '<p><code>owner/repository</code> — короткое имя</p>'
-            '<p><code>https://github.com/owner/repository</code> — ссылка на репозиторий</p>'
-            '<p><code>https://github.com/owner?tab=repositories</code> — профиль с выбором репозитория</p>'
-            f'<p style="color:{COLORS["muted"]};">Нажмите <code>Ctrl+K</code>, чтобы перейти к поиску.</p>'
+    def toggle_theme(self, mode: str | None = None) -> None:
+        """Switch between dark and light GitHub Primer themes in sync with ui.theme."""
+        target = mode if isinstance(mode, str) and mode in {"dark", "light"} else (
+            "dark" if is_light_theme() else "light"
         )
-        self.overview_page.languages.hide()
+        app = QApplication.instance()
+        apply_fn = getattr(theme_module, "apply_application_theme", apply_application_theme)
+        if app is not None and callable(apply_fn):
+            sig = inspect.signature(apply_fn)
+            if len(sig.parameters) >= 2:
+                apply_fn(app, target)
+            else:
+                apply_fn(app)
+        self._refresh_theme_widgets()
+
+    def _refresh_theme_widgets(self) -> None:
+        stylesheet = current_stylesheet()
+        if stylesheet:
+            self.setStyleSheet(stylesheet)
+        doc_css = current_document_css()
+
+        self.top_bar.refresh_theme()
+        self.repository_header.refresh_theme()
+        self.navigation.refresh_theme()
+        self.bottom_navigation.refresh_theme()
+        self.health_card.refresh_theme()
+        self.overview_page.refresh_theme()
+        self.activity_page.refresh_theme()
+        self.community_page.refresh_theme()
+        self.quality_page.refresh_theme()
+        self.readme.document().setDefaultStyleSheet(doc_css)
+        if self._health_dialog is not None:
+            self._health_dialog.refresh_theme()
+
+        self._set_status(self.status_label.text(), self._status_state)
+        if self.current_result is not None:
+            self._render_overview()
+            self._render_activity()
+            self._render_community()
+            self._render_quality()
+            self._render_readme(self.current_result.readme)
+        else:
+            self._set_welcome()
+
+    def _set_welcome(self) -> None:
+        muted = theme_color("muted")
+        self.overview.setHtml(
+            '<h1 style="margin-top:0;">Анализ GitHub-репозитория</h1>'
+            f'<p style="color:{muted};">Введите адрес репозитория или профиля в строке выше. '
+            'Загрузка выполняется в фоне и может быть отменена в любой момент.</p>'
+            '<h3>Поддерживаемые форматы</h3>'
+            '<table style="border:none; border-collapse:collapse; margin-top:4px;">'
+            '<tr>'
+            '<td style="border:none; padding:4px 16px 4px 0;"><code>owner/repository</code></td>'
+            f'<td style="border:none; padding:4px 0; color:{muted};">Короткое имя репозитория</td>'
+            '</tr>'
+            '<tr>'
+            '<td style="border:none; padding:4px 16px 4px 0;"><code>https://github.com/owner/repository</code></td>'
+            f'<td style="border:none; padding:4px 0; color:{muted};">Прямая ссылка на репозиторий</td>'
+            '</tr>'
+            '<tr>'
+            '<td style="border:none; padding:4px 16px 4px 0;"><code>https://github.com/owner?tab=repositories</code></td>'
+            f'<td style="border:none; padding:4px 0; color:{muted};">Профиль с выбором репозитория</td>'
+            '</tr>'
+            '</table>'
+            f'<p style="color:{muted}; margin-top:12px;">Быстрый переход к поиску — <code>Ctrl+K</code></p>'
+        )
+        self.overview_page.set_languages_visible(False)
         for card in (self.issues_card, self.pulls_card, self.contributors_card, self.releases_card):
-            card.browser.setHtml(f'<p style="color:{COLORS["muted"]};">Данные появятся после анализа.</p>')
+            card.browser.setHtml(f'<p style="color:{muted};">Данные появятся после анализа</p>')
         for card in self.quality_page.cards:
-            card.browser.setHtml(f'<p style="color:{COLORS["muted"]};">Данные появятся после анализа.</p>')
-        self.readme.setHtml(f'<h2>README</h2><p style="color:{COLORS["muted"]};">Документ появится после анализа репозитория.</p>')
+            card.browser.setHtml(f'<p style="color:{muted};">Данные появятся после анализа</p>')
+        self.readme.setHtml(
+            f'<h2 style="margin-top:0;">README</h2>'
+            f'<p style="color:{muted};">Документ появится после анализа репозитория</p>'
+        )
 
     def _focus_search(self) -> None:
         self.repository_input.setFocus(Qt.FocusReason.ShortcutFocusReason)
@@ -389,7 +466,7 @@ class MainWindow(QMainWindow):
             self.metrics_layout.addWidget(self.updated_card, 0, 4)
             for column in range(5):
                 self.metrics_layout.setColumnStretch(column, 1)
-            self.metrics_panel.setMinimumHeight(168)
+            self.metrics_panel.setMinimumHeight(132)
         elif columns == 2:
             self.metrics_layout.addWidget(self.health_card, 0, 0, 1, 2)
             self.metrics_layout.addWidget(self.stars_card, 1, 0)
@@ -397,12 +474,12 @@ class MainWindow(QMainWindow):
             self.metrics_layout.addWidget(self.updated_card, 2, 0, 1, 2)
             self.metrics_layout.setColumnStretch(0, 1)
             self.metrics_layout.setColumnStretch(1, 1)
-            self.metrics_panel.setMinimumHeight(416)
+            self.metrics_panel.setMinimumHeight(376)
         else:
             for row, card in enumerate(self.metric_cards):
                 self.metrics_layout.addWidget(card, row, 0)
             self.metrics_layout.setColumnStretch(0, 1)
-            self.metrics_panel.setMinimumHeight(540)
+            self.metrics_panel.setMinimumHeight(496)
         self._metric_columns = columns
 
     def _apply_responsive_layout(self, width: int) -> None:
@@ -429,10 +506,16 @@ class MainWindow(QMainWindow):
             self.page_stack.setMinimumHeight(100)
             self.repository_header.set_compact(width < 680)
             use_bottom = True
+        self.overview_page.set_compact(compact_lists)
         self.activity_page.set_compact(compact_lists)
         self.community_page.set_compact(compact_lists)
         self.quality_page.set_compact(compact_lists)
-        self.workspace_layout.setContentsMargins(20 if width >= 800 else 12, 16, 20 if width >= 800 else 12, 12)
+        self.workspace_layout.setContentsMargins(
+            20 if width >= 800 else 12,
+            16 if width >= 800 else 12,
+            20 if width >= 800 else 12,
+            12,
+        )
         self._switch_navigation(use_bottom, animate=bool(self._layout_mode) and mode != self._layout_mode)
         self._layout_mode = mode
 
@@ -452,7 +535,14 @@ class MainWindow(QMainWindow):
 
     @Slot(QUrl)
     def _open_github_link(self, url: QUrl) -> None:
-        if not url.isValid() or not url.host() or url.userInfo() or url.port(443) != 443 or url.scheme().lower() != "https" or url.host().lower() not in {"github.com", "www.github.com"}:
+        if (
+            not url.isValid()
+            or not url.host()
+            or url.userInfo()
+            or url.port(443) != 443
+            or url.scheme().lower() != "https"
+            or url.host().lower() not in {"github.com", "www.github.com"}
+        ):
             QMessageBox.warning(self, "Небезопасная ссылка", "Приложение открывает только HTTPS-ссылки GitHub.")
             return
         if not QDesktopServices.openUrl(url):
@@ -460,12 +550,20 @@ class MainWindow(QMainWindow):
 
     @Slot(QUrl)
     def _open_safe_link(self, url: QUrl) -> None:
-        if not url.isValid() or not url.host() or url.userInfo() or url.port(443) != 443 or url.scheme().lower() != "https":
+        if (
+            not url.isValid()
+            or not url.host()
+            or url.userInfo()
+            or url.port(443) != 443
+            or url.scheme().lower() != "https"
+        ):
             QMessageBox.warning(self, "Небезопасная ссылка", "В README разрешены только HTTPS-ссылки.")
             return
         if url.host().lower() not in {"github.com", "www.github.com"}:
             choice = QMessageBox.question(
-                self, "Внешняя ссылка", f"Открыть сайт {url.host()} в браузере?",
+                self,
+                "Внешняя ссылка",
+                f"Открыть сайт {url.host()} в браузере?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -484,8 +582,17 @@ class MainWindow(QMainWindow):
             self.analyze()
 
     @staticmethod
-    def _list(items: list[dict], formatter) -> str:
-        return "".join(f"<div style='margin-bottom:10px;'>{formatter(item)}</div>" for item in items) or f'<p style="color:{COLORS["muted"]};">Нет данных.</p>'
+    def _list(items: list[dict], formatter, empty_text: str = "Нет данных") -> str:
+        muted = theme_color("muted")
+        border = theme_color("border")
+        if not items:
+            return f'<p style="color:{muted};">{escape(empty_text)}</p>'
+        rows: list[str] = []
+        last_index = len(items) - 1
+        for index, item in enumerate(items):
+            divider = f"border-bottom: 1px solid {border}; padding-bottom: 8px; margin-bottom: 8px;" if index < last_index else ""
+            rows.append(f'<div style="{divider}">{formatter(item)}</div>')
+        return "".join(rows)
 
     @staticmethod
     def _html(value: object) -> str:
@@ -538,10 +645,16 @@ class MainWindow(QMainWindow):
         self._set_status(message, "loading")
 
     def _set_status(self, message: str, state: str) -> None:
-        colors = {"idle": COLORS["muted"], "loading": COLORS["blue"], "success": COLORS["success"],
-                  "warning": COLORS["warning"], "error": COLORS["danger"]}
+        self._status_state = state
+        colors = {
+            "idle": theme_color("muted"),
+            "loading": theme_color("blue"),
+            "success": theme_color("success"),
+            "warning": theme_color("warning"),
+            "error": theme_color("danger"),
+        }
         self.status_label.setText(message)
-        self.status_dot.setStyleSheet(f"color:{colors.get(state, COLORS['muted'])};")
+        self.status_dot.setStyleSheet(f"color: {colors.get(state, theme_color('muted'))};")
 
     @Slot(object)
     def _store_result(self, outcome: tuple[str, Any]) -> None:
@@ -564,12 +677,12 @@ class MainWindow(QMainWindow):
         self._pending_outcome = None
         self._set_busy(False)
         if outcome is None:
-            self._set_status("Фоновая операция завершилась без результата.", "warning")
+            self._set_status("Фоновая операция завершилась без результата", "warning")
             return
         kind, payload = outcome
         if kind == "analysis":
             self.show_result(payload)
-            self._set_status("Анализ завершён.", "success")
+            self._set_status("Анализ завершён", "success")
         elif kind == "repositories":
             self._choose_repository(payload)
         elif kind == "page":
@@ -577,14 +690,16 @@ class MainWindow(QMainWindow):
         elif kind == "cancelled":
             self._set_status("Анализ отменён.", "warning")
         elif kind == "error":
-            self._set_status("Не удалось выполнить операцию.", "error")
+            self._set_status("Не удалось выполнить операцию", "error")
             QMessageBox.warning(self, "Не удалось выполнить анализ", payload)
 
     def _choose_repository(self, repositories: list[dict[str, str]]) -> None:
         choices = [f'{item["full_name"]} — {item["description"]}' for item in repositories]
-        choice, accepted = QInputDialog.getItem(self, "Выберите репозиторий", "Публичные репозитории:", choices, 0, False)
+        choice, accepted = QInputDialog.getItem(
+            self, "Выберите репозиторий", "Публичные репозитории:", choices, 0, False,
+        )
         if not accepted:
-            self._set_status("Выбор репозитория отменён.", "warning")
+            self._set_status("Выбор репозитория отменён", "warning")
             return
         value = repositories[choices.index(choice)]["full_name"]
         self.repository_input.setText(value)
@@ -609,7 +724,7 @@ class MainWindow(QMainWindow):
             self._render_community()
         self._update_more_buttons()
         self._update_navigation_counts()
-        self._set_status(f"Страница {page.page} загружена: добавлено {len(page.items)}.", "success")
+        self._set_status(f"Страница {page.page} загружена: добавлено {len(page.items)}", "success")
 
     def _set_busy(self, busy: bool) -> None:
         self._busy = busy
@@ -654,7 +769,7 @@ class MainWindow(QMainWindow):
         self.updated_card.set_value(self._format_date(result.updated_at))
         self.updated_card.setToolTip(result.updated_at)
         self.metrics_panel.show()
-        self.overview_page.languages.show()
+        self.overview_page.set_languages_visible(True)
         self._render_overview()
         self._render_activity()
         self._render_community()
@@ -727,7 +842,7 @@ class MainWindow(QMainWindow):
                 )
 
     def _render_readme(self, markdown: str | None) -> None:
-        safe_markdown = self._prepare_markdown(markdown or "README отсутствует.")
+        safe_markdown = self._prepare_markdown(markdown or "README отсутствует")
         self.readme.document().setMarkdown(safe_markdown, QTextDocument.MarkdownFeature.MarkdownDialectGitHub)
         style_markdown(self.readme.document())
 
@@ -747,17 +862,38 @@ class MainWindow(QMainWindow):
             return
         result = self.current_result
         h = self._html
+        muted = theme_color("muted")
+        border = theme_color("border")
+        last_commit = self._format_date(result.last_commit_date) if result.last_commit_date else "Нет данных"
+        updated = self._format_date(result.updated_at)
         self.overview.setHtml(
-            '<h2>Основные сведения</h2>'
-            f'<p><b>Репозиторий:</b> <code>{h(result.full_name)}</code></p>'
-            f'<p>{h(result.description)}</p>'
-            f'<p><b>Последний коммит:</b> <code>{h(result.last_commit_date or "Нет данных.")}</code></p>'
-            f'<p><b>Обновлён:</b> <code>{h(result.updated_at)}</code></p>'
-            '<h3>Как рассчитана оценка</h3>'
-            f'<p style="color:{COLORS["muted"]};">Профиль <b>{h(result.evaluation_profile_name)}</b> дал '
-            f'{result.health_score}/100. Балл рассчитан по выбранным требованиям, порогам и весам. '
-            'Недоступные через GitHub данные не снижают итог. Нажмите «Настроить» в карточке оценки, '
-            'чтобы изменить правила.</p>'
+            '<h2 style="margin-top:0;">Основные сведения</h2>'
+            '<table style="border:none; border-collapse:collapse; width:100%;">'
+            '<tr>'
+            f'<td style="border:none; padding:4px 16px 4px 0; color:{muted};">Репозиторий</td>'
+            f'<td style="border:none; padding:4px 0;"><code>{h(result.full_name)}</code></td>'
+            '</tr>'
+            '<tr>'
+            f'<td style="border:none; padding:4px 16px 4px 0; color:{muted};">Основная ветка</td>'
+            f'<td style="border:none; padding:4px 0;"><code>{h(result.default_branch)}</code></td>'
+            '</tr>'
+            '<tr>'
+            f'<td style="border:none; padding:4px 16px 4px 0; color:{muted};">Последний коммит</td>'
+            f'<td style="border:none; padding:4px 0;"><code>{h(last_commit)}</code></td>'
+            '</tr>'
+            '<tr>'
+            f'<td style="border:none; padding:4px 16px 4px 0; color:{muted};">Обновлён</td>'
+            f'<td style="border:none; padding:4px 0;"><code>{h(updated)}</code></td>'
+            '</tr>'
+            '</table>'
+            + (f'<p style="margin-top:12px;">{h(result.description)}</p>' if result.description else "")
+            + f'<div style="border-top:1px solid {border}; margin-top:12px; padding-top:12px;">'
+            '<h3 style="margin-top:0;">Расчёт оценки</h3>'
+            f'<p style="color:{muted};">Профиль <span style="color:{theme_color("text")}; font-weight:600;">'
+            f'{h(result.evaluation_profile_name)}</span>: {result.health_score} из 100. '
+            'Оценка рассчитана по активным требованиям, порогам и весам; недоступные через GitHub данные '
+            'не снижают итог. Изменить правила можно по кнопке «Настроить» в карточке оценки.</p>'
+            '</div>'
         )
         self.overview_page.languages.set_languages(result.languages)
 
@@ -766,22 +902,31 @@ class MainWindow(QMainWindow):
             return
         result = self.current_result
         h = self._html
+        muted = theme_color("muted")
         self.issues_card.set_count(max(result.open_issue_count, len(result.open_issues)))
         self.issues_card.browser.setHtml(self._list(
             result.open_issues,
-            lambda item: f'<a href="{h(item.get("html_url", ""))}"><b>#{h(item.get("number", ""))}</b> '
-                         f'{h(item.get("title", "Без названия"))}</a><br>'
-                         f'<span style="color:{COLORS["muted"]}; font-size:12px;">Создан: '
-                         f'{h(self._format_date(item.get("created_at")))}</span>',
+            lambda item: (
+                f'<a href="{h(item.get("html_url", ""))}">'
+                f'<span style="font-weight:600;">#{h(item.get("number", ""))}</span> '
+                f'{h(item.get("title", "Без названия"))}</a><br>'
+                f'<span style="color:{muted}; font-size:12px;">Создан: '
+                f'{h(self._format_date(item.get("created_at")))}</span>'
+            ),
+            empty_text=self.issues_card.empty_text,
         ))
         self.pulls_card.set_count(max(result.open_pull_request_count, len(result.pull_requests)))
         self.pulls_card.browser.setHtml(self._list(
             result.pull_requests,
-            lambda item: f'<a href="{h(item.get("html_url", ""))}"><b>#{h(item.get("number", ""))}</b> '
-                         f'{h(item.get("title", "Без названия"))}</a><br>'
-                         f'<span style="color:{COLORS["muted"]}; font-size:12px;">Автор: '
-                         f'{h((item.get("user") or {}).get("login", "неизвестен") if isinstance(item.get("user"), dict) else "неизвестен")}'
-                         f' · {h(self._format_date(item.get("created_at")))}</span>',
+            lambda item: (
+                f'<a href="{h(item.get("html_url", ""))}">'
+                f'<span style="font-weight:600;">#{h(item.get("number", ""))}</span> '
+                f'{h(item.get("title", "Без названия"))}</a><br>'
+                f'<span style="color:{muted}; font-size:12px;">Автор: '
+                f'{h((item.get("user") or {}).get("login", "неизвестен") if isinstance(item.get("user"), dict) else "неизвестен")}'
+                f' · {h(self._format_date(item.get("created_at")))}</span>'
+            ),
+            empty_text=self.pulls_card.empty_text,
         ))
 
     def _render_community(self) -> None:
@@ -789,20 +934,29 @@ class MainWindow(QMainWindow):
             return
         result = self.current_result
         h = self._html
+        muted = theme_color("muted")
         self.contributors_card.set_count(len(result.contributors))
         self.contributors_card.browser.setHtml(self._list(
             result.contributors,
-            lambda item: f'<a href="{h(item.get("html_url", ""))}"><b>{h(item.get("login", "Неизвестный пользователь"))}</b></a><br>'
-                         f'<span style="color:{COLORS["muted"]}; font-size:12px;">'
-                         f'{h(item.get("contributions", 0))} contributions</span>',
+            lambda item: (
+                f'<a href="{h(item.get("html_url", ""))}">'
+                f'<span style="font-weight:600;">{h(item.get("login", "Неизвестный пользователь"))}</span></a><br>'
+                f'<span style="color:{muted}; font-size:12px;">'
+                f'Коммитов: {h(item.get("contributions", 0))}</span>'
+            ),
+            empty_text=self.contributors_card.empty_text,
         ))
         self.releases_card.set_count(len(result.releases))
         self.releases_card.browser.setHtml(self._list(
             result.releases,
-            lambda item: f'<a href="{h(item.get("html_url", ""))}"><b>'
-                         f'{h(item.get("name") or item.get("tag_name") or "Без названия")}</b></a><br>'
-                         f'<span style="color:{COLORS["muted"]}; font-size:12px;">'
-                         f'{h(item.get("tag_name") or "Без тега")} · {h(self._format_date(item.get("published_at")))}</span>',
+            lambda item: (
+                f'<a href="{h(item.get("html_url", ""))}">'
+                f'<span style="font-weight:600;">'
+                f'{h(item.get("name") or item.get("tag_name") or "Без названия")}</span></a><br>'
+                f'<span style="color:{muted}; font-size:12px;">'
+                f'{h(item.get("tag_name") or "Без тега")} · {h(self._format_date(item.get("published_at")))}</span>'
+            ),
+            empty_text=self.releases_card.empty_text,
         ))
 
     @staticmethod
@@ -818,68 +972,76 @@ class MainWindow(QMainWindow):
             return
         result = self.current_result
         h = self._html
+        muted = theme_color("muted")
+        success = theme_color("success")
+        warning = theme_color("warning")
+        danger = theme_color("danger")
 
         def state(value: bool | None, yes: str = "Есть", no: str = "Нет") -> str:
             if value is None:
-                return f'<span style="color:{COLORS["muted"]};">Не удалось определить</span>'
-            color = COLORS["success"] if value else COLORS["danger"]
-            return f'<span style="color:{color};"><b>{h(yes if value else no)}</b></span>'
+                return f'<span style="color:{muted};">Не удалось определить</span>'
+            color = success if value else danger
+            return f'<span style="color:{color}; font-weight:600;">{h(yes if value else no)}</span>'
 
         files = "".join(
             f"<p><code>{h(filename)}</code> — {state(present)}</p>"
             for filename, present in result.quality_files.items()
-        ) or f'<p style="color:{COLORS["muted"]};">Дерево файлов недоступно.</p>'
+        ) or f'<p style="color:{muted};">Дерево файлов недоступно</p>'
         workflow = result.last_successful_workflow
-        workflow_html = f'<span style="color:{COLORS["muted"]};">Нет успешных запусков.</span>'
+        workflow_html = f'<span style="color:{muted};">Нет успешных запусков</span>'
         if workflow:
             title = workflow.get("display_title") or workflow.get("name") or "Workflow"
             url = workflow.get("html_url") or ""
             linked_title = f'<a href="{h(url)}">{h(title)}</a>' if url else h(title)
-            workflow_html = f'{linked_title}<br><span style="color:{COLORS["muted"]};">{h(self._format_date(workflow.get("updated_at")))}</span>'
+            workflow_html = (
+                f'{linked_title}<br>'
+                f'<span style="color:{muted}; font-size:12px;">{h(self._format_date(workflow.get("updated_at")))}</span>'
+            )
         self.quality_page.standards.browser.setHtml(
             files
-            + f'<p><b>GitHub Actions:</b> {state(result.has_actions, "Настроены", "Не найдены")}</p>'
-            + f'<p><b>Тесты:</b> {state(result.has_tests, "Найдены", "Не найдены")}</p>'
-            + f'<p><b>Документация:</b> {state(result.has_documentation, "Найдена", "Не найдена")}</p>'
-            + f'<p><b>Архивирован:</b> {state(not result.is_archived, "Нет", "Да")}</p>'
-            + f'<p><b>Основная ветка:</b> <code>{h(result.default_branch)}</code></p>'
-            + f'<p><b>Защита ветки:</b> {state(result.default_branch_protected, "Включена", "Выключена")}</p>'
-            + f'<p><b>Последний успешный workflow:</b><br>{workflow_html}</p>'
+            + f'<p><span style="font-weight:600;">GitHub Actions:</span> {state(result.has_actions, "Настроены", "Не найдены")}</p>'
+            + f'<p><span style="font-weight:600;">Тесты:</span> {state(result.has_tests, "Найдены", "Не найдены")}</p>'
+            + f'<p><span style="font-weight:600;">Документация:</span> {state(result.has_documentation, "Найдена", "Не найдена")}</p>'
+            + f'<p><span style="font-weight:600;">Архивирован:</span> {state(not result.is_archived, "Нет", "Да")}</p>'
+            + f'<p><span style="font-weight:600;">Основная ветка:</span> <code>{h(result.default_branch)}</code></p>'
+            + f'<p><span style="font-weight:600;">Защита ветки:</span> {state(result.default_branch_protected, "Включена", "Выключена")}</p>'
+            + f'<p><span style="font-weight:600;">Последний успешный workflow:</span><br>{workflow_html}</p>'
         )
 
         counts = result.commit_counts
         commits_html = (
-            f'<p><b>Коммиты за 30 дней:</b> {h(counts.get(30, 0))}</p>'
-            f'<p><b>Коммиты за 90 дней:</b> {h(counts.get(90, 0))}</p>'
-            f'<p><b>Коммиты за 365 дней:</b> {h(counts.get(365, 0))}</p>'
-            if counts else f'<p style="color:{COLORS["muted"]};">Статистика коммитов пока недоступна.</p>'
+            f'<p><span style="font-weight:600;">Коммиты за 30 дней:</span> {h(counts.get(30, 0))}</p>'
+            f'<p><span style="font-weight:600;">Коммиты за 90 дней:</span> {h(counts.get(90, 0))}</p>'
+            f'<p><span style="font-weight:600;">Коммиты за 365 дней:</span> {h(counts.get(365, 0))}</p>'
+            if counts
+            else f'<p style="color:{muted};">Статистика коммитов недоступна</p>'
         )
         self.quality_page.activity.browser.setHtml(
             commits_html
-            + f'<p><b>Открытые issues:</b> {h(result.open_issue_count)}</p>'
-            + f'<p><b>Открытые pull requests:</b> {h(result.open_pull_request_count)}</p>'
-            + f'<p><b>Среднее закрытие issue:</b> {h(self._format_duration(result.average_issue_close_hours))}</p>'
-            + f'<p><b>Среднее слияние PR:</b> {h(self._format_duration(result.average_pull_merge_hours))}</p>'
-            + f'<p style="color:{COLORS["muted"]}; font-size:12px;">Средние значения рассчитаны по последним 100 закрытым элементам.</p>'
+            + f'<p><span style="font-weight:600;">Открытые issues:</span> {h(result.open_issue_count)}</p>'
+            + f'<p><span style="font-weight:600;">Открытые pull requests:</span> {h(result.open_pull_request_count)}</p>'
+            + f'<p><span style="font-weight:600;">Среднее закрытие issue:</span> {h(self._format_duration(result.average_issue_close_hours))}</p>'
+            + f'<p><span style="font-weight:600;">Среднее слияние PR:</span> {h(self._format_duration(result.average_pull_merge_hours))}</p>'
+            + f'<p style="color:{muted}; font-size:12px;">Средние значения рассчитаны по последним 100 закрытым элементам</p>'
         )
 
         if result.dependency_status == "available":
             dependency_rows = "".join(
                 f'<p><code>{h(item.get("name", "Пакет"))}</code> '
-                f'<span style="color:{COLORS["muted"]};">{h(item.get("version", "—"))}</span></p>'
+                f'<span style="color:{muted};">{h(item.get("version", "—"))}</span></p>'
                 for item in result.dependencies[:25]
-            ) or f'<p style="color:{COLORS["muted"]};">Зависимости не обнаружены.</p>'
-            dependency_intro = f'<p><b>Всего зависимостей:</b> {h(result.dependency_count)}</p>'
+            ) or f'<p style="color:{muted};">Зависимости не обнаружены</p>'
+            dependency_intro = f'<p><span style="font-weight:600;">Всего зависимостей:</span> {h(result.dependency_count)}</p>'
         elif result.dependency_status == "permission_required":
-            dependency_intro = f'<p style="color:{COLORS["warning"]};">Для dependency graph токену не хватает разрешения Contents: read.</p>'
+            dependency_intro = f'<p style="color:{warning};">Для dependency graph токену требуется разрешение Contents: read</p>'
             dependency_rows = ""
         else:
-            dependency_intro = f'<p style="color:{COLORS["muted"]};">Dependency graph недоступен или не включён.</p>'
+            dependency_intro = f'<p style="color:{muted};">Dependency graph недоступен или не включён</p>'
             dependency_rows = ""
         updates = "Не удалось определить" if result.dependabot_update_count is None else str(result.dependabot_update_count)
         self.quality_page.dependencies.browser.setHtml(
             dependency_intro
-            + f'<p><b>Открытые обновления Dependabot:</b> {h(updates)}</p>'
+            + f'<p><span style="font-weight:600;">Открытые обновления Dependabot:</span> {h(updates)}</p>'
             + dependency_rows
         )
 
@@ -887,22 +1049,24 @@ class MainWindow(QMainWindow):
             alerts_html = self._list(
                 result.dependabot_alerts,
                 lambda item: (
-                    f'<a href="{h(item.get("html_url", ""))}"><b>{h(item.get("package", "Пакет"))}</b></a> '
-                    f'<span style="color:{COLORS["danger"]};">{h(item.get("severity", "unknown"))}</span><br>'
+                    f'<a href="{h(item.get("html_url", ""))}">'
+                    f'<span style="font-weight:600;">{h(item.get("package", "Пакет"))}</span></a> '
+                    f'<span style="color:{danger}; font-weight:600;">{h(item.get("severity", "unknown"))}</span><br>'
                     f'{h(item.get("summary", ""))}<br>'
-                    f'<span style="color:{COLORS["muted"]}; font-size:12px;">Исправление: '
+                    f'<span style="color:{muted}; font-size:12px;">Исправление: '
                     f'{h(item.get("patched_version", "—"))}</span>'
                 ),
+                empty_text="Известных уязвимостей не обнаружено",
             )
-            security_intro = f'<p><b>Открытые известные уязвимости:</b> {h(len(result.dependabot_alerts))}</p>'
+            security_intro = f'<p><span style="font-weight:600;">Открытые известные уязвимости:</span> {h(len(result.dependabot_alerts))}</p>'
         elif result.dependabot_status == "permission_required":
-            security_intro = f'<p style="color:{COLORS["warning"]};">Токену требуется разрешение Dependabot alerts: read.</p>'
+            security_intro = f'<p style="color:{warning};">Токену требуется разрешение Dependabot alerts: read</p>'
             alerts_html = ""
         else:
-            security_intro = f'<p style="color:{COLORS["muted"]};">Dependabot alerts недоступны или отключены.</p>'
+            security_intro = f'<p style="color:{muted};">Dependabot alerts недоступны или отключены</p>'
             alerts_html = ""
         self.quality_page.security.browser.setHtml(
-            f'<p><b>Файл конфигурации:</b> {state(result.dependabot_configured, "Найден", "Не найден")}</p>'
+            f'<p><span style="font-weight:600;">Файл конфигурации:</span> {state(result.dependabot_configured, "Найден", "Не найден")}</p>'
             + security_intro
             + alerts_html
         )

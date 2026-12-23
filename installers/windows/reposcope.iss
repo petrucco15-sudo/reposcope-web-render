@@ -1,10 +1,10 @@
 ; RepoScope Windows Installer (Inno Setup 6)
 ; Build example:
 ;   pyinstaller --noconfirm installers\windows\reposcope.spec
-;   iscc /DAppVersion=2.0.0 /DDistDir=..\..\dist\RepoScope /DOutputDir=..\..\release-assets installers\windows\reposcope.iss
+;   iscc /DAppVersion=2.1.0 /DDistDir=..\..\dist\RepoScope /DOutputDir=..\..\release-assets installers\windows\reposcope.iss
 
 #ifndef AppVersion
-  #define AppVersion "2.0.0"
+  #define AppVersion "2.1.0"
 #endif
 
 #ifndef DistDir
@@ -42,6 +42,10 @@ OutputBaseFilename=RepoScope-Setup-Windows-x64
 SetupIconFile=..\..\desktop\assets\github-repository-analyzer-logo.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 UninstallDisplayName={#MyAppName} {#AppVersion}
+VersionInfoVersion={#AppVersion}.0
+VersionInfoProductVersion={#AppVersion}.0
+VersionInfoProductName={#MyAppName}
+VersionInfoDescription={#MyAppName} Setup
 Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern

@@ -1,4 +1,4 @@
-# Нативные установщики RepoScope Desktop (v2.0.0)
+# Нативные установщики RepoScope Desktop (v2.1.0)
 
 В этом каталоге находятся рецепты и скрипты сборки нативных пакетов и установщиков **RepoScope Desktop** для 5 операционных систем: **Windows**, **Debian/Ubuntu**, **Arch Linux**, **Fedora** и **macOS**.
 
@@ -156,4 +156,4 @@ bash installers/macos/build-dmg.sh
 
 ## Автоматическая сборка и публикация в GitHub Actions
 
-Workflow `.github/workflows/desktop-release.yml` параллельно собирает пакеты для всех 5 платформ, пересобирает расширения браузеров (`python3 scripts/extension.py`), формирует единый `SHA256SUMS` и публикует релиз при пуше тега `v*` (например, `v2.0.0`) или ручном запуске `workflow_dispatch`.
+Workflow `.github/workflows/desktop-release.yml` параллельно собирает пакеты для всех 5 платформ, пересобирает расширения браузеров (`python3 scripts/extension.py`), формирует единый `SHA256SUMS` и публикует релиз при пуше тега `v*` (например, `v2.1.0`) или ручном запуске `workflow_dispatch`.

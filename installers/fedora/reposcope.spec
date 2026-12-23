@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           reposcope
-Version:        2.0.0
+Version:        2.1.0
 Release:        1%{?dist}
 Summary:        GitHub Repository Analyzer desktop application
 
@@ -50,6 +50,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 
 %postun
+if [ "$1" -eq 0 ]; then
+    find %{_datadir}/%{name} -type d -name "__pycache__" -exec rm -rf {} + 2>/dev/null || :
+fi
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database -q %{_datadir}/applications || :
 fi
@@ -66,5 +69,8 @@ fi
 %{_datadir}/icons/hicolor/128x128/apps/reposcope.png
 
 %changelog
+* Wed Dec 23 2026 RepoScope <reposcope@users.noreply.github.com> - 2.1.0-1
+- Update RepoScope desktop release to 2.1.0 and clean bytecode on uninstall.
+
 * Sat Dec 19 2026 RepoScope <reposcope@users.noreply.github.com> - 2.0.0-1
 - Initial native Fedora RPM release of RepoScope 2.0.0.

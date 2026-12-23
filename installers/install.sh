@@ -94,7 +94,8 @@ detect_platform() {
     id_like="${ID_LIKE:-}"
   fi
 
-  local combined=" ${id,,} ${id_like,,} "
+  local combined
+  combined=" $(printf '%s %s' "$id" "$id_like" | tr '[:upper:]' '[:lower:]') "
   case "$combined" in
     *" arch "*|*" cachyos "*|*" manjaro "*|*" endeavouros "*|*" garuda "*|*" arcolinux "*)
       echo "arch"
@@ -159,17 +160,19 @@ verify_checksum() {
   local expected actual
   expected="$(awk -v name="$artifact_name" '
     {
-      file = $2
-      sub(/^\*/, "", file)
-      sub(/^.*\//, "", file)
-      if (file == name) {
+      sub(/\r$/, "")
+      if ($1 !~ /^[0-9a-fA-F]{64}$/) next
+      line = $0
+      sub(/^[^[:space:]]+[[:space:]]+\*?/, "", line)
+      sub(/^.*\//, "", line)
+      if (line == name) {
         print tolower($1)
         exit
       }
     }
   ' "$sums_file")"
 
-  if [[ -z "$expected" ]]; then
+  if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
     echo "Error: checksum for '$artifact_name' not found in SHA256SUMS." >&2
     exit 1
   fi
@@ -202,7 +205,7 @@ PLATFORM="$(detect_platform)"
 case "$PLATFORM" in
   arch)
     ARTIFACT="RepoScope-Arch-any.pkg.tar.zst"
-    INSTALL_DESC="sudo pacman -U --needed <file>"
+    INSTALL_DESC="sudo pacman -U --needed --noconfirm <file>"
     ;;
   debian)
     ARTIFACT="RepoScope-Debian-Ubuntu-amd64.deb"
