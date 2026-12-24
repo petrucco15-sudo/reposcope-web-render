@@ -42,7 +42,7 @@ let activeAi = 0;
 const AI_CACHE_LIMIT = 128;
 const AI_CACHE_TTL_MS = 3_600_000;
 const AI_CACHE_TTL_SECONDS = 3600;
-const AI_SHARED_CACHE_TIMEOUT_MS = 800;
+const AI_SHARED_CACHE_TIMEOUT_MS = 350;
 const AI_SHARED_CACHE_PREFIX = "rs:ai:v1:";
 
 const sharedCacheClients = new Map();
@@ -381,7 +381,8 @@ async function modelAnswer(choice, source, question, context, state, pool, addre
         body: JSON.stringify({
           model,
           max_tokens: maxTokens,
-          ...(provider === "Cloudflare" ? { temperature: 0.1, chat_template_kwargs: { enable_thinking: false } } : {}),
+          temperature: 0.1,
+          ...(provider === "Cloudflare" ? { chat_template_kwargs: { enable_thinking: false } } : {}),
           ...(id === "deep" ? { reasoning_effort: "low" } : {}),
           ...(id === "architecture" ? { reasoning_effort: "low", reasoning_format: "hidden" } : {}),
           messages: [

@@ -125,13 +125,13 @@ test("guest blob failures do not use server credentials or fallback",async t=>{
   assert.equal(opts.headers.Authorization,undefined);
   assert.equal(opts.credentials,"omit");
 });
-test("source sampling keeps line ranges, skips long prologue and limits file reads",async t=>{
+test("source sampling keeps line ranges, skips long prologue and limits file reads to 12",async t=>{
   const raw="// licence\n".repeat(150)+"function run() {\n  return true;\n}";
   const mock=t.mock.method(globalThis,"fetch",async()=>Response.json({encoding:"base64",content:btoa(raw)}));
-  const sourceFiles=Array.from({length:8},(_,i)=>({path:"src/"+i+".js",sha:String(i).repeat(40)}));
+  const sourceFiles=Array.from({length:16},(_,i)=>({path:"src/"+i+".js",sha:i.toString(16).repeat(40).slice(0,40)}));
   const data=await codeContext({repository:{private:false,full_name:"org/demo"},sourceFiles},new AbortController().signal);
-  assert.equal(mock.mock.callCount(),5);
-  assert.equal(data.snippets.length,5);
+  assert.equal(mock.mock.callCount(),12);
+  assert.equal(data.snippets.length,12);
   assert.equal(data.snippets[0].startLine,151);
   assert.equal(data.snippets[0].endLine,153);
   assert.match(data.snippets[0].text,/return true/);

@@ -224,7 +224,7 @@ const EVIDENCE_STOPWORDS = new Set([
 export function sourceEvidence(question, snippets) {
   if (!Array.isArray(snippets) || !/точн|значени|массив|констант|дослов|цитат|exact|value|literal|array/i.test(question)) return [];
   const evidence = [];
-  for (const file of snippets.slice(0, 5)) {
+  for (const file of snippets.slice(0, 12)) {
     if (typeof file?.text !== "string" || typeof file.path !== "string" || !/^[\w./-]{1,200}$/.test(file.path)) continue;
     const start = Number.isSafeInteger(file.startLine) && file.startLine > 0 ? file.startLine : 1;
     const lines = file.text.split(/\r?\n/);

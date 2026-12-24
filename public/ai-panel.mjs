@@ -205,6 +205,7 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
   const reviewCache = new Map();
   const chatCache = new Map();
   const codeSamples = new WeakMap();
+  const inFlightSources = new WeakMap();
   const turns = [];
   const chatTranscript = [];
   let chatRequest = null;
@@ -327,7 +328,7 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
 
   function modelInfo() {
     const selected = aiModels.find(m => m.id === modelSelect.value);
-    const extra = selected?.code ? " Для разбора отправятся до 24 путей и фрагменты до пяти публичных файлов. Код не запускается." : "";
+    const extra = selected?.code ? " Для разбора отправятся до 40 путей и фрагменты до 12 публичных файлов. Код не запускается." : "";
     element("ai-data").textContent = (selected?.provider ?? "Провайдер") + " получит вопрос, метрики и начало публичного README." + extra;
     return selected;
   }
@@ -461,7 +462,7 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     chatOpen.title = valid ? "Открыть чат по " + report.repository.full_name : "Открыть чат с ИИ";
     element("chat-hint").textContent = !valid ? "Сначала проанализируйте публичный репозиторий. Затем здесь можно будет задавать вопросы о коде." :
       !ready ? "Нет доступных моделей. Проверьте подключения и лимиты." :
-      "Модель получит метрики, начало README, фрагменты до пяти публичных файлов и до трёх последних пар сообщений. Не отправляйте секреты.";
+      "Модель получит метрики, начало README, фрагменты до 12 публичных файлов и до двух последних пар сообщений. Не отправляйте секреты.";
     element("chat-form").hidden = element("chat-settings").hidden = !ready;
     element("chat-start").hidden = !!valid;
     element("chat-dock").hidden = !chat.hidden || privateToggle.checked || location.protocol === "file:";
@@ -536,13 +537,58 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     }
   }
 
+  function fetchSourcesDedup(report, signal) {
+    if (codeSamples.has(report)) return Promise.resolve(codeSamples.get(report));
+    const existing = inFlightSources.get(report);
+    if (existing) {
+      if (!signal) return existing;
+      return new Promise((resolve, reject) => {
+        if (signal.aborted) return reject(signal.reason || Object.assign(new Error("Aborted"), { name: "AbortError" }));
+        const onAbort = () => reject(signal.reason || Object.assign(new Error("Aborted"), { name: "AbortError" }));
+        signal.addEventListener("abort", onAbort, { once: true });
+        existing.then(
+          val => { signal.removeEventListener("abort", onAbort); resolve(val); },
+          err => { signal.removeEventListener("abort", onAbort); reject(err); }
+        );
+      });
+    }
+    const fetchCtrl = new AbortController();
+    const promise = (getAccount()?.login
+      ? authRequest("code", report.repository.full_name, fetchCtrl.signal)
+      : codeContext(report, fetchCtrl.signal))
+      .then(result => {
+        if (result?.snippets?.length) codeSamples.set(report, result);
+        return result;
+      })
+      .finally(() => {
+        if (inFlightSources.get(report) === promise) inFlightSources.delete(report);
+      });
+    inFlightSources.set(report, promise);
+    if (!signal) return promise;
+    return new Promise((resolve, reject) => {
+      if (signal.aborted) {
+        fetchCtrl.abort(signal.reason);
+        return reject(signal.reason || Object.assign(new Error("Aborted"), { name: "AbortError" }));
+      }
+      const onAbort = () => reject(signal.reason || Object.assign(new Error("Aborted"), { name: "AbortError" }));
+      signal.addEventListener("abort", onAbort, { once: true });
+      promise.then(
+        val => { signal.removeEventListener("abort", onAbort); resolve(val); },
+        err => { signal.removeEventListener("abort", onAbort); reject(err); }
+      );
+    });
+  }
+
+  function prefetchSources(report) {
+    if (!report || report.privateMode || !report.sourceFiles?.length) return;
+    if (!aiModels.some(m => m.code) || codeSamples.has(report) || inFlightSources.has(report)) return;
+    void fetchSourcesDedup(report, null).catch(() => {});
+  }
+
   async function sourceFor(report, selected, controller) {
     let source = {};
     if (selected?.code && report.sourceFiles?.length) {
-      source = codeSamples.get(report) ?? (getAccount()?.login
-        ? await authRequest("code", report.repository.full_name, controller.signal)
-        : await codeContext(report, controller.signal));
-      if (source.snippets?.length) codeSamples.set(report, source);
+      source = codeSamples.get(report) ?? await fetchSourcesDedup(report, controller.signal);
     }
     controller.signal.throwIfAborted();
     return source;
@@ -694,6 +740,7 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     if (!report || report.privateMode) return;
     toggleChat(false, false);
     review.showModal();
+    prefetchSources(report);
   });
   element("ai-close").addEventListener("click", () => review.close());
   review.addEventListener("click", event => {
@@ -790,7 +837,11 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     }
   }
 
-  chatOpen.addEventListener("click", () => { syncChat(); toggleChat(true); });
+  chatOpen.addEventListener("click", () => {
+    syncChat();
+    toggleChat(true);
+    prefetchSources(getCurrentReport());
+  });
   element("chat-close").addEventListener("click", () => toggleChat(false));
   element("chat-start").addEventListener("click", () => { toggleChat(false, false); inputEl.focus(); });
   element("chat-clear").addEventListener("click", () => { clearChat(); chatInput.focus(); });

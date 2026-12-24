@@ -976,11 +976,35 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
       if (/(^|\/)(main|app|server|worker|lib|index)\./i.test(path)) return 0;
       return /(^|\/)(src|lib|app|server|core|services)\//i.test(path) ? 1 : 3;
     };
-    report.sourceFiles = tree.body.tree.filter(f => f.type === "blob" && f.size > 0 && f.size < 100000 &&
+    const sortedCandidates = tree.body.tree.filter(f => f.type === "blob" && f.size > 0 && f.size < 100000 &&
       /^[0-9a-f]{40}$/.test(f.sha) && f.path.length < 110 &&
       (isCode(f.path) || isManifest(f.path)) && !isExcluded(f.path))
-      .sort((a,b)=>priority(a.path)-priority(b.path) || a.path.length-b.path.length)
-      .slice(0,24).map(({path,sha})=>({path,sha}));
+      .sort((a,b)=>priority(a.path)-priority(b.path) || a.path.length-b.path.length);
+    // Diversify across directories within each priority tier so strict priority order holds
+    // while covering multiple modules instead of one crowded folder.
+    const diversified = [];
+    for (let tier = 0; tier <= 4 && diversified.length < 40; tier++) {
+      const bucket = sortedCandidates.filter(item => priority(item.path) === tier);
+      if (tier === 0 || tier === 2 || bucket.length <= 2) {
+        diversified.push(...bucket);
+        continue;
+      }
+      const seenDirs = new Map();
+      const deferred = [];
+      for (const item of bucket) {
+        const slash = item.path.lastIndexOf("/");
+        const dir = slash === -1 ? "" : item.path.slice(0, slash);
+        const count = seenDirs.get(dir) || 0;
+        if (!dir || count < 2) {
+          seenDirs.set(dir, count + 1);
+          diversified.push(item);
+        } else {
+          deferred.push(item);
+        }
+      }
+      diversified.push(...deferred);
+    }
+    report.sourceFiles = diversified.slice(0, 40).map(({path,sha})=>({path,sha}));
   }
   report.score = healthScore(report);
   return report;
@@ -990,29 +1014,47 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
 export async function codeContext(report, signal, token) {
   if (report.privateMode || report.repository.private !== false) return {};
   const files = report.sourceFiles ?? [];
-  const selected=files.slice(0,5);
-  const budget=Math.floor(11000/Math.max(1,selected.length));
-  const encoder=new TextEncoder();
-  const samples = await Promise.all(selected.map(async ({path,sha}) => {
+  const selected = files.slice(0, 12);
+  const totalBudget = 18500;
+  const encoder = new TextEncoder();
+  const rawEntries = await Promise.all(selected.map(async ({path,sha}) => {
+    const guard = githubSignal(signal, 6000);
     try {
-      const {body} = await github("/repos/" + report.repository.full_name + "/git/blobs/" + sha, signal, token);
-      const raw=decodeReadme(body);
-      if (!raw.trim() || raw.includes("\0")) return;
-      const lines=raw.split(/\r?\n/);
-      // Skip long import and licence prologues when they would crowd out implementation.
-      const definition=lines.findIndex(line=>/^\s*(?:(?:export|default|public|private|static|async|pub)\s+)*(?:def|function|class|fn|func|impl|struct|interface|enum|trait|const|let|var)\s+\w/.test(line));
-      const start=definition>8 && encoder.encode(lines.slice(0,definition).join("\n")).length>budget/3 ? definition : 0;
-      const excerpt=[];
-      let bytes=0;
-      for (const line of lines.slice(start,start+200)) {
-        bytes+=encoder.encode(JSON.stringify(line)).length;
-        if (bytes>budget) break;
-        excerpt.push(line);
-      }
-      const text=excerpt.join("\n");
-      if (text.trim()) return {path,startLine:start+1,endLine:start+excerpt.length,partial:excerpt.length<lines.length,text};
-    } catch { /* Missing blobs do not invalidate the metrics. */ }
+      const {body} = await github("/repos/" + report.repository.full_name + "/git/blobs/" + sha, guard.signal, token);
+      const raw = decodeReadme(body);
+      if (!raw.trim() || raw.includes("\0")) return null;
+      return { path, raw, size: encoder.encode(raw).length };
+    } catch { /* Missing or slow blobs do not stall or invalidate the batch. */ return null; }
+    finally { guard.cleanup(); }
   }));
   signal.throwIfAborted();
-  return {files:files.map(f=>f.path),snippets:samples.filter(Boolean)};
+  const valid = rawEntries.filter(Boolean);
+  // Redistribute unused bytes from short files to larger core files dynamically.
+  const budgets = new Map();
+  let remainingBudget = totalBudget;
+  const bySize = [...valid].sort((a, b) => a.size - b.size);
+  bySize.forEach((entry, idx) => {
+    const share = Math.max(400, Math.floor(remainingBudget / (bySize.length - idx)));
+    const alloc = Math.min(entry.size + 64, share);
+    budgets.set(entry.path, share);
+    remainingBudget = Math.max(0, remainingBudget - alloc);
+  });
+  const samples = [];
+  for (const { path, raw } of valid) {
+    const budget = budgets.get(path) ?? 1400;
+    const lines = raw.split(/\r?\n/);
+    // Skip long import and licence prologues when they would crowd out implementation.
+    const definition = lines.findIndex(line=>/^\s*(?:(?:export|default|public|private|static|async|pub)\s+)*(?:def|function|class|fn|func|impl|struct|interface|enum|trait|const|let|var)\s+\w/.test(line));
+    const start = definition > 8 && encoder.encode(lines.slice(0,definition).join("\n")).length > budget / 3 ? definition : 0;
+    const excerpt = [];
+    let bytes = 0;
+    for (const line of lines.slice(start, start + 180)) {
+      bytes += encoder.encode(JSON.stringify(line)).length;
+      if (bytes > budget) break;
+      excerpt.push(line);
+    }
+    const text = excerpt.join("\n");
+    if (text.trim()) samples.push({path,startLine:start+1,endLine:start+excerpt.length,partial:excerpt.length<lines.length,text});
+  }
+  return {files:files.map(f=>f.path),snippets:samples};
 }

@@ -8,7 +8,7 @@ const HANDOFF_TTL_SEC = 120;
 const PAIRING_TTL_SEC = 300;
 const SESSION_CACHE_TTL_MS = 60_000;
 const MAX_PUBLIC_CACHE_PER_SESSION = 8;
-const MAX_BLOB_CACHE_ENTRIES = 128;
+const MAX_BLOB_CACHE_ENTRIES = 256;
 const MAX_CACHED_BLOB_CHARS = 100_000;
 const BLOB_SHA_RE = /^[0-9a-f]{40}$/;
 const PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -442,34 +442,50 @@ export function createLogin(env) {
     }
     const repository = await api("/repos/" + target.owner + "/" + target.repo, token, signal);
     requirePublicRepo(repository, target);
-    const selected = files.slice(0, 5);
-    const budget = Math.floor(11000 / Math.max(1, selected.length));
+    const selected = files.slice(0, 12);
+    const totalBudget = 18500;
     const encoder = new TextEncoder();
-    const samples = await Promise.all(selected.map(async ({ path: filePath, sha }) => {
+    const rawEntries = await Promise.all(selected.map(async ({ path: filePath, sha }) => {
       try {
         let raw = blobLruGet(sha);
         if (raw === null) {
-          const body = await api("/repos/" + repository.full_name + "/git/blobs/" + sha, token, signal);
+          const blobSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000);
+          const body = await api("/repos/" + repository.full_name + "/git/blobs/" + sha, token, blobSignal);
           raw = decodeBase64Content(body);
           blobLruSet(sha, raw);
         }
-        if (!raw.trim() || raw.includes("\0")) return;
-        const lines = raw.split(/\r?\n/);
-        const definition = lines.findIndex(line => /^\s*(?:(?:export|default|public|private|static|async|pub)\s+)*(?:def|function|class|fn|func|impl|struct|interface|enum|trait|const|let|var)\s+\w/.test(line));
-        const start = definition > 8 && encoder.encode(lines.slice(0, definition).join("\n")).length > budget / 3 ? definition : 0;
-        const excerpt = [];
-        let bytes = 0;
-        for (const line of lines.slice(start, start + 200)) {
-          bytes += encoder.encode(JSON.stringify(line)).length;
-          if (bytes > budget) break;
-          excerpt.push(line);
-        }
-        const text = excerpt.join("\n");
-        if (text.trim()) return { path: filePath, startLine: start + 1, endLine: start + excerpt.length, partial: excerpt.length < lines.length, text };
-      } catch { /* Missing blobs do not invalidate the metrics. */ }
+        if (!raw.trim() || raw.includes("\0")) return null;
+        return { path: filePath, raw, size: encoder.encode(raw).length };
+      } catch { /* Missing or slow blobs do not invalidate the batch. */ return null; }
     }));
     signal?.throwIfAborted?.();
-    return { files: files.map(f => f.path), snippets: samples.filter(Boolean) };
+    const valid = rawEntries.filter(Boolean);
+    const budgets = new Map();
+    let remainingBudget = totalBudget;
+    const bySize = [...valid].sort((a, b) => a.size - b.size);
+    bySize.forEach((entry, idx) => {
+      const share = Math.max(400, Math.floor(remainingBudget / (bySize.length - idx)));
+      const alloc = Math.min(entry.size + 64, share);
+      budgets.set(entry.path, share);
+      remainingBudget = Math.max(0, remainingBudget - alloc);
+    });
+    const samples = [];
+    for (const { path: filePath, raw } of valid) {
+      const budget = budgets.get(filePath) ?? 1400;
+      const lines = raw.split(/\r?\n/);
+      const definition = lines.findIndex(line => /^\s*(?:(?:export|default|public|private|static|async|pub)\s+)*(?:def|function|class|fn|func|impl|struct|interface|enum|trait|const|let|var)\s+\w/.test(line));
+      const start = definition > 8 && encoder.encode(lines.slice(0, definition).join("\n")).length > budget / 3 ? definition : 0;
+      const excerpt = [];
+      let bytes = 0;
+      for (const line of lines.slice(start, start + 180)) {
+        bytes += encoder.encode(JSON.stringify(line)).length;
+        if (bytes > budget) break;
+        excerpt.push(line);
+      }
+      const text = excerpt.join("\n");
+      if (text.trim()) samples.push({ path: filePath, startLine: start + 1, endLine: start + excerpt.length, partial: excerpt.length < lines.length, text });
+    }
+    return { files: files.map(f => f.path), snippets: samples };
   }
 
   const getRoutes = new Set(["/auth/session", "/auth/github", "/auth/github/callback", "/auth/desktop/connect"]);
