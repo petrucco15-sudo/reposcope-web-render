@@ -133,7 +133,7 @@ jobs:
           }
 
       - name: Upload Windows installer artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-windows
           path: release-assets/RepoScope-Setup-Windows-x64.exe
@@ -172,7 +172,7 @@ jobs:
           dpkg-deb --contents release-assets/RepoScope-Debian-Ubuntu-amd64.deb
 
       - name: Upload Debian artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-debian
           path: release-assets/RepoScope-Debian-Ubuntu-amd64.deb
@@ -215,7 +215,7 @@ jobs:
           tar --zstd -tf release-assets/RepoScope-Arch-any.pkg.tar.zst
 
       - name: Upload Arch artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-arch
           path: release-assets/RepoScope-Arch-any.pkg.tar.zst
@@ -255,7 +255,7 @@ jobs:
           rpm -qpl release-assets/RepoScope-Fedora-noarch.rpm
 
       - name: Upload Fedora artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-fedora
           path: release-assets/RepoScope-Fedora-noarch.rpm
@@ -414,7 +414,7 @@ jobs:
           fi
 
       - name: Upload macOS artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-macos
           path: release-assets/RepoScope-macOS.dmg
@@ -472,7 +472,7 @@ jobs:
           sha256sum -c SHA256SUMS
 
       - name: Upload combined release bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: reposcope-release-bundle
           path: release-staging/*
