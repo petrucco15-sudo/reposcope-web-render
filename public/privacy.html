@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Политика конфиденциальности, условия использования, обоснование прав расширения v0.3.0 и архитектура безопасности RepoScope.">
+  <meta name="theme-color" content="#010409">
+  <title>Конфиденциальность и условия использования — RepoScope</title>
+  <link rel="canonical" href="__SITE_ROOT__privacy">
+  <link rel="icon" href="/brand.svg">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/theme-light.css">
+  <link rel="stylesheet" href="/animations.css">
+  <link rel="stylesheet" href="/extras.css">
+  <script type="module" src="/home.mjs"></script>
+</head>
+<body>
+  <div id="page-scroll"><div id="top"></div>
+  <!-- masthead -->
+  <main class="shell">
+    <section id="analysis" class="intro" aria-labelledby="privacy-heading">
+      <div class="intro-copy">
+        <div class="intro-meta" aria-label="Метаданные документа">
+          <span class="meta-code">v2.2.0</span>
+          <span class="gh-pill gh-pill-ok">Zero Ads · Zero Trackers</span>
+          <span>Web · Desktop · Extension v0.3.0</span>
+          <span>Актуально на декабрь 2026</span>
+        </div>
+        <h1 id="privacy-heading">Конфиденциальность, условия использования и безопасность</h1>
+        <p class="lead">Прозрачное описание того, какие данные обрабатывает RepoScope на сайте, в настольном приложении и в браузерном расширении v0.3.0, как защищена авторизация GitHub и почему сервис не продаёт и не отслеживает ваши данные.</p>
+        <div class="hero-actions">
+          <a class="open-tool" href="/analyzer">Открыть анализатор<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+          <a class="hero-secondary" href="#privacy-policy">Политика</a>
+          <a class="hero-secondary" href="#extension-permissions">Права расширения</a>
+          <a class="hero-secondary" href="#terms-of-use">Условия</a>
+          <a class="hero-secondary" href="#english-summary">English Summary</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="product questions" id="privacy-policy" aria-labelledby="privacy-policy-title">
+      <div class="product-copy">
+        <h2 id="privacy-policy-title">Политика конфиденциальности</h2>
+        <p class="muted">RepoScope спроектирован по принципу минимизации данных: публичные запросы выполняются напрямую из браузера, а локальные настройки остаются на вашем устройстве.</p>
+        <p class="muted">Мы не размещаем рекламу, не подключаем сторонние рекламные или поведенческие трекеры и никогда не продаём данные пользователей.</p>
+      </div>
+      <div class="product-main report-main">
+        <article class="panel" id="site-processing">
+          <h3>Что обрабатывается на сайте</h3>
+          <p>При проверке публичных репозиториев без входа запросы к <code>api.github.com</code> выполняются напрямую из вашего браузера — сервер RepoScope не получает и не логирует адреса просматриваемых публичных проектов.</p>
+          <p>История проверок (до 50 сводок), избранное, сравнение проектов, выбранная тема оформления и пользовательские критерии оценки (Custom Criteria) сохраняются исключительно локально в <code>localStorage</code> вашего браузера. Полные тексты README и токены доступа в историю не записываются; все локальные записи можно удалить одной кнопкой в интерфейсе.</p>
+        </article>
+
+        <article class="panel" id="github-auth-sync">
+          <h3>Авторизация GitHub и кросс-синхронизация</h3>
+          <p>Добровольный вход через GitHub App повышает лимит GitHub API и позволяет синхронизировать сессию между сайтом, настольным приложением и расширением.</p>
+          <ul class="data-list">
+            <li><span>Сессия в браузере</span><span>AES-256-GCM HttpOnly cookie (1 год)</span></li>
+            <li><span>Обновление токена</span><span>Автоматический refresh_token</span></li>
+            <li><span>Настольное приложение</span><span>Локальный файл с правами 0600</span></li>
+            <li><span>Браузерное расширение</span><span>Локальное storage.local</span></li>
+            <li><span>Выход из аккаунта</span><span>Мгновенный отзыв и очистка</span></li>
+          </ul>
+          <p>Cookie сессии шифруется алгоритмом <code>AES-256-GCM</code> с флагами <code>HttpOnly</code>, <code>Secure</code> и <code>SameSite=Lax</code> сроком до 1 года с автоматическим обновлением краткоживущих токенов через <code>refresh_token</code>. При выходе из аккаунта сессия немедленно отзывается (в том числе через серверный список отзыва в Valkey), cookie удаляется, а локальные копии в приложении и расширении очищаются. Доступ GitHub App также можно в любой момент отозвать в настройках вашего аккаунта GitHub.</p>
+        </article>
+
+        <article class="panel" id="private-repositories">
+          <h3>Приватные репозитории</h3>
+          <p>Анализ закрытого репозитория возможен только после явного включения режима «Приватный репозиторий» и выбора конкретных репозиториев в настройках установки GitHub App (только права на чтение: <code>Metadata</code>, <code>Contents</code>, <code>Actions</code>, <code>Issues</code>, <code>Pull requests</code>).</p>
+          <ul class="data-list">
+            <li><span>Локальная история браузера</span><span>Исключено (не сохраняется)</span></li>
+            <li><span>Серверное кэширование и индексация</span><span>Запрещено (Cache-Control: no-store)</span></li>
+            <li><span>Отправка в ИИ-модели и чат</span><span>Полностью отключено</span></li>
+          </ul>
+          <p>Отчёт по приватному проекту существует только в оперативной памяти текущей вкладки браузера до её закрытия или обновления и никогда не передаётся внешним ИИ-провайдерам.</p>
+        </article>
+
+        <article class="panel" id="ai-code-review">
+          <h3>ИИ-разбор кода и фильтрация секретов</h3>
+          <p>Разбор кода и чат с ИИ работают исключительно для публичных репозиториев. Перед отправкой метрик, начала README и фрагментов до 5 исходных файлов в выбранного провайдера (общий бесплатный пул Cloudflare Workers AI либо подключённый пользователем OpenRouter, Cloudflare или CLODEX) сервер автоматически прогоняет текст через фильтр секретов — обнаруженные токены, API-ключи, пароли и приватные ключи вырезаются до передачи во внешний API.</p>
+          <p>Личные API-ключи пользователей не записываются в базу данных и не сохраняются на диск: они держатся только в оперативной памяти процесса до отключения, выхода, истечения сессии или перезапуска сервера. Для защиты от злоупотреблений общей квотой используются обезличенные суточные HMAC-метки сетевых префиксов с автоматическим TTL-удалением в Valkey.</p>
+        </article>
+
+        <article class="panel" id="no-tracking">
+          <h3>Отсутствие рекламы, трекеров и продажи данных</h3>
+          <p>RepoScope не содержит рекламных сетей, сторонних пикселей, систем аналитики поведения, продажи или передачи пользовательских данных брокерам и третьим лицам. Сетевые обращения происходят строго в рамках запрошенных пользователем функций.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="product questions" id="extension-permissions" aria-labelledby="extension-permissions-title">
+      <div class="product-copy">
+        <h2 id="extension-permissions-title">Браузерное расширение v0.3.0</h2>
+        <p class="muted">Расширение для Chrome, Edge, Firefox и Opera работает строго по клику на значок, не собирает историю просмотров и не выполняет фонового отслеживания вкладок.</p>
+        <p class="muted">Исходный код открыт, а сборки для магазинов воспроизводимы и проверяются по контрольным суммам <code>SHA256SUMS</code>.</p>
+      </div>
+      <div class="product-main report-main">
+        <table class="comparison">
+          <caption>Обоснование прав манифеста расширения <span>RepoScope Extension v0.3.0</span></caption>
+          <thead>
+            <tr>
+              <th scope="col">Разрешение / Host</th>
+              <th scope="col">Назначение и ограничения</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row"><code>activeTab</code></th>
+              <td>Чтение пути <code>owner/repo</code> активной вкладки GitHub исключительно в момент клика пользователя по значку расширения. Доступа к остальным вкладкам и фонового чтения URL нет.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>storage</code></th>
+              <td>Локальное сохранение синхронизированной сессии GitHub и параметров отображения в <code>storage.local</code> внутри профиля браузера.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>https://api.github.com/*</code></th>
+              <td>Загрузка открытых метрик репозитория, коммитов, релизов и статусов GitHub Actions напрямую из официального GitHub REST API.</td>
+            </tr>
+            <tr>
+              <th scope="row"><code>https://reposcope-5z6p.onrender.com/*</code></th>
+              <td>Синхронизация статуса входа GitHub App и получение токена сессии с официального сервера RepoScope без передачи URL или содержимого открытых вкладок.</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="product questions" id="terms-of-use" aria-labelledby="terms-of-use-title">
+      <div class="product-copy">
+        <h2 id="terms-of-use-title">Условия использования</h2>
+        <p class="muted">Открытый исходный код под лицензией MIT и понятные правила работы с внешними API.</p>
+      </div>
+      <div class="product-main report-main">
+        <article class="panel" id="license-and-warranty">
+          <h3>Лицензия MIT и предоставление «как есть»</h3>
+          <p>Исходный код RepoScope распространяется под свободной лицензией <a href="https://github.com/petrucco15-sudo/reposcope-web-render/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>. Веб-сервис, настольное приложение, CLI, GitHub Action и браузерное расширение предоставляются по принципу «как есть» (<em>as-is</em>), без каких-либо явных или подразумеваемых гарантий пригодности для конкретной цели или бесперебойной доступности.</p>
+          <p>Оценка Health Score, инженерные сигналы, bus factor и ИИ-разбор носят исключительно справочный характер. RepoScope не запускает анализируемый код и не заменяет полноценный аудит безопасности, лицензионную проверку или тестирование зависимостей в вашей среде.</p>
+        </article>
+
+        <article class="panel" id="github-api-rules">
+          <h3>Соблюдение лимитов и правил GitHub API</h3>
+          <p>Используя RepoScope, вы обязуетесь соблюдать <a href="https://docs.github.com/en/site-policy/github-terms/github-terms-of-service" target="_blank" rel="noopener noreferrer">Условия использования GitHub</a>, политику допустимого использования (Acceptable Use Policies) и лимиты запросов GitHub REST API. Автоматизированный обход квот, попытки перегрузки сервера, передача чужих приватных ключей или намеренная отправка конфиденциальных данных в публичный ИИ-разбор запрещены.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="product questions" id="security-contact" aria-labelledby="security-contact-title">
+      <div class="product-copy">
+        <h2 id="security-contact-title">Безопасность и контакты</h2>
+        <p class="muted">Защита на уровне браузерных заголовков, шифрования сессий и ответственного раскрытия уязвимостей.</p>
+      </div>
+      <div class="product-main report-main">
+        <article class="panel" id="security-architecture">
+          <h3>Меры защиты</h3>
+          <ul class="data-list">
+            <li><span>Content-Security-Policy</span><span>Строгий CSP, 0 inline-скриптов/стилей</span></li>
+            <li><span>Защитные заголовки</span><span>X-Frame-Options: DENY · no-referrer</span></li>
+            <li><span>Изоляция приватных репо</span><span>Без истории, кэша и ИИ</span></li>
+            <li><span>Целостность сборок</span><span>SHA256SUMS на GitHub Releases</span></li>
+          </ul>
+          <p>Все страницы RepoScope отдаются со строгой политикой Content-Security-Policy (<code>frame-ancestors 'none'</code>, без встроенных скриптов и стилей), заголовками <code>X-Content-Type-Options: nosniff</code>, <code>Referrer-Policy: no-referrer</code>, <code>Cross-Origin-Resource-Policy: same-origin</code> и <code>Permissions-Policy</code>. Подробное описание модели угроз и поддерживаемых версий опубликовано в файле <a href="https://github.com/petrucco15-sudo/reposcope-web-render/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>.</p>
+        </article>
+
+        <article class="panel" id="contacts">
+          <h3>Связь и сообщения об уязвимостях</h3>
+          <p>Если вы обнаружили уязвимость безопасности, не публикуйте её в открытых обсуждениях — используйте приватный канал <a href="https://github.com/petrucco15-sudo/reposcope-web-render/security" target="_blank" rel="noopener noreferrer">GitHub Security Advisories</a>.</p>
+          <p>По вопросам конфиденциальности, отзывов прав, ошибок или предложений по улучшению откройте обращение в <a href="https://github.com/petrucco15-sudo/reposcope-web-render/issues" target="_blank" rel="noopener noreferrer">GitHub Issues</a>.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="product questions" id="english-summary" aria-labelledby="english-summary-title">
+      <div class="product-copy">
+        <h2 id="english-summary-title">English Summary</h2>
+        <p class="muted">Concise compliance overview for Chrome Web Store, Firefox AMO, Opera Add-ons, and GitHub App reviewers.</p>
+      </div>
+      <div class="product-main report-main">
+        <article class="panel" id="english-compliance" lang="en">
+          <h3>RepoScope Privacy &amp; Terms Summary</h3>
+          <p><strong>Public web usage:</strong> Unauthenticated public repository checks run directly from the user's browser to <code>https://api.github.com</code>. Report history (up to 50 summaries), favorites, theme preference, and custom scoring criteria are stored strictly locally in browser <code>localStorage</code>.</p>
+          <p><strong>GitHub App authentication &amp; cross-surface sync:</strong> Optional GitHub sign-in uses an <code>AES-256-GCM</code> encrypted, <code>HttpOnly</code>, <code>Secure</code>, <code>SameSite=Lax</code> cookie (valid up to 1 year with automatic <code>refresh_token</code> rotation). Desktop apps store session tokens locally with <code>0600</code> file permissions; browser extensions use <code>storage.local</code>. Signing out immediately revokes the session (including server-side Valkey revocation) and clears local tokens.</p>
+          <p><strong>Private repositories:</strong> Accessed only when explicitly enabled by the user for repositories granted in the GitHub App installation (read-only scopes). Private reports are never stored in browser history, never cached or indexed, and never sent to AI providers.</p>
+          <p><strong>Browser extension (v0.3.0) permissions:</strong> <code>activeTab</code> reads <code>owner/repo</code> from the active GitHub tab strictly on user click (zero background tracking); <code>storage</code> persists synced auth state in <code>storage.local</code>; <code>https://api.github.com/*</code> fetches public repository metrics directly from GitHub; <code>https://reposcope-5z6p.onrender.com/*</code> syncs GitHub sign-in state without transmitting visited tab URLs.</p>
+          <p><strong>AI code review:</strong> Public repositories only. Automated secret scanning redacts tokens, API keys, and passwords before calling an AI provider. Personal API keys are kept strictly in process memory for the active session and are never stored in any database.</p>
+          <p><strong>Zero tracking &amp; MIT terms:</strong> RepoScope contains no ads, no third-party trackers, and never sells or shares user data. Software is provided under the <a href="https://github.com/petrucco15-sudo/reposcope-web-render/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a> on an "as-is" basis, subject to GitHub API terms. Security reports: <a href="https://github.com/petrucco15-sudo/reposcope-web-render/security" target="_blank" rel="noopener noreferrer">GitHub Security Advisories</a> · <a href="https://github.com/petrucco15-sudo/reposcope-web-render/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">SECURITY.md</a>.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+  <footer class="shell footer"><span>RepoScope · MIT License · <a href="/">Главная</a> · <a href="/analyzer">Анализатор</a></span><a href="#top">Наверх ↑</a></footer>
+  </div>
+</body>
+</html>

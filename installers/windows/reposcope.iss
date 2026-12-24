@@ -1,10 +1,10 @@
 ; RepoScope Windows Installer (Inno Setup 6)
 ; Build example:
 ;   pyinstaller --noconfirm installers\windows\reposcope.spec
-;   iscc /DAppVersion=2.1.0 /DDistDir=..\..\dist\RepoScope /DOutputDir=..\..\release-assets installers\windows\reposcope.iss
+;   iscc /DAppVersion=2.2.0 /DDistDir=..\..\dist\RepoScope /DOutputDir=..\..\release-assets installers\windows\reposcope.iss
 
 #ifndef AppVersion
-  #define AppVersion "2.1.0"
+  #define AppVersion "2.2.0"
 #endif
 
 #ifndef DistDir

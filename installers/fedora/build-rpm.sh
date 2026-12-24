@@ -6,7 +6,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 DESKTOP_DIR="$REPO_ROOT/desktop"
 LINUX_DIR="$REPO_ROOT/installers/linux"
 
-VERSION="${VERSION:-2.1.0}"
+VERSION="${VERSION:-2.2.0}"
 OUT_DIR="${1:-${OUT_DIR:-$REPO_ROOT/release-assets}}"
 OUTPUT_RPM="$OUT_DIR/RepoScope-Fedora-noarch.rpm"
 

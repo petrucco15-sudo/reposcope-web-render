@@ -851,5 +851,6 @@ export function initHistory({ resultEl, inputEl, analysisEl, onRecheck, getCurre
     syncCompareButton,
     close() { historyPanel.open = false; },
     getCompareTargets() { return latestCompared.map(item => item.name); },
+    getRecords() { return records.slice(); },
   };
 }

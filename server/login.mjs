@@ -1,10 +1,11 @@
 import { randomBytes, createHash, createCipheriv, createDecipheriv } from "node:crypto";
 import { parseTarget, analyzeSession, listRepos, publicCodeSession } from "../public/github.mjs";
+import { createSessionStore } from "./session-store.mjs";
 
 const SESSION_MAX_AGE = 31536000;
 const REFRESH_DEFAULT_AGE = 15552000;
-const HANDOFF_TTL_MS = 120_000;
-const PAIRING_TTL_MS = 300_000;
+const HANDOFF_TTL_SEC = 120;
+const PAIRING_TTL_SEC = 300;
 const PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const EXTENSION_ORIGIN_RE = /^(?:chrome|moz)-extension:\/\/[A-Za-z0-9._-]+$/;
 const DESKTOP_STATE_RE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -56,6 +57,15 @@ function readBearer(req) {
   return match ? match[1] : "";
 }
 
+function parseCookies(header) {
+  const cookies = new Map();
+  for (const part of (header || "").split(/;\s*/)) {
+    const i = part.indexOf("=");
+    if (i > 0) cookies.set(part.slice(0, i), part.slice(i + 1));
+  }
+  return cookies;
+}
+
 async function readJsonBody(req, maxBytes = 2048, allowEmpty = false) {
   const decoder = new TextDecoder();
   let bytes = 0;
@@ -101,20 +111,19 @@ export function createLogin(env) {
     .update("reposcope-session-v1:" + (env.SESSION_SECRET || secret || ""))
     .digest();
 
+  const store = createSessionStore(env);
   const pending = new Map();
   const sessions = new Map();
-  const revoked = new Map();
-  const handoffs = new Map();
-  const pairingCodes = new Map();
 
   const sweep = () => {
     const now = Date.now();
-    for (const map of [pending, sessions, handoffs, pairingCodes]) {
+    for (const map of [pending, sessions]) {
       for (const [k, v] of map) if (v.until <= now) map.delete(k);
     }
-    for (const [k, until] of revoked) if (until <= now) revoked.delete(k);
+    store.sweep();
   };
-  setInterval(sweep, 60000).unref();
+  const sweepTimer = setInterval(sweep, 60000);
+  sweepTimer.unref();
 
   function seal(payload) {
     const iv = randomBytes(12);
@@ -182,31 +191,17 @@ export function createLogin(env) {
     };
   }
 
-  function isRevoked(sid) {
-    const until = revoked.get(sid);
-    if (!until) return false;
-    if (until <= Date.now()) {
-      revoked.delete(sid);
-      return false;
-    }
-    return true;
-  }
-
-  function revokeSession(sid) {
+  async function revokeSession(sid) {
     if (!sid) return;
     sessions.delete(sid);
-    if (revoked.size >= 50000) {
-      sweep();
-      if (revoked.size >= 50000) revoked.delete(revoked.keys().next().value);
-    }
-    revoked.set(sid, Date.now() + SESSION_MAX_AGE * 1000);
+    await store.revoke(sid, SESSION_MAX_AGE);
   }
 
-  function sessionFromPayload(data, expectedKind) {
+  async function sessionFromPayload(data, expectedKind) {
     if (!data || data.k !== expectedKind) return null;
     if (typeof data.sid !== "string" || !data.sid || typeof data.login !== "string" || !data.login) return null;
     if (typeof data.token !== "string" || !data.token || !Number.isFinite(data.tokenUntil)) return null;
-    if (isRevoked(data.sid)) return null;
+    if (await store.isRevoked(data.sid)) return null;
     const refreshToken = typeof data.refreshToken === "string" ? data.refreshToken : "";
     const refreshUntil = refreshToken && Number.isFinite(data.refreshUntil) ? data.refreshUntil : 0;
     const until = Math.max(data.tokenUntil, refreshUntil);
@@ -225,10 +220,10 @@ export function createLogin(env) {
     };
   }
 
-  function hydrateWebSession(rawCookie) {
+  async function hydrateWebSession(rawCookie) {
     if (!enabled || !rawCookie) return null;
     const data = unseal(rawCookie);
-    const parsed = sessionFromPayload(data, "web");
+    const parsed = await sessionFromPayload(data, "web");
     if (!parsed) return null;
     const existing = sessions.get(parsed.sid);
     if (existing) {
@@ -258,7 +253,7 @@ export function createLogin(env) {
   }
 
   async function ensureFreshSession(session, force = false) {
-    if (!session || isRevoked(session.sid)) return { session: null, rotated: false };
+    if (!session || await store.isRevoked(session.sid)) return { session: null, rotated: false };
     const now = Date.now();
     if (!force && session.tokenUntil > now + 60_000) {
       return { session, rotated: false };
@@ -314,16 +309,62 @@ export function createLogin(env) {
     }
   }
 
-  function storeHandoff(session, desktopState) {
+  async function storeHandoff(session, desktopState) {
     sweep();
-    if (handoffs.size >= 1000) handoffs.delete(handoffs.keys().next().value);
     const code = nonce();
-    handoffs.set(code, {
+    const sealed = seal({
+      v: 1,
+      k: "handoff",
       session: cloneSessionData(session),
       state: desktopState,
-      until: Date.now() + HANDOFF_TTL_MS,
+      until: Date.now() + HANDOFF_TTL_SEC * 1000,
     });
+    await store.putTemp("handoff", code, sealed, HANDOFF_TTL_SEC);
     return code;
+  }
+
+  async function resolveClientToken(authHeader) {
+    if (!enabled || typeof authHeader !== "string") return null;
+    const trimmed = authHeader.trim();
+    if (!trimmed) return null;
+    let rawSync = "";
+    if (/^Bearer\s+/i.test(trimmed)) {
+      const match = /^Bearer\s+([^\s]+)$/i.exec(trimmed);
+      rawSync = match ? match[1] : "";
+    } else if (!/\s/.test(trimmed)) {
+      rawSync = trimmed;
+    }
+    if (!rawSync) return null;
+    const clientSession = await sessionFromPayload(unseal(rawSync), "client");
+    if (!clientSession) return null;
+    return {
+      login: clientSession.login,
+      sid: clientSession.sid,
+      avatarUrl: clientSession.avatarUrl,
+      kind: "client",
+    };
+  }
+
+  async function verifyRequestSession(req) {
+    if (!enabled || !req?.headers) return null;
+    if (typeof req.headers.authorization === "string" && req.headers.authorization.trim()) {
+      const clientAuth = await resolveClientToken(req.headers.authorization);
+      if (clientAuth) return clientAuth;
+    }
+    const cookies = parseCookies(req.headers.cookie);
+    const rawCookie = cookies.get("__Host-reposcope");
+    if (rawCookie) {
+      const webSession = await sessionFromPayload(unseal(rawCookie), "web");
+      if (webSession) {
+        return {
+          login: webSession.login,
+          sid: webSession.sid,
+          avatarUrl: webSession.avatarUrl,
+          kind: "web",
+        };
+      }
+    }
+    return null;
   }
 
   async function api(path, token) {
@@ -342,14 +383,10 @@ export function createLogin(env) {
   const postRoutes = new Set(["/auth/logout", "/auth/projects", "/auth/analyze", "/auth/public", "/auth/profile", "/auth/code", "/auth/sync/code"]);
   const corsPostRoutes = new Set(["/auth/desktop/exchange", "/auth/sync/extension", "/auth/client/refresh", "/auth/client/logout"]);
 
-  return async function login(req,res,url) {
-    const cookies = new Map();
-    for (const part of (req.headers.cookie || "").split(/;\s*/)) {
-      const i = part.indexOf("=");
-      if (i > 0) cookies.set(part.slice(0, i), part.slice(i + 1));
-    }
+  async function login(req,res,url) {
+    const cookies = parseCookies(req.headers.cookie);
     const rawCookie = cookies.get("__Host-reposcope");
-    const session = hydrateWebSession(rawCookie);
+    const session = await hydrateWebSession(rawCookie);
     const path = url.pathname;
     const send = (status,data,extra) => reply(res,status,data,extra);
     const go = (Location, set) => send(303,{}, set ? {Location, "Set-Cookie":set} : {Location});
@@ -422,7 +459,7 @@ export function createLogin(env) {
       if (session) {
         const fresh = await ensureFreshSession(session);
         if (fresh.session) {
-          const handoffCode = storeHandoff(fresh.session, desktopState);
+          const handoffCode = await storeHandoff(fresh.session, desktopState);
           const target = `http://127.0.0.1:${portNum}/callback?code=${encodeURIComponent(handoffCode)}&state=${encodeURIComponent(desktopState)}`;
           return go(target, fresh.rotated ? cookie("reposcope", sealWeb(fresh.session), SESSION_MAX_AGE) : undefined);
         }
@@ -494,7 +531,7 @@ export function createLogin(env) {
         sessions.set(newSession.sid, newSession);
         const cookiesOut = [clear, cookie("reposcope", sealWeb(newSession), SESSION_MAX_AGE)];
         if (entry.desktopPort && entry.desktopState) {
-          const handoffCode = storeHandoff(newSession, entry.desktopState);
+          const handoffCode = await storeHandoff(newSession, entry.desktopState);
           const target = `http://127.0.0.1:${entry.desktopPort}/callback?code=${encodeURIComponent(handoffCode)}&state=${encodeURIComponent(entry.desktopState)}`;
           return go(target, cookiesOut);
         }
@@ -519,24 +556,24 @@ export function createLogin(env) {
       sweep();
       let targetSession = null;
       if (typeof body.code === "string" && typeof body.state === "string") {
-        const entry = handoffs.get(body.code);
-        handoffs.delete(body.code);
-        if (!entry || entry.until <= Date.now() || entry.state !== body.state) {
+        const sealed = await store.takeTemp("handoff", body.code);
+        const entry = typeof sealed === "string" ? unseal(sealed) : null;
+        if (!entry || entry.k !== "handoff" || !entry.session || entry.until <= Date.now() || entry.state !== body.state) {
           return send(401, { error: "Код обмена недействителен или истёк." }, cors);
         }
         targetSession = entry.session;
       } else if (typeof body.pairingCode === "string") {
         const normalized = body.pairingCode.trim().toUpperCase();
-        const entry = pairingCodes.get(normalized);
-        pairingCodes.delete(normalized);
-        if (!entry || entry.until <= Date.now()) {
+        const sealed = await store.takeTemp("pairing", normalized);
+        const entry = typeof sealed === "string" ? unseal(sealed) : null;
+        if (!entry || entry.k !== "pairing" || !entry.session || entry.until <= Date.now()) {
           return send(401, { error: "Код сопряжения недействителен или истёк." }, cors);
         }
         targetSession = entry.session;
       } else {
         return send(401, { error: "Код обмена недействителен." }, cors);
       }
-      if (isRevoked(targetSession.sid)) {
+      if (await store.isRevoked(targetSession.sid)) {
         return send(401, { error: "Сессия была завершена." }, cors);
       }
       const fresh = await ensureFreshSession(targetSession);
@@ -570,7 +607,7 @@ export function createLogin(env) {
       const cors = extensionCors(req);
       const rawSync = readBearer(req);
       const data = unseal(rawSync);
-      const clientSession = sessionFromPayload(data, "client");
+      const clientSession = await sessionFromPayload(data, "client");
       if (!clientSession) {
         return send(401, { error: "Сессия клиента недействительна." }, cors);
       }
@@ -601,7 +638,7 @@ export function createLogin(env) {
       const rawSync = readBearer(req);
       const data = unseal(rawSync);
       if (data && data.k === "client" && typeof data.sid === "string" && data.sid) {
-        revokeSession(data.sid);
+        await revokeSession(data.sid);
       }
       return send(200, { ok: true }, cors);
     }
@@ -612,7 +649,7 @@ export function createLogin(env) {
     }
     if (path === "/auth/logout") {
       const logoutSid = session?.sid || unseal(rawCookie)?.sid;
-      if (logoutSid) revokeSession(logoutSid);
+      if (logoutSid) await revokeSession(logoutSid);
       pending.delete(cookies.get("__Host-rs-login"));
       return send(200,{},{"Set-Cookie":[cookie("reposcope","",0),cookie("rs-login","",0)]});
     }
@@ -627,15 +664,16 @@ export function createLogin(env) {
         return expired();
       }
       sweep();
-      if (pairingCodes.size >= 1000) pairingCodes.delete(pairingCodes.keys().next().value);
-      let pairingCode = makePairingCode();
-      while (pairingCodes.has(pairingCode)) pairingCode = makePairingCode();
-      pairingCodes.set(pairingCode, {
+      const pairingCode = makePairingCode();
+      const sealed = seal({
+        v: 1,
+        k: "pairing",
         session: cloneSessionData(fresh.session),
-        until: Date.now() + PAIRING_TTL_MS,
+        until: Date.now() + PAIRING_TTL_SEC * 1000,
       });
+      await store.putTemp("pairing", pairingCode, sealed, PAIRING_TTL_SEC);
       const extra = fresh.rotated ? { "Set-Cookie": cookie("reposcope", sealWeb(fresh.session), SESSION_MAX_AGE) } : {};
-      return send(200, { pairingCode, expiresIn: 300 }, extra);
+      return send(200, { pairingCode, expiresIn: PAIRING_TTL_SEC }, extra);
     }
 
     if (session.busy) return send(429,{error:"Дождитесь окончания предыдущего запроса."});
@@ -741,7 +779,7 @@ export function createLogin(env) {
           res.off?.("close", onClose);
         }
       } else return send(404,{}, withCookie());
-      if (isRevoked(session.sid) || sessions.get(session.sid) !== session || session.until <= Date.now()) return expired();
+      if (await store.isRevoked(session.sid) || sessions.get(session.sid) !== session || session.until <= Date.now()) return expired();
       return send(200,result, withCookie());
     } catch (e) {
       if (e.status === 401) { sessions.delete(session.sid); return expired(); }
@@ -760,5 +798,14 @@ export function createLogin(env) {
       if (e.name === "TimeoutError") return send(504,{error:"GitHub не ответил вовремя. Повторите попытку."}, withCookie());
       return send(502,{error:"GitHub не ответил. Повторите попытку."}, withCookie());
     } finally { session.busy = false; }
+  }
+
+  login.close = () => {
+    clearInterval(sweepTimer);
+    store.close();
   };
+  login.verifyRequestSession = verifyRequestSession;
+  login.resolveClientToken = resolveClientToken;
+
+  return login;
 }

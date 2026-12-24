@@ -1,0 +1,111 @@
+name: "RepoScope Health Check"
+description: "Analyze GitHub repository health score, engineering signals, CI reliability, and AI contributors."
+branding:
+  icon: "activity"
+  color: "green"
+
+inputs:
+  repository:
+    description: "Target GitHub repository (owner/repo or URL)"
+    required: false
+    default: ${{ github.repository }}
+  min-score:
+    description: "Minimum Health Score (0-100) required to pass the CI gate"
+    required: false
+    default: "0"
+  preset:
+    description: "Scoring profile preset (standard, open_source, production)"
+    required: false
+    default: "standard"
+  fail-on-ai:
+    description: "Fail the check if AI coding agents are detected in contributors or commits"
+    required: false
+    default: "false"
+  private:
+    description: "Enable private repository analysis using the provided token"
+    required: false
+    default: "false"
+  token:
+    description: "GitHub token for authenticated API requests"
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  score:
+    description: "Computed RepoScope Health Score (0-100, or empty if unavailable)"
+    value: ${{ steps.reposcope.outputs.score }}
+  passed:
+    description: "Whether the repository passed all configured RepoScope gates (true/false)"
+    value: ${{ steps.reposcope.outputs.passed }}
+  coverage:
+    description: "Metric weight coverage percentage (0-100)"
+    value: ${{ steps.reposcope.outputs.coverage }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: "22"
+
+    - id: reposcope
+      name: Run RepoScope Health Check
+      shell: bash
+      env:
+        ACTION_PATH: ${{ github.action_path }}
+        INPUT_REPOSITORY: ${{ inputs.repository }}
+        INPUT_MIN_SCORE: ${{ inputs.min-score }}
+        INPUT_PRESET: ${{ inputs.preset }}
+        INPUT_FAIL_ON_AI: ${{ inputs.fail-on-ai }}
+        INPUT_PRIVATE: ${{ inputs.private }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+
+        args=(
+          "$INPUT_REPOSITORY"
+          "--preset" "$INPUT_PRESET"
+          "--min-score" "$INPUT_MIN_SCORE"
+          "--json"
+        )
+
+        if [ "$INPUT_FAIL_ON_AI" = "true" ]; then
+          args+=("--fail-on-ai")
+        fi
+
+        if [ "$INPUT_PRIVATE" = "true" ]; then
+          args+=("--private")
+        fi
+
+        if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+          args+=("--summary-file" "$GITHUB_STEP_SUMMARY")
+        fi
+
+        tmp_json="$(mktemp)"
+        trap 'rm -f "$tmp_json"' EXIT
+
+        set +e
+        node "$ACTION_PATH/cli/reposcope-cli.mjs" "${args[@]}" > "$tmp_json"
+        exit_code=$?
+        set -e
+
+        if [ -s "$tmp_json" ]; then
+          node --input-type=module -e '
+            import { readFileSync, appendFileSync } from "node:fs";
+            const data = JSON.parse(readFileSync(process.argv[1], "utf8"));
+            const score = data?.score?.total == null ? "" : String(data.score.total);
+            const coverage = data?.score?.coverage == null ? "0" : String(data.score.coverage);
+            const passed = String(Boolean(data?.gate?.passed));
+            const out = process.env.GITHUB_OUTPUT;
+            if (out) {
+              appendFileSync(out, `score=${score}\npassed=${passed}\ncoverage=${coverage}\n`);
+            }
+            const repo = data?.repository?.fullName || "";
+            console.log(`RepoScope ${repo} | score=${score || "N/A"}/100 | coverage=${coverage}% | gate=${passed === "true" ? "PASS" : "FAIL"}`);
+          ' "$tmp_json"
+        elif [ -n "${GITHUB_OUTPUT:-}" ]; then
+          printf 'score=\npassed=false\ncoverage=0\n' >> "$GITHUB_OUTPUT"
+        fi
+
+        exit "$exit_code"

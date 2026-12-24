@@ -1,14 +1,16 @@
 from datetime import datetime
 from html import escape
 import inspect
+import os
 import re
 from threading import Event
 from typing import Any
 
-from PySide6.QtCore import QEasingCurve, QObject, QPropertyAnimation, QThread, QUrl, Qt, Signal, Slot
+from PySide6.QtCore import QEasingCurve, QObject, QPropertyAnimation, QStringListModel, QThread, QUrl, Qt, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QKeySequence, QResizeEvent, QShortcut, QTextDocument
 from PySide6.QtWidgets import (
     QApplication,
+    QCompleter,
     QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
@@ -26,6 +28,13 @@ from PySide6.QtWidgets import (
 from models.repository import RepositoryAnalysis, RepositoryPage
 from services.auth_store import AuthStore, StoredAuthSession
 from services.github_service import AnalysisCancelledError, GitHubError, GitHubService, parse_profile_url
+from services.preferences import (
+    MAX_RECENT_REPOSITORIES,
+    PreferencesStore,
+    UserPreferences,
+    normalize_repository_name,
+)
+from services.updater import APP_VERSION, UpdateInfo, check_for_updates
 from ui.components import (
     AnimatedStackedWidget,
     BottomNavigation,
@@ -41,6 +50,7 @@ from ui.components import (
     QualityPage,
     RepositoryHeader,
     TopBar,
+    UpdateBanner,
     current_document_css,
     current_stylesheet,
     is_light_theme,
@@ -137,8 +147,27 @@ class GitHubWorker(QObject):
             self.finished.emit()
 
 
+class UpdateCheckWorker(QThread):
+    """Non-blocking background check against GitHub Releases."""
+
+    update_available = Signal(object)
+
+    def __init__(
+        self,
+        current_version: str = APP_VERSION,
+        parent: QObject | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.current_version = current_version
+
+    def run(self) -> None:
+        info = check_for_updates(current_version=self.current_version)
+        if info is not None:
+            self.update_available.emit(info)
+
+
 class MainWindow(QMainWindow):
-    def __init__(self) -> None:
+    def __init__(self, preferences_store: PreferencesStore | None = None) -> None:
         super().__init__()
         self.setWindowTitle("RepoScope — анализатор GitHub-репозиториев")
         self.resize(1380, 880)
@@ -147,9 +176,16 @@ class MainWindow(QMainWindow):
 
         self.current_result: RepositoryAnalysis | None = None
         self.auth_store = AuthStore()
+        self.preferences_store = preferences_store or PreferencesStore()
+        self._prefs_persistence_enabled = (
+            preferences_store is not None
+            or bool(os.getenv("REPOSCOPE_PREFS_FILE", "").strip())
+            or os.getenv("QT_QPA_PLATFORM", "").strip().lower() != "offscreen"
+        )
         self._pages = {"contributors": 1, "issues": 1, "pull_requests": 1, "releases": 1}
         self._thread: QThread | None = None
         self._worker: GitHubWorker | None = None
+        self._update_worker: UpdateCheckWorker | None = None
         self._cancel_event: Event | None = None
         self._pending_outcome: tuple[str, Any] | None = None
         self._busy = False
@@ -159,6 +195,16 @@ class MainWindow(QMainWindow):
         self._animations_enabled = ANIMATIONS_ENABLED
         self._status_state = "idle"
         self.evaluation_profile = PRESET_PROFILES["open_source"]
+        self._dismissed_update_version: str = ""
+        self._recent_repositories: list[str] = []
+
+        loaded_prefs: UserPreferences | None = None
+        if self._prefs_persistence_enabled and self.preferences_store.exists():
+            loaded_prefs = self.preferences_store.load()
+            if loaded_prefs.evaluation_profile is not None:
+                self.evaluation_profile = loaded_prefs.evaluation_profile
+            self._dismissed_update_version = loaded_prefs.dismissed_update_version
+            self._recent_repositories = list(loaded_prefs.recent_repositories)
 
         root = QWidget()
         root.setObjectName("appRoot")
@@ -192,7 +238,16 @@ class MainWindow(QMainWindow):
         self.theme_button.clicked.connect(self.toggle_theme)
         self.github_auth_button.clicked.connect(self._show_github_account)
         self.repository_input.returnPressed.connect(self.analyze)
+        self._recent_model = QStringListModel(self._recent_repositories, self)
+        self._repository_completer = QCompleter(self._recent_model, self)
+        self._repository_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+        self._repository_completer.setFilterMode(Qt.MatchFlag.MatchContains)
+        self.repository_input.setCompleter(self._repository_completer)
         self.workspace_layout.addWidget(self.top_bar)
+
+        self.update_banner = UpdateBanner()
+        self.update_banner.dismissed.connect(self._on_update_banner_dismissed)
+        self.workspace_layout.addWidget(self.update_banner)
 
         status_row = QHBoxLayout()
         status_row.setContentsMargins(4, 0, 4, 0)
@@ -311,10 +366,17 @@ class MainWindow(QMainWindow):
         self.search_shortcut.activated.connect(self._focus_search)
         stored_session = self.auth_store.load()
         self.top_bar.set_github_account(stored_session.login if stored_session else None)
+        self.health_card.set_profile(self.evaluation_profile.name)
+        if loaded_prefs is not None and loaded_prefs.theme in {"dark", "light"}:
+            current_mode = "light" if is_light_theme() else "dark"
+            if loaded_prefs.theme != current_mode:
+                self.toggle_theme(loaded_prefs.theme, persist=False)
         self._set_welcome()
         self._set_status("Готово к анализу", "idle")
         self._update_more_buttons()
         self._apply_responsive_layout(self.width())
+        if self._should_check_for_updates():
+            self._start_update_check()
 
     def _make_readme_browser(self) -> QTextBrowser:
         browser = QTextBrowser()
@@ -325,7 +387,7 @@ class MainWindow(QMainWindow):
         browser.anchorClicked.connect(self._open_safe_link)
         return browser
 
-    def toggle_theme(self, mode: str | None = None) -> None:
+    def toggle_theme(self, mode: str | None = None, *, persist: bool = True) -> None:
         """Switch between dark and light GitHub Primer themes in sync with ui.theme."""
         target = mode if isinstance(mode, str) and mode in {"dark", "light"} else (
             "dark" if is_light_theme() else "light"
@@ -338,6 +400,11 @@ class MainWindow(QMainWindow):
                 apply_fn(app, target)
             else:
                 apply_fn(app)
+        if persist and self._prefs_persistence_enabled:
+            try:
+                self.preferences_store.set_theme(target)
+            except OSError:
+                pass
         self._refresh_theme_widgets()
 
     def _refresh_theme_widgets(self) -> None:
@@ -347,6 +414,7 @@ class MainWindow(QMainWindow):
         doc_css = current_document_css()
 
         self.top_bar.refresh_theme()
+        self.update_banner.refresh_theme()
         self.repository_header.refresh_theme()
         self.navigation.refresh_theme()
         self.bottom_navigation.refresh_theme()
@@ -780,6 +848,7 @@ class MainWindow(QMainWindow):
 
     def show_result(self, result: RepositoryAnalysis) -> None:
         self.current_result = result
+        self._record_recent_repository(result.full_name)
         self._apply_evaluation_profile(self.evaluation_profile, refresh_views=False)
         self._pages = {"contributors": 1, "issues": 1, "pull_requests": 1, "releases": 1}
         self.repository_header.set_repository(result.full_name, result.description)
@@ -846,7 +915,72 @@ class MainWindow(QMainWindow):
             else:
                 self._set_status("Выход из аккаунта GitHub выполнен", "idle")
 
+    @staticmethod
+    def _should_check_for_updates() -> bool:
+        return (
+            os.getenv("REPOSCOPE_DISABLE_UPDATE_CHECK", "").strip() != "1"
+            and os.getenv("QT_QPA_PLATFORM", "").strip().lower() != "offscreen"
+        )
+
+    def _start_update_check(self) -> None:
+        if self._update_worker is not None:
+            return
+        worker = UpdateCheckWorker(current_version=APP_VERSION, parent=self)
+        worker.update_available.connect(self._on_update_available)
+        worker.finished.connect(self._on_update_check_finished)
+        worker.finished.connect(worker.deleteLater)
+        self._update_worker = worker
+        worker.start()
+
+    @Slot(object)
+    def _on_update_available(self, info: UpdateInfo | None) -> None:
+        if info is None:
+            return
+        normalized = info.version.strip().lstrip("vV")
+        if normalized and normalized == self._dismissed_update_version.strip().lstrip("vV"):
+            return
+        self.update_banner.show_update(info)
+
+    @Slot(str)
+    def _on_update_banner_dismissed(self, version: str) -> None:
+        self._dismissed_update_version = version.strip().lstrip("vV")
+        if self._prefs_persistence_enabled:
+            try:
+                self.preferences_store.set_dismissed_update_version(self._dismissed_update_version)
+            except OSError:
+                pass
+
+    @Slot()
+    def _on_update_check_finished(self) -> None:
+        self._update_worker = None
+
+    def _record_recent_repository(self, full_name: str) -> None:
+        normalized = normalize_repository_name(full_name)
+        if not normalized:
+            return
+        updated = [
+            item
+            for item in self._recent_repositories
+            if item.lower() != normalized.lower()
+        ]
+        updated.insert(0, normalized)
+        self._recent_repositories = updated[:MAX_RECENT_REPOSITORIES]
+        self._recent_model.setStringList(self._recent_repositories)
+        if self._prefs_persistence_enabled:
+            try:
+                self.preferences_store.add_recent_repository(normalized)
+            except OSError:
+                pass
+
     def closeEvent(self, event) -> None:
+        if self._update_worker is not None:
+            try:
+                self._update_worker.update_available.disconnect(self._on_update_available)
+            except (RuntimeError, TypeError):
+                pass
+            if self._update_worker.isRunning():
+                self._update_worker.quit()
+                self._update_worker.wait(250)
         if self._account_dialog is not None:
             self._account_dialog.close()
         super().closeEvent(event)
@@ -854,11 +988,20 @@ class MainWindow(QMainWindow):
     def _show_evaluation_settings(self) -> None:
         if self._evaluation_dialog is None:
             self._evaluation_dialog = EvaluationSettingsDialog(self)
-            self._evaluation_dialog.profile_applied.connect(self._apply_evaluation_profile)
+            self._evaluation_dialog.profile_applied.connect(self._on_evaluation_profile_applied)
         self._evaluation_dialog.set_profile(self.evaluation_profile)
         self._evaluation_dialog.show()
         self._evaluation_dialog.raise_()
         self._evaluation_dialog.activateWindow()
+
+    @Slot(object)
+    def _on_evaluation_profile_applied(self, profile: EvaluationProfile) -> None:
+        self._apply_evaluation_profile(profile, refresh_views=True)
+        if self._prefs_persistence_enabled:
+            try:
+                self.preferences_store.set_evaluation_profile(profile)
+            except OSError:
+                pass
 
     @Slot(object)
     def _apply_evaluation_profile(

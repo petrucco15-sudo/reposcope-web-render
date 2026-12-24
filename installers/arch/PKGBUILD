@@ -1,6 +1,6 @@
 # Maintainer: RepoScope <reposcope@users.noreply.github.com>
 pkgname=reposcope
-pkgver=2.1.0
+pkgver=2.2.0
 pkgrel=1
 pkgdesc="GitHub Repository Analyzer desktop app (Health Score, activity, quality)"
 arch=('any')

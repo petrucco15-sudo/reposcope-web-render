@@ -11,20 +11,23 @@ from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from models.repository import RepositoryAnalysis
+from services.updater import APP_VERSION
 from ui.main_window import MainWindow
 from ui.theme import apply_application_theme
 
-APP_VERSION = "2.0.0"
+
+def _config_dirs() -> list[Path]:
+    if sys.platform == "win32":
+        base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
+        return [Path(base) / "RepoScope"]
+    if sys.platform == "darwin":
+        return [Path.home() / "Library" / "Application Support" / "RepoScope"]
+    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
+    return [Path(base) / "RepoScope", Path(base) / "reposcope"]
 
 
 def _config_dir() -> Path:
-    if sys.platform == "win32":
-        base = os.environ.get("APPDATA") or str(Path.home() / "AppData" / "Roaming")
-        return Path(base) / "RepoScope"
-    if sys.platform == "darwin":
-        return Path.home() / "Library" / "Application Support" / "RepoScope"
-    base = os.environ.get("XDG_CONFIG_HOME") or str(Path.home() / ".config")
-    return Path(base) / "reposcope"
+    return _config_dirs()[0]
 
 
 def _resolve_icon(assets_root: Path) -> Path | None:
@@ -50,15 +53,32 @@ def _parse_initial_target(argv: list[str]) -> str | None:
 
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv if argv is None else argv)
+    if "--version" in args[1:] or "-v" in args[1:]:
+        print(f"RepoScope {APP_VERSION}", flush=True)
+        return 0
+    if "--help" in args[1:] or "-h" in args[1:]:
+        print(
+            f"RepoScope {APP_VERSION} — анализатор GitHub-репозиториев\n\n"
+            "Использование:\n"
+            "  reposcope [owner/repo | https://github.com/owner/repo]\n\n"
+            "Параметры:\n"
+            "  -h, --help        Показать эту справку\n"
+            "  -v, --version     Показать версию приложения\n"
+            "      --smoke-test  Выполнить быструю самопроверку интерфейса и выйти",
+            flush=True,
+        )
+        return 0
+
     executable_dir = (
         Path(sys.executable).resolve().parent
         if getattr(sys, "frozen", False)
         else Path(__file__).resolve().parent
     )
 
-    # Load .env next to the executable/source first, then per-user config dir.
+    # Load .env next to the executable/source first, then per-user config dirs.
     load_dotenv(executable_dir / ".env", override=False)
-    load_dotenv(_config_dir() / ".env", override=False)
+    for cfg_dir in _config_dirs():
+        load_dotenv(cfg_dir / ".env", override=False)
 
     if sys.platform == "win32":
         try:

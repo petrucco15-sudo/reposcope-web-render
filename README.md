@@ -1,152 +1,173 @@
-# RepoScope
+# RepoScope `v2.2.0`
 
-**Сайт проекта — [reposcope-5z6p.onrender.com](https://reposcope-5z6p.onrender.com/)**
+[![RepoScope Health Score](https://reposcope-5z6p.onrender.com/badge/petrucco15-sudo/reposcope-web-render.svg)](https://reposcope-5z6p.onrender.com/analyzer?repo=petrucco15-sudo/reposcope-web-render)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-RepoScope помогает оценить публичный или приватный репозиторий GitHub по активности, документации, тестам и результатам CI. Вставьте ссылку или имя в формате `owner/repo`, например `vitejs/vite`.
+RepoScope оценивает публичные и приватные репозитории GitHub по активности, составу участников, документации, тестам и результатам GitHub Actions. Доступен в пяти форматах: веб-приложение, настольное приложение (Windows, Debian/Ubuntu, Arch, Fedora, macOS), расширение для браузеров (Chrome, Edge, Firefox, Opera), CLI и GitHub Action.
 
-[Открыть анализатор](https://reposcope-5z6p.onrender.com/analyzer) · [Скачать приложение](https://reposcope-5z6p.onrender.com/#downloads) · [Скачать расширение](https://reposcope-5z6p.onrender.com/#extension)
+RepoScope `v2.2.0` evaluates public and private GitHub repositories across web, desktop (5 native OS installers with `SHA256SUMS`-verified auto-updates), browser extensions (`v0.3.0`), CLI, and GitHub Actions. It computes the `web-3` Health Score with a local Custom Criteria Builder, engineering signals (bus factor, Linguist breakdown, 12-week commit heatmap), non-penalizing AI-agent contributor detection, AI code review with secret redaction, persistent cross-surface GitHub login sync, live SVG badges, and bilingual RU/EN UI.
 
-## Версии и распространение
+[Анализатор](https://reposcope-5z6p.onrender.com/analyzer) · [Настольное приложение `v2.2.0`](https://reposcope-5z6p.onrender.com/#downloads) · [Расширение `v0.3.0`](https://reposcope-5z6p.onrender.com/#extension) · [Политика конфиденциальности](https://reposcope-5z6p.onrender.com/privacy) · [Деплой на Render](DEPLOY.md) · [Changelog](CHANGELOG.md)
 
-| Компонент | Версия | Где размещён | Формула Health Score |
+---
+
+## Возможности `v2.2.0`
+
+- **Health Score `web-3` и Custom Criteria Builder** — нормированная оценка `0–100` по 7 критериям (свежесть коммитов, участники, релизы, README, лицензия, имена тестовых файлов, последние 5 push-запусков GitHub Actions в основную ветку). При полноте данных ниже 60% и для архивных репозиториев итоговый балл не выводится. Конструктор критериев позволяет перенастраивать веса и хранить профиль локально в `localStorage`.
+- **Инженерные сигналы, Bus Factor, Linguist Bar и 12-недельный Heatmap** — доля коммитов ведущего автора (Bus Factor), распределение языков по данным GitHub Linguist, тепловая карта коммитов за 12 недель, проверка наличия CI, тестов, `SECURITY.md`, `CONTRIBUTING.md`, шаблонов PR/Issues, lock-файлов и статуса архивации. Отчёт экспортируется в Markdown.
+- **Честное определение ИИ-агентов среди участников** — отдельная метка «ИИ в разработке» фиксирует ИИ-агентов среди контрибьюторов (Claude, Copilot, Cursor, Codex, Devin, Sweep и др.) и прямые указания в README на русском и английском с учётом контекста. Метка информационная и не влияет на Health Score.
+- **AI Code Review, Secret Scanner и чат по коду** — выборка ключевых файлов публичного репозитория с приоритетом точек входа. Перед отправкой модели работает встроенный Secret Scanner, обнаруживающий и маскирующий распространённые токены и ключи. Поддерживаются OpenRouter (OAuth PKCE), Cloudflare Workers AI, CLODEX и общий пул Workers Free; доступен диалог по коду и экспорт разбора в `.md`.
+- **Постоянная синхронизация входа GitHub (Web ↔ Desktop ↔ Extension)** — сессия GitHub App хранится в зашифрованном AES-256-GCM `HttpOnly` cookie сроком до 1 года с автоматической ротацией `refresh_token`, одноразовыми кодами синхронизации и хранением токена на диске с правами `0600` в настольном приложении. Выход записывает отзыв сессии в Valkey (`QUOTA_URL`).
+- **Двуязычный интерфейс RU / EN** — переключение русского и английского языков на сайте, в настольном приложении и в расширении браузера.
+- **Живые SVG-бейджи (`/badge/:owner/:repo.svg`)** — встраиваемый SVG-бейдж актуального Health Score для `README.md`.
+- **CLI и GitHub Action (`@v2`)** — запуск проверок и порогов качества (`min-score`) в терминале и в workflow GitHub Actions.
+- **Настольное приложение и автообновление** — 5 нативных пакетов (`Windows`, `Debian/Ubuntu`, `Arch`, `Fedora`, `macOS`) со встроенной проверкой новых версий на GitHub Releases и сверкой `SHA256SUMS`.
+- **Политика конфиденциальности и документация безопасности** — страница [`/privacy`](https://reposcope-5z6p.onrender.com/privacy), а также [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md) и [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+---
+
+## Живой SVG-бейдж
+
+Вставка бейджа Health Score в `README.md`:
+
+```markdown
+[![RepoScope Health Score](https://reposcope-5z6p.onrender.com/badge/OWNER/REPO.svg)](https://reposcope-5z6p.onrender.com/analyzer?repo=OWNER/REPO)
+```
+
+---
+
+## GitHub Action (`@v2`) и CLI
+
+Пример проверки репозитория в GitHub Actions:
+
+```yaml
+name: RepoScope Health Check
+on: [push, pull_request]
+
+jobs:
+  reposcope:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: petrucco15-sudo/reposcope-web-render@v2
+        with:
+          repo: ${{ github.repository }}
+          min-score: 70
+          token: ${{ secrets.GITHUB_TOKEN }}
+```
+
+CLI-модуль использует ту же формулу `web-3` для автоматической оценки репозитория в терминале и CI-пайплайнах.
+
+---
+
+## Версии и компоненты
+
+| Компонент | Версия | Расположение | Формула |
 | --- | --- | --- | --- |
-| Веб-версия (Render) | актуальная (`main`) | [reposcope-5z6p.onrender.com](https://reposcope-5z6p.onrender.com/) | `web-3` (`public/github.mjs`) |
-| Расширение (Chrome, Edge, Firefox) | `0.2.3` | `downloads/RepoScope-extension.zip`, `downloads/RepoScope-Firefox.zip` | `web-3` (`public/github.mjs`) |
-| Расширение (Opera / материалы магазинов) | `0.2.3` | `stores/` | `web-3` (`public/github.mjs`) |
-| Настольное приложение (Windows `.exe`, Debian/Ubuntu `.deb`, Arch `.pkg.tar.zst`, Fedora `.rpm`, macOS `.dmg`) | `2.1.0` | [GitHub Releases](https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest) · [installers/](installers/README.md) | настольная формула (`desktop/`) |
+| Веб-приложение (Render) | `2.2.0` (`main`) | [reposcope-5z6p.onrender.com](https://reposcope-5z6p.onrender.com/) | `web-3` + Custom Criteria Builder |
+| Настольное приложение (`.exe`, `.deb`, `.pkg.tar.zst`, `.rpm`, `.dmg`) | `2.2.0` | [GitHub Releases](https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest) · [installers/](installers/README.md) | `web-3` + Desktop Auto-Updater |
+| Расширение (Chrome, Edge, Firefox) | `0.3.0` | `downloads/RepoScope-extension.zip`, `downloads/RepoScope-Firefox.zip` | `web-3` (`public/github.mjs`) |
+| Расширение (Opera и пакеты магазинов) | `0.3.0` | `stores/` ([PUBLISHING.md](stores/PUBLISHING.md)) | `web-3` (`public/github.mjs`) |
 
-## Публикация настольных релизов (GitHub Releases)
+---
 
-Крупные настольные архивы (~140 МБ) не хранятся в `downloads/` и раздаются через [GitHub Releases](https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest). Локальные копии для загрузки в релиз находятся в папке `release-assets/`. Если клиент обращается по старому пути `/downloads/<desktop-archive>`, сервер возвращает редирект `302` на GitHub Releases (базовый URL можно переопределить переменной `RELEASES_URL`).
+## Установка настольного приложения (`v2.2.0`)
 
-Проверка артефактов, расчёт `release-assets/SHA256SUMS` и печать команды `gh release create` без сетевых запросов (`--dry-run` по умолчанию):
+Нативные пакеты для 5 ОС и общий файл контрольных сумм `SHA256SUMS` публикуются на [GitHub Releases](https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest). Инструкции по ручной установке и локальной сборке собраны в [installers/README.md](installers/README.md).
 
-```sh
-node scripts/release.mjs
+Linux и macOS (автоопределение Arch, Debian/Ubuntu, Fedora, macOS и проверка SHA-256):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/petrucco15-sudo/reposcope-web-render/main/installers/install.sh | bash
 ```
 
-Публикация релиза через GitHub CLI (`gh`):
+Windows x64 (PowerShell, проверка SHA-256 и установщик Inno Setup 6):
 
-```sh
-node scripts/release.mjs --publish
+```powershell
+irm https://raw.githubusercontent.com/petrucco15-sudo/reposcope-web-render/main/installers/windows/install.ps1 | iex
 ```
 
-При необходимости можно указать свой тег и заголовок: `node scripts/release.mjs --publish --tag v0.2.3 --title "RepoScope v0.2.3"`. Если `gh` не установлен, скрипт выведет пошаговый чеклист для ручной загрузки файлов на GitHub Releases.
+---
 
-## Лимиты GitHub
+## Расширение для браузера (`v0.3.0`)
 
-Гости запрашивают публичные данные напрямую из браузера. GitHub учитывает анонимные обращения по внешнему IP, поэтому пользователи одной сети могут делить лимит. После входа сайт использует токен GitHub App текущего пользователя для анализа, списка проектов и выборки кода. При ошибке общего резерва нет. Путь `/api/github/` отключён. Сервер не использует токен владельца сайта для чужих отчётов.
+На странице любого репозитория `github.com` или `www.github.com` значок RepoScope открывает всплывающее окно с индексом `web-3`, быстрыми метриками, 7 критериями, меткой ИИ-агентов, статусом CI и датой последнего коммита. Поддерживаются языки RU/EN и опциональная синхронизация сессии GitHub с сайтом RepoScope.
 
-## Приватный репозиторий на сайте
-
-Включите «Приватный репозиторий». Нажмите «Войти через GitHub». При первом входе выберите репозитории на GitHub, вернитесь к форме и обновите список. Можно вставить адрес проекта вручную. В списке отображается до 100 проектов на установку для первых 10 установок. Полный доступ к репозиторию для анализа не требуется.
-
-В этом режиме сервер RepoScope получает данные у GitHub от имени пользователя. Сеанс хранится в памяти одного процесса до 8 часов или до перезапуска. В браузере сохраняется только идентификатор сеанса в HttpOnly cookie. Выход завершает текущий сеанс. Доступ приложения к проектам можно отозвать в настройках GitHub. Закрытые отчёты исключены из общего кеша, истории и ИИ.
-
-### Настройка GitHub App для сервера Node.js
-
-Задайте SITE_URL с точным HTTPS-адресом сайта. В настройках приложения укажите этот же адрес с путём `/auth/github/callback` как Callback URL. Разрешите чтение Contents, Actions, Issues, Pull requests и Metadata. Отключите вебхуки, оставьте ограниченный срок действия токенов. Укажите GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET и GITHUB_APP_SLUG в переменных сервера. Не добавляйте секреты в Git или в сборку клиента. Запросы к `/auth/` требуют HTTPS, одного процесса Node.js и отключённого кеширования. На статических копиях вход недоступен.
-
-## Статус расширений
-
-Расширения RepoScope для **Firefox, Opera, Chrome и Edge** уже разработаны. Версии для **Firefox и Opera проходят модерацию** в Mozilla Add-ons и Opera Add-ons.
-
-Пока идёт проверка, на [сайте RepoScope](https://reposcope-5z6p.onrender.com/#extension) доступны архивы для ручной установки в Chrome и Edge и временной установки в Firefox.
-
-## Просмотр из готового архива
-
-Откройте RepoScope.html в корне распакованного архива для просмотра без запуска Node.js. Рядом с RepoScope.html должны лежать Analyzer.html и папка downloads. Главная открывается по адресу /, анализатор — /analyzer. Для проверки публичного репозитория нужен интернет и доступ браузера к api.github.com. В файловом режиме недоступны вход и ИИ. Сохранение истории для локальных файлов зависит от настроек браузера.
-
-## Запуск сайта
-
-Node.js 22 или новее. Внешних зависимостей для веб-сервиса нет.
-
-    npm ci --ignore-scripts
-    node scripts/build.mjs
-    node scripts/serve.mjs
-
-Адрес для локального запуска — http://127.0.0.1:8787. Для Render Free используются `npm ci --ignore-scripts && npm run build` и npm start. Проверка готовности — /api/health. Для своего домена настройте Custom Domains в Render, затем задайте SITE_URL и пересоберите сервис. Готовая конфигурация находится в render.yaml. В папке `downloads/` хранятся компактные архивы расширений и `SHA256SUMS`; настольные сборки публикуются на GitHub Releases. При обновлении архивов в `downloads/` запускайте `node scripts/checksums.mjs`.
-
-## Что проверяет сайт
-
-Веб-версия и расширение используют public/github.mjs. В оценке web-2 активность даёт до 25 баллов, участники, релизы, README и лицензия по 10, имена тестовых файлов до 15 и последние пять запусков GitHub Actions при push в основную ветку до 20. Оценка нормируется по доступным данным. При полноте ниже 60% и для архивов балл не выводится. Поиск признаков тестов по именам не измеряет покрытие и не запускает код. Настольные архивы сохранены без изменений и имеют свои формулы.
-
-Метка **«Нейросети»** рядом с Health Score показывает совпадение в полученном README или в именах участников. RepoScope ищет названия известных ИИ-инструментов и термины на русском и английском среди первых 300 участников, если GitHub успел вернуть данные. Словарь учитывает русские склонения, варианты написания и сленг, например «нейронкой», «Клодом», «Дип‑Сиком» и «вайбкодинг». Для неоднозначных слов вроде «курсор» учитывается контекст. Упоминание не доказывает использование ИИ и не влияет на баллы.
-
-В браузере хранятся до 20 сводок в localStorage. После двух проверок откройте историю и выберите две записи для сравнения. Полный текст README и коды доступа в историю не входят.
-
-## Необязательные настройки
-
-Скопируйте .env.example в .env для локальной работы и запустите node --env-file=.env scripts/serve.mjs. Для Render задайте переменные в Environment. Секреты не добавляйте в Git.
-
-
-## Расширение для браузера
-
-Откройте репозиторий на GitHub и нажмите на значок RepoScope. Во всплывающем окне доступны баллы по критериям, полнота данных и дата последнего коммита. Ссылка на полный отчёт открывает анализатор и запускает проверку заново.
-
-| Браузер | Пакет | Как установить или проверить |
+| Браузер | Архив (`v0.3.0`) | Установка |
 | --- | --- | --- |
-| Chrome и Edge | [Общий ZIP](downloads/RepoScope-extension.zip) | Распакуйте в постоянную папку. На `chrome://extensions` или `edge://extensions` включите режим разработчика и загрузите папку с `manifest.json`. |
-| Firefox Desktop 140+ | [ZIP для Firefox](downloads/RepoScope-Firefox.zip) | На `about:debugging#/runtime/this-firefox` нажмите «Загрузить временное дополнение» и выберите ZIP. Установка действует до перезапуска. Для постоянной установки нужна подпись Mozilla. |
-| Opera | [ZIP для Opera](stores/RepoScope-Opera.zip) | Подготовлен отдельный пакет с иконками нескольких размеров. Установка в Opera пока не проверена. |
+| Chrome и Edge | [RepoScope-extension.zip](downloads/RepoScope-extension.zip) | Распакуйте в постоянную папку, на `chrome://extensions` или `edge://extensions` включите режим разработчика и загрузите папку с `manifest.json`. |
+| Firefox Desktop 140+ | [RepoScope-Firefox.zip](downloads/RepoScope-Firefox.zip) | На `about:debugging#/runtime/this-firefox` выберите «Загрузить временное дополнение» и укажите ZIP (или установите подписанную сборку из AMO). |
+| Opera | [RepoScope-Opera.zip](stores/RepoScope-Opera.zip) | Пакет без `minimum_chrome_version` и `browser_specific_settings` с иконками 16, 32, 48, 64 и 128 px. |
 
-Проверяли временную установку в Firefox Desktop и загрузку в Chromium. Android не тестировали.
+### Разрешения расширения (`v0.3.0`)
 
-### Доступ к данным
+- `activeTab` — читает `owner/repo` активной вкладки GitHub строго по клику на значок и отправляет запрос напрямую в `https://api.github.com`.
+- `storage` — хранит в `storage.local` синхронизированную сессию входа GitHub и выбранный язык интерфейса.
+- `host_permissions` — `https://api.github.com/*` для запросов метрик репозитория и `https://reposcope-5z6p.onrender.com/*` для синхронизации активной сессии входа с сайтом без передачи URL открытых вкладок.
+- Без фонового service worker, истории просмотров, телеметрии и удалённого кода. Подробности: [reposcope-5z6p.onrender.com/privacy](https://reposcope-5z6p.onrender.com/privacy).
 
-По нажатию на значок расширение использует `activeTab`, извлекает владельца и имя репозитория и обращается напрямую к `api.github.com`. В запрос может попасть имя закрытого репозитория. Доступа к закрытому коду у расширения нет. Расширение не ведёт историю и не работает в фоне. При переходе к полному отчёту имя публичного репозитория передаётся сайту.
+### Сборка расширений и материалов магазинов
 
-### Сборка и материалы для магазинов
-
-После изменения расширения или `public/github.mjs` пересоберите ZIP для Chrome, Edge и Firefox и обновите контрольные суммы.
-
-```sh
+```bash
 python3 scripts/extension.py
 node scripts/checksums.mjs
 ```
 
-В [stores](stores/) лежат актуальные материалы версии `0.2.3`, которые автоматически пересобираются и проверяются скриптом `scripts/extension.py`:
+Файлы версии `0.3.0` в каталоге [stores/](stores/):
+- [stores/RepoScope-Firefox-source-0.3.0.zip](stores/RepoScope-Firefox-source-0.3.0.zip) — исходники для воспроизводимой сборки в Mozilla AMO.
+- [stores/RepoScope-Opera.zip](stores/RepoScope-Opera.zip) — пакет для Opera Add-ons.
+- [stores/PUBLISHING.md](stores/PUBLISHING.md) — инструкция публикации в Firefox AMO, Chrome Web Store и Opera Add-ons.
+- [stores/Listing.txt](stores/Listing.txt) — описания RU/EN, заявление о конфиденциальности, release notes и заметки для ревьюеров.
 
-- [Исходники для проверки Mozilla](stores/RepoScope-Firefox-source-0.2.3.zip) содержат инструкцию по воспроизведению сборки. В магазин загружают ZIP расширения, а этот архив прикладывают отдельно как исходный код.
-- [Пакет для Opera Add-ons](stores/RepoScope-Opera.zip).
-- [Пошаговая инструкция публикации](stores/PUBLISHING.md) для Firefox AMO, Chrome Web Store и Opera Add-ons.
-- [Описание, политика конфиденциальности и заметки для модераторов](stores/Listing.txt).
-- [Значок 128 × 128](extension/icon.png).
+---
 
-## Проверки
+## Доступ к данным, приватный режим и ИИ
 
-    npm ci --ignore-scripts
-    node scripts/build.mjs
-    node --test
-    SMOKE_IN_PROCESS=1 node scripts/smoke.mjs
+- **Гостевой режим:** браузер обращается к `api.github.com` напрямую; лимит GitHub считается по внешнему IP.
+- **Приватные репозитории и вход через GitHub App:** сервер запрашивает данные от имени авторизованного пользователя. Приватные отчёты исключены из общего кэша, локальной истории и ИИ-разбора. Сессия хранится в зашифрованном AES-256-GCM `HttpOnly` cookie до 1 года с автоматической ротацией `refresh_token`; отзыв при выходе фиксируется в Valkey (`QUOTA_URL`).
+- **История и сравнение:** до 20 публичных сводок сохраняются в `localStorage` с поиском, избранным и сравнением до 3 репозиториев. Текст README и токены в историю не записываются.
+- **ИИ-разбор и квоты:** работает только для публичных репозиториев. Личные API-ключи ИИ-провайдеров хранятся в RAM процесса до 1 часа и сбрасываются при выходе или рестарте. Общий пул Cloudflare Workers Free учитывается в Valkey (`QUOTA_URL`) по суточным HMAC-меткам IPv4 / IPv6 `/64` (4 генерации в минуту, 8 за 10 минут, 18 за сутки на сеть; 2 000 нейронов в час и 10 000 в сутки UTC на сайт).
 
-Для проверки запущенного сервиса используйте BASE_URL=http://127.0.0.1:8787 node scripts/smoke.mjs. Для внешнего адреса скачивание архивов целиком включается через CHECK_BINARIES=1. Тестовые ответы GitHub и модели имитируются. Проверки не измеряют нагрузочную способность Render.
+---
 
-### Модели для публичных проектов
+## Локальный запуск, тесты и публикация релизов
 
-На /analyzer откройте «Подключить нейросети». OpenRouter использует OAuth PKCE, Cloudflare — Account ID и токен Workers AI, CLODEX — ключ группы FREE. На тарифе Workers Free переменные FREE_CF_ACCOUNT_ID и FREE_CF_TOKEN включают общий доступ к Gemma и GLM. Личный ключ Cloudflare имеет приоритет. Остаток оценивается по токенам сайта за сутки UTC. Для Render задайте QUOTA_URL с внутренним адресом Valkey. При потере связи общие запросы приостанавливаются. Перезапуск сайта сохраняет учёт, перезапуск бесплатного Valkey может его сбросить. Время начала учёта показано в интерфейсе. При неизвестном расходе сохраняется резерв. Для однократного переноса оценки задайте QUOTA_INITIAL_DAY (номер суток Unix) и QUOTA_INITIAL_SPENT (целое число нейронов). Без хранилища локальная разработка использует счётчик процесса. Точный расход смотрите в Cloudflare. Перед переходом на платный тариф удалите эти переменные. SITE_URL должен совпадать с HTTPS-адресом сервиса. Для локальной проверки используйте http://127.0.0.1:8787 без SITE_URL.
+Требуется Node.js 22+. Единственная внешняя runtime-зависимость сервера — `@redis/client`.
 
-Сервер хранит ключи только в памяти одного процесса до отключения, выхода или истечения часа с начала сессии. Перезапуск сбрасывает подключения. Отключение в RepoScope не отзывает ключ у провайдера. Кнопка проверки лимита OpenRouter запрашивает остаток бюджета ключа максимум раз в минуту. Это не число бесплатных запросов. Доступ к модели проверяется при первом разборе. Ошибки не вызывают автоматических повторов. Cloudflare может учитывать расход по вашему тарифу.
+```bash
+npm ci --ignore-scripts
+node scripts/build.mjs
+node scripts/serve.mjs
+```
 
-При разборе провайдер получает вопрос, метрики, идентификатор коммита и начало публичного README. Все модели получают до 24 путей и фрагменты до пяти публичных исходников. Приоритет у точек входа и основных модулей. Это выборка, код не выполняется. В окне «Разбор кода с ИИ» доступны пути и диапазоны строк, копирование Markdown и экспорт .md. Без доступных исходников интерфейс не отправляет запрос модели. Одинаковые запросы объединяются внутри одной сессии, последние восемь ответов используются повторно до 15 минут. Остановка ожидания не отменяет списание за уже отправленный запрос.
+Локальный адрес — `http://127.0.0.1:8787`. Для работы с переменными окружения скопируйте `.env.example` в `.env` и запустите `node --env-file=.env scripts/serve.mjs`.
 
-### Ограничение нагрузки и данных
+Проверки перед релизом:
 
-Render фильтрует сетевые атаки. В Node.js модуль server/guard.mjs ограничивает частоту запросов и параллельную работу отдельно для ИИ, GitHub, входа, подключений и скачиваний. Ответ 429 содержит Retry-After. Общий предел действует на процесс независимо от адреса. На Render дополнительный лимит клиента применяется при наличии корректного CF-Connecting-IP. Вместо адресов в памяти до минуты хранятся их HMAC. Для нескольких процессов потребуется общий счётчик. Ограничения не заменяют мониторинг доступности и квот.
+```bash
+npm ci --ignore-scripts
+node scripts/build.mjs
+node --test
+SMOKE_IN_PROCESS=1 node scripts/smoke.mjs
+```
 
-Не отправляйте пароли и токены в вопросах, README или фрагментах. Фильтр распознаёт только распространённые форматы. Приватный режим не использует ИИ. Сайт и расширение ограничивают размер ответов GitHub и не следуют редиректам. При переименовании репозитория укажите новый адрес.
+Проверка продакшн-инстанса:
 
-Скачиваемые расширения версии 0.2.3 и сборка Arch 1.0.0-2 обновлены отдельно. Материалы магазинов, Windows и Ubuntu относятся к предыдущим выпускам.
+```bash
+BASE_URL=https://reposcope-5z6p.onrender.com node scripts/smoke.mjs
+BASE_URL=https://reposcope-5z6p.onrender.com CHECK_BINARIES=1 node scripts/smoke.mjs
+```
 
-### Чат по коду
+Публикация настольных сборок на [GitHub Releases](https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest) (старые пути `/downloads/<desktop-archive>` перенаправляют через `302`; базовый URL задаётся через `RELEASES_URL`):
 
-На странице анализатора кнопка «Чат с ИИ» находится внизу справа. После анализа публичного проекта можно задавать уточняющие вопросы. Enter отправляет сообщение, Shift+Enter добавляет строку, Escape сворачивает чат. На узком экране чат занимает отдельный экран. Диалог хранится в памяти страницы, модель получает до трёх последних пар сообщений с укороченными ответами. Переключение модели чата или репозитория очищает переписку. В приватном режиме чат отключён.
+```bash
+node scripts/release.mjs
+node scripts/release.mjs --publish --tag v2.2.0 --title "RepoScope v2.2.0"
+```
 
+Настройка переменных окружения (`SITE_URL`, `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET`, `GITHUB_APP_SLUG`, `SESSION_SECRET`, `QUOTA_URL`, `FREE_CF_*`) и деплой на Render описаны в [DEPLOY.md](DEPLOY.md).
 
-### Ограничения общей квоты
-
-В Valkey хранятся счётчики с автоматическим удалением и ежедневными HMAC-метками IPv4 или сети IPv6 /64. На сеть разрешены 4 генерации в минуту, 8 за десять минут и 18 за сутки. На весь сайт действуют ограничения в 30 генераций за минуту, 40 за десять минут, 2 000 нейронов за час UTC и 10 000 за сутки UTC. Резерв учитывает максимально допустимую длину ответа. При отсутствии адреса от прокси применяется общий лимит для неизвестных клиентов. Для интеграционного теста задайте VALKEY_SERVER с путём к локальному исполняемому файлу valkey-server. Тест создаёт временный сокет без доступа к рабочему хранилищу.
+---
 
 ## Лицензия
 
-Проект распространяется под лицензией [MIT](LICENSE).
+[MIT](LICENSE).

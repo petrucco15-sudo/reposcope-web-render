@@ -1,8 +1,10 @@
 import { plot } from "./chart.mjs";
 import { initTheme } from "./theme.mjs";
+import { initI18n } from "./i18n.mjs";
 import { initMotion } from "./motion.mjs";
 
 initTheme();
+initI18n();
 initMotion();
 
 const element = id => document.getElementById(id);

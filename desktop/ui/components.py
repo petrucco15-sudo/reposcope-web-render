@@ -32,12 +32,14 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QFileDialog,
     QFrame,
     QGraphicsOpacityEffect,
     QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -51,6 +53,8 @@ from PySide6.QtWidgets import (
 
 import ui.theme as theme_module
 from services.auth_store import AuthStore, AuthSyncError, DesktopLoopbackAuth, StoredAuthSession
+from services.preferences import export_profile_json, import_profile_json
+from services.updater import UpdateInfo, is_safe_release_url
 from ui.theme import (
     ANIMATIONS_ENABLED,
     COLORS,
@@ -93,6 +97,10 @@ PRIMER_DARK_TOKENS: dict[str, str] = {
     "warning": "#d29922",
     "danger": "#f85149",
     "purple": "#a371f7",
+    "badge_bg": "#172334",
+    "badge_border": "#264C7E",
+    "control": "#212830",
+    "control_hover": "#2A313C",
 }
 
 PRIMER_LIGHT_TOKENS: dict[str, str] = {
@@ -116,6 +124,10 @@ PRIMER_LIGHT_TOKENS: dict[str, str] = {
     "warning": "#9a6700",
     "danger": "#cf222e",
     "purple": "#8250df",
+    "badge_bg": "#DDF4FF",
+    "badge_border": "#80CCFF",
+    "control": "#F6F8FA",
+    "control_hover": "#EAEEF2",
 }
 
 # Official GitHub Linguist language colors for crisp repository language bars.
@@ -1108,6 +1120,125 @@ class TopBar(QFrame):
         self.action_stack.setCurrentWidget(self.cancel_button if busy else self.analyze_button)
 
 
+class UpdateBanner(QFrame):
+    """Subtle GitHub Primer info strip announcing a newer RepoScope release."""
+
+    dismissed = Signal(str)
+    download_requested = Signal(str)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("updateBanner")
+        self._version: str = ""
+        self._html_url: str = ""
+        self._notes: str = ""
+
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(12, 8, 12, 8)
+        layout.setSpacing(8)
+
+        self.message_label = QLabel()
+        self.message_label.setObjectName("updateBannerMessage")
+        self.message_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.message_label.setWordWrap(True)
+
+        self.download_button = QPushButton("Скачать ↗")
+        self.download_button.setObjectName("updateDownloadButton")
+        self.download_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.download_button.clicked.connect(self._open_download)
+
+        self.dismiss_button = QPushButton("Скрыть")
+        self.dismiss_button.setObjectName("updateDismissButton")
+        self.dismiss_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.dismiss_button.clicked.connect(self.dismiss)
+
+        layout.addWidget(self.message_label, 1)
+        layout.addWidget(self.download_button)
+        layout.addWidget(self.dismiss_button)
+
+        self.refresh_theme()
+        self.hide()
+
+    @property
+    def version(self) -> str:
+        return self._version
+
+    @property
+    def html_url(self) -> str:
+        return self._html_url
+
+    def show_update(self, version: str | UpdateInfo, html_url: str = "", notes: str = "") -> None:
+        if isinstance(version, UpdateInfo):
+            info = version
+            resolved_version = info.version
+            resolved_url = info.html_url
+            resolved_notes = info.notes
+        else:
+            resolved_version = str(version)
+            resolved_url = str(html_url)
+            resolved_notes = str(notes)
+
+        cleaned_version = resolved_version.strip().lstrip("vV")
+        if not cleaned_version or not is_safe_release_url(resolved_url):
+            return
+
+        self._version = cleaned_version
+        self._html_url = resolved_url.strip()
+        self._notes = resolved_notes.strip()
+        self.message_label.setText(f"Доступна новая версия RepoScope v{self._version}")
+        if self._notes:
+            preview = self._notes.splitlines()[0][:240]
+            self.setToolTip(preview)
+        else:
+            self.setToolTip("")
+        self.show()
+
+    def _open_download(self) -> None:
+        if not is_safe_release_url(self._html_url):
+            return
+        self.download_requested.emit(self._html_url)
+        QDesktopServices.openUrl(QUrl(self._html_url))
+
+    def dismiss(self) -> None:
+        dismissed_version = self._version
+        self.hide()
+        if dismissed_version:
+            self.dismissed.emit(dismissed_version)
+
+    def refresh_theme(self) -> None:
+        bg = theme_color("badge_bg")
+        border = theme_color("badge_border")
+        text = theme_color("text")
+        muted = theme_color("muted")
+        blue = theme_color("blue")
+        control = theme_color("control")
+        control_hover = theme_color("control_hover")
+        btn_border = theme_color("border")
+        btn_border_hover = theme_color("border_hover")
+        self.setStyleSheet(
+            "QFrame#updateBanner {"
+            f"background: {bg}; border: 1px solid {border}; border-radius: 6px;"
+            "}"
+            "QLabel#updateBannerMessage {"
+            f"color: {text}; background: transparent; border: none; font-size: 13px; font-weight: 500;"
+            "}"
+            "QPushButton#updateDownloadButton {"
+            f"min-height: 28px; padding: 0 12px; font-size: 12px; font-weight: 500;"
+            f"color: {blue}; background: {control}; border: 1px solid {btn_border}; border-radius: 6px;"
+            "}"
+            "QPushButton#updateDownloadButton:hover {"
+            f"background: {control_hover}; border-color: {btn_border_hover};"
+            "}"
+            "QPushButton#updateDismissButton {"
+            f"min-height: 28px; padding: 0 8px; font-size: 12px; font-weight: 500;"
+            f"color: {muted}; background: transparent; border: 1px solid transparent; border-radius: 6px;"
+            "}"
+            "QPushButton#updateDismissButton:hover {"
+            f"color: {text}; background: {control_hover}; border-color: {btn_border};"
+            "}"
+        )
+
+
 class RepositoryHeader(QFrame):
     open_requested = Signal()
     refresh_requested = Signal()
@@ -1822,6 +1953,7 @@ class EvaluationSettingsDialog(QDialog):
         self.resize(780, 660)
         self._controls: dict[str, tuple[QCheckBox, QSpinBox, QSpinBox, EvaluationCriterion]] = {}
         self._current_profile = PRESET_PROFILES["open_source"]
+        self._custom_profile_meta: tuple[str, str] | None = None
 
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 20, 20, 20)
@@ -1839,13 +1971,28 @@ class EvaluationSettingsDialog(QDialog):
 
         preset_row = QHBoxLayout()
         preset_row.setContentsMargins(0, 0, 0, 0)
-        preset_row.setSpacing(12)
+        preset_row.setSpacing(8)
         preset_row.addWidget(QLabel("Профиль"))
         self.profile_combo = QComboBox()
         for key, profile in PRESET_PROFILES.items():
             self.profile_combo.addItem(profile.name, key)
         self.profile_combo.currentIndexChanged.connect(self._load_selected_profile)
         preset_row.addWidget(self.profile_combo, 1)
+
+        self.import_button = QPushButton("Импорт JSON")
+        self.import_button.setObjectName("secondaryButton")
+        self.import_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.import_button.setToolTip("Загрузить критерии оценки из JSON-файла")
+        self.import_button.clicked.connect(self._import_profile_json)
+        preset_row.addWidget(self.import_button)
+
+        self.export_button = QPushButton("Экспорт JSON")
+        self.export_button.setObjectName("secondaryButton")
+        self.export_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.export_button.setToolTip("Сохранить текущие критерии оценки в JSON-файл")
+        self.export_button.clicked.connect(self._export_profile_json)
+        preset_row.addWidget(self.export_button)
+
         root.addLayout(preset_row)
 
         self.description = QLabel()
@@ -1887,10 +2034,13 @@ class EvaluationSettingsDialog(QDialog):
         self._current_profile = profile
         preset_key = profile.key if profile.key in PRESET_PROFILES else None
         if preset_key:
+            self._custom_profile_meta = None
             index = self.profile_combo.findData(preset_key)
             self.profile_combo.blockSignals(True)
             self.profile_combo.setCurrentIndex(index)
             self.profile_combo.blockSignals(False)
+        else:
+            self._custom_profile_meta = (profile.name, profile.description)
         self._render_profile(profile)
 
     def _clear_grid(self) -> None:
@@ -1902,6 +2052,7 @@ class EvaluationSettingsDialog(QDialog):
 
     def _load_selected_profile(self) -> None:
         key = self.profile_combo.currentData()
+        self._custom_profile_meta = None
         self._current_profile = PRESET_PROFILES[str(key)]
         self._render_profile(self._current_profile)
 
@@ -1990,7 +2141,56 @@ class EvaluationSettingsDialog(QDialog):
         )
         if criteria == expanded_base:
             return base
+        if self._custom_profile_meta is not None:
+            custom_name, custom_desc = self._custom_profile_meta
+            return EvaluationProfile("custom", custom_name, custom_desc, criteria)
         return EvaluationProfile("custom", f"{base.name} · свой", "Пользовательские критерии и веса", criteria)
+
+    def export_profile_to_file(self, path: str) -> bool:
+        profile = self._build_profile()
+        try:
+            export_profile_json(profile, path)
+        except OSError as exc:
+            QMessageBox.warning(
+                self,
+                "Ошибка экспорта",
+                f"Не удалось сохранить файл критериев: {exc}",
+            )
+            return False
+        return True
+
+    def import_profile_from_file(self, path: str) -> bool:
+        try:
+            profile = import_profile_json(path)
+        except (OSError, ValueError) as exc:
+            QMessageBox.warning(
+                self,
+                "Ошибка импорта",
+                f"Не удалось загрузить критерии из JSON: {exc}",
+            )
+            return False
+        self.set_profile(profile)
+        return True
+
+    def _export_profile_json(self) -> None:
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Экспорт критериев оценки",
+            "reposcope-criteria.json",
+            "JSON (*.json)",
+        )
+        if path:
+            self.export_profile_to_file(path)
+
+    def _import_profile_json(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Импорт критериев оценки",
+            "",
+            "JSON (*.json)",
+        )
+        if path:
+            self.import_profile_from_file(path)
 
     def _handle_button(self, button: QPushButton) -> None:
         if self.buttons.standardButton(button) == QDialogButtonBox.StandardButton.Apply:

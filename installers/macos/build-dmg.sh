@@ -5,7 +5,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 DESKTOP_DIR="$REPO_ROOT/desktop"
 
-VERSION="${VERSION:-2.1.0}"
+VERSION="${VERSION:-2.2.0}"
 OUT_DIR="${1:-${OUT_DIR:-$REPO_ROOT/release-assets}}"
 OUTPUT_DMG="$OUT_DIR/RepoScope-macOS.dmg"
 PYTHON_BIN="${PYTHON_BIN:-python3}"

@@ -4,14 +4,18 @@ import { ciLabel, testLabel, exportReportJson, initHistory } from "./history.mjs
 import { initConnections } from "./connections.mjs";
 import { initAiPanel } from "./ai-panel.mjs";
 import { initTheme } from "./theme.mjs";
+import { initI18n } from "./i18n.mjs";
 import { initMotion, animateReport } from "./motion.mjs";
 import { renderReadmeMarkdown } from "./markdown.mjs";
 import { renderContributors, summarizeAiEvidence } from "./contributors.mjs";
 import { linguistColor, formatRepoSize, renderRepoMeta, renderLanguageBar, renderCommitHeatmap, renderRecentCommits, renderLiveCiRuns, renderEngineeringSignals, buildCloneCommand, buildMarkdownSummary } from "./insights.mjs";
 import { initCriteriaPanel } from "./criteria.mjs";
+import { renderBadgeEmbed, renderScoreTrend, initRuntimeGuard } from "./extras.mjs";
 
 initTheme();
+initI18n();
 initMotion();
+initRuntimeGuard({ bannerEl: typeof document !== "undefined" ? document.getElementById("offline-banner") : null });
 
 const element = id => document.getElementById(id);
 const form = element("lookup");
@@ -342,6 +346,14 @@ function renderReport(report) {
   element("ai-mention").hidden = !mentions.length;
   element("ai-source").textContent = mentions.length ? summarizeAiEvidence(report) : "";
   renderScoreSection(report);
+  const badgeBox = element("badge-embed");
+  if (badgeBox) renderBadgeEmbed(badgeBox, report, { textNode, button });
+  const trendBox = element("score-trend");
+  if (trendBox && historyManager?.getRecords) {
+    const records = historyManager.getRecords();
+    const withCurrent = report.privateMode ? records : [...records, { name: repo.full_name, checkedAt: report.checkedAt, score: report.score }];
+    renderScoreTrend(trendBox, withCurrent, repo.full_name, { textNode });
+  }
   showActivity(report);
   renderLanguages(report.languages);
   renderEngineeringSignals(report, { element, textNode, githubLink });

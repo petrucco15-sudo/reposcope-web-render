@@ -1,51 +1,100 @@
-RepoScope (v0.2.3)
-https://reposcope-5z6p.onrender.com/#extension
+RepoScope (v0.3.0)
+Homepage: https://reposcope-5z6p.onrender.com/#extension
+Privacy Policy: https://reposcope-5z6p.onrender.com/privacy
+
+--------------------------------------------------------------------------------
+Русский (RU)
+--------------------------------------------------------------------------------
 
 Краткое описание
-Оценка публичного репозитория GitHub, быстрые метрики, признаки тестов и результаты GitHub Actions по нажатию на значок.
+Оценка репозитория GitHub (Health Score web-3), метрики, признаки тестов, статус GitHub Actions и синхронизация входа GitHub по клику.
 
 Описание
-RepoScope помогает быстро оценить публичный репозиторий GitHub перед тем, как использовать его в своей работе. Откройте страницу проекта на github.com или www.github.com (включая вложенные разделы — файлы, Issues, Pull Requests) и нажмите на значок расширения.
+RepoScope оценивает репозиторий GitHub до его подключения к проекту. Откройте страницу репозитория на github.com или www.github.com (включая вложенные разделы: файлы, Issues, Pull Requests) и нажмите на значок расширения.
 
-Что показывает всплывающее окно (v0.2.3):
-• Итоговый индекс Health Score от 0 до 100 с круговым индикатором, уровнем оценки («Отлично», «Хорошо», «Средне», «Низкий») и процентом доступных данных.
-• Строку метаданных (основная ветка, лицензия, пометка об архиве) и быстрые метрики: звёзды, форки и статус GitHub Actions (CI).
-• Разбивку по 7 критериям с наглядными мини-шкалами прогресса и пояснениями при наведении: активность коммитов, число участников, релизы, README, лицензия, признаки файлов тестов и последние запуски GitHub Actions.
-• Отдельную метку «ИИ в разработке», если среди участников есть ИИ-агенты (Claude, Copilot, Cursor, Codex, Devin и др.) или README прямо заявляет о создании с ИИ (не влияет на Health Score).
-• Дату последнего коммита, плавный скелет-загрузчик при обращении к GitHub API, кнопку обновления данных в шапке окна и кнопку повтора при ошибке сети или лимита API.
-• Ссылку для перехода к полному отчёту на сайте RepoScope.
+Что отображает всплывающее окно (v0.3.0):
+• Итоговый Health Score (формула web-3) от 0 до 100 с круговым индикатором, уровнем оценки («Отлично», «Хорошо», «Средне», «Низкий») и процентом доступных данных.
+• Строку метаданных (основная ветка, лицензия, статус архива) и быстрые метрики: звёзды, форки и статус GitHub Actions (CI).
+• Разбивку по 7 критериям со шкалами прогресса и пояснениями при наведении: активность коммитов, участники, релизы, README, лицензия, имена тестовых файлов и последние 5 push-запусков GitHub Actions.
+• Отдельную метку «ИИ в разработке», если среди участников есть ИИ-агенты (Claude, Copilot, Cursor, Codex, Devin и др.) или README указывает на разработку с ИИ. Метка не влияет на Health Score.
+• Опциональную синхронизацию входа GitHub с сайтом RepoScope: при активной сессии на reposcope-5z6p.onrender.com расширение сохраняет её локально в `storage.local` и использует ваш лимит GitHub API. Адреса открытых вкладок на сервер RepoScope не передаются.
+• Переключатель языка (RU / EN), дату последнего коммита, индикатор загрузки, кнопку обновления в шапке и повтор запроса при ошибке сети или лимита API.
+• Ссылку для перехода к полному отчёту на сайте RepoScope (Bus Factor, распределение языков, 12-недельная тепловая карта коммитов, AI Code Review).
 
-Интерфейс на русском языке. Требуется доступ к публичному GitHub API (`https://api.github.com`). Оценка является эвристической и не заменяет аудит безопасности или ручную проверку кода.
+Оценка эвристическая и не заменяет аудит безопасности или ручную проверку кода.
+
+Что нового в v0.3.0 (Release Notes RU)
+• Добавлена синхронизация входа GitHub с сайтом RepoScope (хранится локально в `storage.local`, URL вкладок на сервер RepoScope не отправляются).
+• Формула Health Score обновлена до `web-3`, расширено определение ИИ-агентов среди участников.
+• Добавлен переключатель языка интерфейса RU / EN.
+• Опубликована политика конфиденциальности: https://reposcope-5z6p.onrender.com/privacy.
 
 Конфиденциальность
-Только при нажатии на значок RepoScope читает адрес активной вкладки (`activeTab`) и извлекает владельца и имя репозитория (`owner/repo`) для адресов `https://github.com/...` и `https://www.github.com/...`. Эти два значения передаются напрямую в публичный API GitHub (`https://api.github.com`) для получения сведений о репозитории. Путь к файлу, параметры запроса и фрагмент URL не передаются. При открытии закрытого репозитория его имя может быть отправлено в публичный запрос к GitHub, однако расширение не использует учётные данные пользователя (`credentials: "omit"`) и не получает доступа к закрытому коду.
+Полный текст политики конфиденциальности: https://reposcope-5z6p.onrender.com/privacy
 
-Расширение не имеет фонового скрипта, не хранит историю просмотров, не отслеживает переходы между вкладками и не использует аналитику или рекламные трекеры. Переход по ссылке «Полный отчёт на сайте» выполняется только по клику пользователя и открывает сайт RepoScope с именем публичного репозитория в параметре адреса. Сам веб-сайт отдельно сохраняет до 20 сводок локально в браузере (удаляются в разделе «История и сравнение»).
+• `activeTab`: только при клике на значок RepoScope читает URL активной вкладки и извлекает пару `owner/repo` для `https://github.com/...` и `https://www.github.com/...`. Эти два значения передаются напрямую в GitHub REST API (`https://api.github.com`). Путь к файлу, параметры запроса и фрагмент URL не передаются.
+• `storage`: используется для локального хранения синхронизированной сессии входа GitHub и языковой настройки в `storage.local`. История просмотров не хранится.
+• `host_permissions`:
+  - `https://api.github.com/*` — прямые запросы к GitHub REST API за метриками репозитория.
+  - `https://reposcope-5z6p.onrender.com/*` — используется только для синхронизации активной сессии входа GitHub с сайтом RepoScope. URL вкладок и имена просматриваемых репозиториев на `reposcope-5z6p.onrender.com` не отправляются.
+• В расширении нет фонового скрипта (service worker), отслеживания переходов между вкладками, аналитики, рекламы и удалённого кода. Переход к полному отчёту на сайте выполняется только по клику пользователя.
+
+--------------------------------------------------------------------------------
+English (EN)
+--------------------------------------------------------------------------------
 
 English summary
-Inspect a public GitHub repository's Health Score, quick metrics, test signals, and GitHub Actions CI status right from the toolbar. Russian UI.
+Check a GitHub repository's Health Score (web-3), key metrics, test signals, and GitHub Actions CI status on click.
 
 English description
-RepoScope helps you quickly evaluate a public GitHub repository before adopting it. Open any repository page or subpage on github.com or www.github.com and click the RepoScope toolbar icon.
+RepoScope evaluates a GitHub repository before you adopt it. Open any repository page or subpage on github.com or www.github.com and click the RepoScope toolbar icon.
 
-What the popup shows (v0.2.3):
-• A 0–100 Health Score gauge with rating badge and data coverage percentage.
-• Repository metadata (default branch, license, archived status) and a quick metrics strip (stars, forks, and GitHub Actions CI summary).
-• A 7-criterion breakdown with progress bars and hover tooltips: commit activity, contributors, releases, README, license, test file evidence, and recent GitHub Actions runs.
-• An independent AI-mention badge when README or contributors reference AI tools (does not affect Health Score).
-• Latest commit date, animated skeleton loader during API requests, a header refresh button, and an error retry action.
-• An optional button to open the full report on the RepoScope website.
+What the popup shows (v0.3.0):
+• A 0–100 Health Score gauge (`web-3` formula) with rating badge and data coverage percentage.
+• Repository metadata (default branch, license, archived flag) and quick metrics (stars, forks, GitHub Actions CI status).
+• A 7-criterion breakdown with progress bars and tooltips: commit activity, contributors, releases, README, license, test file signals, and the last 5 push runs of GitHub Actions.
+• A separate AI-agent / AI-mention badge when contributors include AI coding agents or README references AI assistance. The badge does not affect Health Score.
+• Optional GitHub login sync with the RepoScope website: if you are signed in on reposcope-5z6p.onrender.com, the extension stores your synced session locally in `storage.local` to use your GitHub API rate limit without sending tab URLs to RepoScope.
+• RU / EN interface toggle, latest commit date, loading state, header refresh button, and retry action on network or rate-limit errors.
+• An optional link to open the full report on the RepoScope website (Bus Factor, Linguist breakdown, 12-week commit heatmap, AI Code Review).
 
-The score is a heuristic, not a security audit. The interface is in Russian and uses the public GitHub REST API without authentication.
+The score is a heuristic, not a security audit.
+
+Release notes (v0.3.0)
+• Added optional GitHub login sync with reposcope-5z6p.onrender.com stored locally in `storage.local` (tab URLs are not sent to RepoScope).
+• Upgraded scoring to `web-3` and expanded AI-agent contributor detection.
+• Added RU / EN UI language toggle.
+• Published full Privacy Policy at https://reposcope-5z6p.onrender.com/privacy.
 
 Privacy statement (English)
-RepoScope reads the active tab URL only when the user clicks the toolbar icon (`activeTab`), solely to parse `owner/repo` on `https://github.com` or `https://www.github.com`. Only `owner/repo` is sent directly to `https://api.github.com` with `credentials: "omit"` and `referrerPolicy: "no-referrer"`. File paths, query strings, and URL fragments are never transmitted. There is no background script, no local browsing history in the extension, no telemetry, and no remotely hosted code. Clicking the optional full-report link opens `https://reposcope-5z6p.onrender.com/analyzer?repo=owner/repo` in a new tab.
+Full Privacy Policy: https://reposcope-5z6p.onrender.com/privacy
 
-Reviewer notes
-Version: 0.2.3. No login or API key is required.
+• `activeTab`: RepoScope reads the active tab URL only when the user clicks the toolbar icon, solely to parse `owner/repo` on `https://github.com` or `https://www.github.com`. Only `owner/repo` is sent directly to `https://api.github.com`. File paths, query strings, and URL fragments are not transmitted.
+• `storage`: Used only to store the optional synced GitHub login session and UI language preference locally in `storage.local`. No browsing history is stored.
+• `host_permissions`:
+  - `https://api.github.com/*` — direct GitHub REST API requests for repository metrics.
+  - `https://reposcope-5z6p.onrender.com/*` — used solely to sync an active GitHub login session from the RepoScope website. Active tab URLs and repository names are not sent to `reposcope-5z6p.onrender.com`.
+• There is no background script / service worker, no cross-tab tracking, no analytics or ads, and no remotely hosted code. Opening the full report on `https://reposcope-5z6p.onrender.com/analyzer?repo=owner/repo` happens only when the user explicitly clicks the link.
+
+--------------------------------------------------------------------------------
+Reviewer notes (AMO / Chrome Web Store / Opera Add-ons)
+--------------------------------------------------------------------------------
+
+Version: 0.3.0. Works without login or API key via the public GitHub REST API. GitHub session sync is optional.
+Privacy Policy URL: https://reposcope-5z6p.onrender.com/privacy
+
+Test instructions:
 1. Open https://github.com/vitejs/vite (or https://www.github.com/vitejs/vite/tree/main) and click the RepoScope toolbar icon.
-2. Observe the skeleton loader, then verify the Health Score gauge, quick metrics strip (stars, forks, CI), 7 criterion progress bars with hover tooltips, last commit date, the header Refresh button, and the optional "Полный отчёт на сайте" link.
-3. Open any non-GitHub page (e.g. https://example.com) and click the icon: the popup displays usage instructions and makes zero network requests.
-4. Permissions: `activeTab` is used strictly on click to read the current tab URL; `host_permissions` is restricted to `https://api.github.com/*`. In Firefox, `browser_specific_settings.gecko.data_collection_permissions` declares `required: ["browsingActivity"]` solely because `owner/repo` parsed from the active GitHub tab URL is sent to `api.github.com` on click.
-5. Security & build: strict MV3 CSP (`default-src 'self'; script-src 'self'; connect-src https://api.github.com; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'`), zero `innerHTML`, zero remote code, no background worker, no transpilation or bundling. Manrope fonts are bundled locally with `Manrope-LICENSE.txt`.
-6. Firefox AMO source build: extract `RepoScope-Firefox-source-0.2.3.zip` and run `python3 scripts/extension.py` (Python 3 stdlib only, offline). It deterministically reproduces `downloads/RepoScope-Firefox.zip` byte-for-byte.
+2. Verify the loading state, Health Score (`web-3`) gauge, quick metrics (stars, forks, CI), 7 criterion progress bars with tooltips, last commit date, RU/EN toggle, header Refresh button, and the optional full-report link.
+3. Open a non-GitHub page (e.g. https://example.com) and click the icon: the popup shows usage instructions and makes zero requests to `api.github.com`.
+4. Optional session sync check: inspect the popup Network tab in DevTools and confirm that requests to `https://reposcope-5z6p.onrender.com` are limited to session/profile sync and do not include the active tab URL or `owner/repo`.
+5. Permissions justification:
+   - `activeTab`: strictly on click to read the active tab URL and extract `owner/repo` on `github.com` / `www.github.com`.
+   - `storage`: stores the optional synced GitHub session and language preference locally in `storage.local`.
+   - `host_permissions`: `https://api.github.com/*` (direct GitHub API metrics) and `https://reposcope-5z6p.onrender.com/*` (optional login session sync without sending tab URLs).
+   - Firefox AMO: `browser_specific_settings.gecko.data_collection_permissions` declares `required: ["browsingActivity"]` because `owner/repo` parsed from the active GitHub tab URL is sent to `api.github.com` on click.
+6. Security and build:
+   - Strict MV3 CSP: `default-src 'self'; script-src 'self'; connect-src https://api.github.com https://reposcope-5z6p.onrender.com; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'`
+   - Zero `innerHTML`, zero remote code, no background worker, no transpilation or bundling. Manrope fonts are bundled locally with `Manrope-LICENSE.txt`.
+7. Firefox AMO reproducible source build:
+   - Extract `stores/RepoScope-Firefox-source-0.3.0.zip` and run `python3 scripts/extension.py` (Python 3 stdlib only, offline). It deterministically reproduces `downloads/RepoScope-Firefox.zip` byte-for-byte.

@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           reposcope
-Version:        2.1.0
+Version:        2.2.0
 Release:        1%{?dist}
 Summary:        GitHub Repository Analyzer desktop application
 
@@ -69,6 +69,9 @@ fi
 %{_datadir}/icons/hicolor/128x128/apps/reposcope.png
 
 %changelog
+* Thu Dec 24 2026 RepoScope <reposcope@users.noreply.github.com> - 2.2.0-1
+- Update RepoScope desktop release to 2.2.0 (cross-surface GitHub login sync, auto-updater, bilingual RU/EN, web-3 parity).
+
 * Wed Dec 23 2026 RepoScope <reposcope@users.noreply.github.com> - 2.1.0-1
 - Update RepoScope desktop release to 2.1.0 and clean bytecode on uninstall.
 

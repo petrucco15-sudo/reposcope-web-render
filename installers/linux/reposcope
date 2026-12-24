@@ -1,5 +1,82 @@
 #!/bin/sh
 set -eu
 
-export PYTHONPATH="/usr/share/reposcope${PYTHONPATH:+:$PYTHONPATH}"
-exec /usr/bin/python3 /usr/share/reposcope/main.py "$@"
+# Resolve application directory: explicit override -> sibling ../share/reposcope -> system /usr/share/reposcope
+SCRIPT_PATH="$0"
+if command -v readlink >/dev/null 2>&1; then
+  RESOLVED="$(readlink -f "$SCRIPT_PATH" 2>/dev/null || true)"
+  if [ -n "$RESOLVED" ]; then
+    SCRIPT_PATH="$RESOLVED"
+  fi
+fi
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$SCRIPT_PATH")" 2>/dev/null && pwd)"
+SIBLING_APP_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." 2>/dev/null && pwd)/share/reposcope"
+
+if [ -n "${REPOSCOPE_APP_DIR:-}" ] && [ -f "${REPOSCOPE_APP_DIR}/main.py" ]; then
+  APP_DIR="$REPOSCOPE_APP_DIR"
+elif [ -f "${SIBLING_APP_DIR}/main.py" ]; then
+  APP_DIR="$SIBLING_APP_DIR"
+elif [ -f "/usr/share/reposcope/main.py" ]; then
+  APP_DIR="/usr/share/reposcope"
+else
+  printf 'RepoScope: не найден файл запуска main.py (проверены %s и /usr/share/reposcope).\n' "$SIBLING_APP_DIR" >&2
+  exit 1
+fi
+
+notify_error() {
+  msg="$1"
+  printf '%s\n' "$msg" >&2
+  if [ ! -t 2 ]; then
+    if command -v notify-send >/dev/null 2>&1; then
+      notify-send -a "RepoScope" -u critical "Ошибка запуска RepoScope" "$msg" >/dev/null 2>&1 || true
+    elif command -v zenity >/dev/null 2>&1; then
+      zenity --error --title="RepoScope" --text="$msg" >/dev/null 2>&1 || true
+    elif command -v kdialog >/dev/null 2>&1; then
+      kdialog --error "$msg" --title "RepoScope" >/dev/null 2>&1 || true
+    fi
+  fi
+}
+
+check_python() {
+  cand="$1"
+  [ -n "$cand" ] && [ -x "$cand" ] || return 1
+  "$cand" -c "import PySide6.QtWidgets, requests, dotenv" >/dev/null 2>&1
+}
+
+PYTHON_BIN=""
+for candidate in \
+  "${REPOSCOPE_PYTHON:-}" \
+  "/usr/bin/python3" \
+  "$(command -v python3 2>/dev/null || true)" \
+  "${XDG_DATA_HOME:-$HOME/.local/share}/reposcope/venv/bin/python"
+do
+  if check_python "$candidate"; then
+    PYTHON_BIN="$candidate"
+    break
+  fi
+done
+
+if [ -z "$PYTHON_BIN" ]; then
+  if [ -r /etc/os-release ] && grep -qiE 'arch|manjaro|endeavouros|cachyos' /etc/os-release; then
+    HINT="Установите зависимости: sudo pacman -S python pyside6 python-requests python-dotenv"
+  elif [ -r /etc/os-release ] && grep -qiE 'debian|ubuntu|mint|pop' /etc/os-release; then
+    HINT="Установите зависимости: sudo apt install python3 python3-pyside6.qtwidgets python3-pyside6.qtgui python3-pyside6.qtcore python3-requests python3-dotenv"
+  elif [ -r /etc/os-release ] && grep -qiE 'fedora|rhel|centos' /etc/os-release; then
+    HINT="Установите зависимости: sudo dnf install python3 python3-pyside6 python3-requests python3-dotenv"
+  else
+    HINT="Установите Python 3.10+ и пакеты PySide6, requests, python-dotenv."
+  fi
+  notify_error "Не найдены зависимости Python (PySide6, requests, python-dotenv). $HINT"
+  exit 1
+fi
+
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONPATH="${APP_DIR}${PYTHONPATH:+:$PYTHONPATH}"
+
+# On Linux graphical sessions, prefer Wayland with automatic X11/XWayland fallback
+# without overriding explicit user QT_QPA_PLATFORM (e.g., offscreen in CI/tests).
+if [ -z "${QT_QPA_PLATFORM:-}" ] && { [ -n "${WAYLAND_DISPLAY:-}" ] || [ -n "${DISPLAY:-}" ]; }; then
+  export QT_QPA_PLATFORM="wayland;xcb"
+fi
+
+exec "$PYTHON_BIN" "${APP_DIR}/main.py" "$@"

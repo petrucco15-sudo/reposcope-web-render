@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Universal native installer for RepoScope Desktop
+# Universal native installer for RepoScope Desktop (v2.2.0)
 # Supports: macOS, Arch Linux (CachyOS/Manjaro/EndeavourOS), Debian/Ubuntu (Mint/Pop!_OS), Fedora/RHEL (Nobara)
 
+INSTALLER_VERSION="2.2.0"
 DEFAULT_BASE_URL="https://github.com/petrucco15-sudo/reposcope-web-render/releases/latest/download"
 BASE_URL="${REPOSCOPE_RELEASES_URL:-$DEFAULT_BASE_URL}"
 DRY_RUN=0
 OVERRIDE_OS=""
 
 usage() {
-  cat <<'EOF'
-RepoScope Universal Desktop Installer
+  cat <<EOF
+RepoScope Universal Desktop Installer (v${INSTALLER_VERSION})
 
 Usage:
   install.sh [options]

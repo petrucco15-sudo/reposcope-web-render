@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Downloads, verifies (SHA-256), and installs RepoScope for Windows x64.
+    Downloads, verifies (SHA-256), and installs RepoScope Desktop (v2.2.0) for Windows x64.
 
 .DESCRIPTION
     Fetches RepoScope-Setup-Windows-x64.exe and SHA256SUMS from GitHub Releases,
@@ -35,12 +35,14 @@ $ErrorActionPreference = "Stop"
 # Ensure TLS 1.2 on Windows PowerShell 5.1
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
+$InstallerVersion = "2.2.0"
 $ArtifactName = "RepoScope-Setup-Windows-x64.exe"
 $BaseUrl = $ReleaseBaseUrl.TrimEnd("/")
 $InstallerUrl = "$BaseUrl/$ArtifactName"
 $SumsUrl = "$BaseUrl/SHA256SUMS"
 
 if ($DryRun) {
+    Write-Host "[dry-run] Target version: v$InstallerVersion"
     Write-Host "[dry-run] Installer URL : $InstallerUrl"
     Write-Host "[dry-run] Checksums URL : $SumsUrl"
     if ($Silent) {

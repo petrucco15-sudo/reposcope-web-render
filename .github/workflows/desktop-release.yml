@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v2.1.0). Used when publish is true."
+        description: "Release tag (e.g. v2.2.0). Used when publish is true."
         required: false
-        default: "v2.1.0"
+        default: "v2.2.0"
         type: string
       publish:
         description: "Create/update GitHub Release with built artifacts"
@@ -25,7 +25,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  APP_VERSION: "2.1.0"
+  APP_VERSION: "2.2.0"
 
 jobs:
   build-windows:
@@ -47,6 +47,19 @@ jobs:
           }
           "BUILD_VERSION=$ver" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
 
+      - name: Check Windows code-signing credentials
+        shell: pwsh
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          if (-not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_BASE64) -and -not [string]::IsNullOrWhiteSpace($env:WINDOWS_CERT_PASSWORD)) {
+            "HAS_WIN_CERT=true" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          } else {
+            "HAS_WIN_CERT=false" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+            Write-Host "Windows code-signing secrets not configured; skipping signing."
+          }
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
@@ -66,6 +79,7 @@ jobs:
         shell: pwsh
         env:
           QT_QPA_PLATFORM: offscreen
+          REPOSCOPE_DISABLE_UPDATE_CHECK: "1"
         run: .\dist\RepoScope\RepoScope.exe --smoke-test
 
       - name: Build Windows Inno Setup installer
@@ -89,6 +103,33 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (-not (Test-Path release-assets/RepoScope-Setup-Windows-x64.exe)) {
             throw "Expected installer release-assets/RepoScope-Setup-Windows-x64.exe was not created."
+          }
+
+      - name: Sign Windows installer with signtool (optional)
+        if: ${{ env.HAS_WIN_CERT == 'true' }}
+        shell: pwsh
+        env:
+          WINDOWS_CERT_BASE64: ${{ secrets.WINDOWS_CERT_BASE64 }}
+          WINDOWS_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $certPath = Join-Path $env:RUNNER_TEMP "reposcope-codesign.pfx"
+          try {
+            [IO.File]::WriteAllBytes($certPath, [Convert]::FromBase64String($env:WINDOWS_CERT_BASE64))
+            $signtool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+              Where-Object { $_.FullName -match "\\x64\\signtool\.exe$" } |
+              Sort-Object FullName -Descending |
+              Select-Object -First 1
+            if (-not $signtool) {
+              throw "signtool.exe (x64) was not found in Windows Kits."
+            }
+            & $signtool.FullName sign /f $certPath /p $env:WINDOWS_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 release-assets\RepoScope-Setup-Windows-x64.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & $signtool.FullName verify /pa /v release-assets\RepoScope-Setup-Windows-x64.exe
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            if (Test-Path $certPath) {
+              Remove-Item -Force $certPath
+            }
           }
 
       - name: Upload Windows installer artifact
@@ -239,6 +280,19 @@ jobs:
           fi
           echo "BUILD_VERSION=${ver}" >> "$GITHUB_ENV"
 
+      - name: Check macOS code-signing credentials
+        env:
+          APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          if [[ -n "$APPLE_CERT_BASE64" && -n "$APPLE_CERT_PASSWORD" && -n "$APPLE_SIGNING_IDENTITY" ]]; then
+            echo "HAS_APPLE_CERT=true" >> "$GITHUB_ENV"
+          else
+            echo "HAS_APPLE_CERT=false" >> "$GITHUB_ENV"
+            echo "macOS code-signing secrets not configured; skipping signing and notarization."
+          fi
+
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
@@ -252,9 +306,112 @@ jobs:
       - name: Build macOS .app and .dmg
         env:
           VERSION: ${{ env.BUILD_VERSION }}
+          REPOSCOPE_DISABLE_UPDATE_CHECK: "1"
         run: |
           bash installers/macos/build-dmg.sh
           ls -lh release-assets/RepoScope-macOS.dmg
+
+      - name: Sign macOS .app and notarize .dmg (optional)
+        if: ${{ env.HAS_APPLE_CERT == 'true' }}
+        env:
+          APPLE_CERT_BASE64: ${{ secrets.APPLE_CERT_BASE64 }}
+          APPLE_CERT_PASSWORD: ${{ secrets.APPLE_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER: ${{ secrets.APPLE_NOTARY_ISSUER }}
+        run: |
+          set -euo pipefail
+          tmp_dir="$(mktemp -d "${RUNNER_TEMP}/reposcope-sign.XXXXXX")"
+          keychain_path="${tmp_dir}/reposcope-signing.keychain-db"
+          keychain_pass="$(openssl rand -hex 24)"
+          cert_path="${tmp_dir}/developer-id.p12"
+          mount_dir="${tmp_dir}/dmg-mount"
+          stage_dir="${tmp_dir}/dmg-stage"
+          notary_key_path="${tmp_dir}/notary-key.p8"
+
+          cleanup() {
+            if mount | grep -q "$mount_dir"; then
+              hdiutil detach "$mount_dir" -force >/dev/null 2>&1 || true
+            fi
+            security delete-keychain "$keychain_path" >/dev/null 2>&1 || true
+            rm -rf "$tmp_dir"
+          }
+          trap cleanup EXIT
+
+          echo "$APPLE_CERT_BASE64" | base64 --decode > "$cert_path"
+          security create-keychain -p "$keychain_pass" "$keychain_path"
+          security set-keychain-settings -lut 21600 "$keychain_path"
+          security unlock-keychain -p "$keychain_pass" "$keychain_path"
+          security import "$cert_path" \
+            -P "$APPLE_CERT_PASSWORD" \
+            -A -t cert -f pkcs12 \
+            -k "$keychain_path"
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$keychain_pass" "$keychain_path"
+          security list-keychains -d user -s "$keychain_path" login.keychain-db
+
+          mkdir -p "$mount_dir" "$stage_dir"
+          hdiutil attach release-assets/RepoScope-macOS.dmg -nobrowse -readonly -mountpoint "$mount_dir"
+          cp -R "$mount_dir/." "$stage_dir/"
+          hdiutil detach "$mount_dir"
+
+          codesign --force --deep --options runtime --timestamp \
+            --sign "$APPLE_SIGNING_IDENTITY" \
+            "$stage_dir/RepoScope.app"
+          codesign --verify --deep --strict --verbose=2 "$stage_dir/RepoScope.app"
+
+          rm -f release-assets/RepoScope-macOS.dmg
+          hdiutil create \
+            -volname "RepoScope ${BUILD_VERSION}" \
+            -srcfolder "$stage_dir" \
+            -ov \
+            -format UDZO \
+            release-assets/RepoScope-macOS.dmg
+
+          codesign --force --timestamp \
+            --sign "$APPLE_SIGNING_IDENTITY" \
+            release-assets/RepoScope-macOS.dmg
+
+          if [[ -n "$APPLE_NOTARY_KEY" ]]; then
+            eval "$(python3 - "$notary_key_path" <<'PY'
+          import base64, json, os, shlex, sys
+          from pathlib import Path
+
+          out_path = Path(sys.argv[1])
+          raw = os.environ.get("APPLE_NOTARY_KEY", "").strip()
+          key_id = os.environ.get("APPLE_NOTARY_KEY_ID", "").strip()
+          issuer = os.environ.get("APPLE_NOTARY_ISSUER", "").strip()
+
+          if raw.startswith("{"):
+              payload = json.loads(raw)
+              key_data = payload.get("key") or payload.get("private_key") or ""
+              key_id = key_id or str(payload.get("key_id") or payload.get("keyId") or "")
+              issuer = issuer or str(payload.get("issuer") or payload.get("issuer_id") or payload.get("issuerId") or "")
+          else:
+              key_data = raw
+
+          if "BEGIN PRIVATE KEY" in key_data:
+              out_path.write_text(key_data + "\n", encoding="utf-8")
+          else:
+              out_path.write_bytes(base64.b64decode(key_data))
+          os.chmod(out_path, 0o600)
+
+          print(f"RESOLVED_KEY_ID={shlex.quote(key_id)}")
+          print(f"RESOLVED_ISSUER={shlex.quote(issuer)}")
+          PY
+            )"
+            if [[ -n "$RESOLVED_KEY_ID" && -n "$RESOLVED_ISSUER" ]]; then
+              xcrun notarytool submit release-assets/RepoScope-macOS.dmg \
+                --key "$notary_key_path" \
+                --key-id "$RESOLVED_KEY_ID" \
+                --issuer "$RESOLVED_ISSUER" \
+                --wait
+              xcrun stapler staple release-assets/RepoScope-macOS.dmg
+              xcrun stapler validate release-assets/RepoScope-macOS.dmg
+            else
+              echo "APPLE_NOTARY_KEY provided without key_id/issuer metadata; skipping notarization."
+            fi
+          fi
 
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v4

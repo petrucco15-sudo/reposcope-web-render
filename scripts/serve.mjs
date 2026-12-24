@@ -1,11 +1,15 @@
 import { createGuard } from "../server/guard.mjs";
 import { personalAI } from "../server/personal.mjs";
 import { createLogin } from "../server/login.mjs";
+import { createBadgeHandler } from "../server/badge.mjs";
+import { createProfileSync } from "../server/profile-sync.mjs";
 import { serveDownload } from "./downloads.mjs";
 import { createServer } from "node:http";
 import worker from "../dist/server/index.js";
 
 const login = createLogin(process.env);
+const badge = createBadgeHandler(process.env);
+const profileSync = createProfileSync(process.env);
 const rawPort = process.env.PORT ?? "8787";
 const port = Number(rawPort);
 if (!/^\d+$/.test(String(rawPort)) || !Number.isInteger(port) || port < 1 || port > 65535) {
@@ -48,7 +52,17 @@ const server=createServer({headersTimeout:10000,requestTimeout:20000,keepAliveTi
     if (url.pathname==="/auth/logout" && req.method==="POST" && req.headers["x-reposcope"]==="1" && logoutOrigins.has(req.headers.origin)) {
       personal.forget(new Headers(req.headers));
     }
+    if (url.pathname==="/auth/user-data") {
+      if (req.method === "OPTIONS") return await profileSync.handle(req, res, url, null);
+      const hasBearer = typeof req.headers.authorization === "string" && req.headers.authorization.startsWith("Bearer ");
+      if (req.method === "POST" && !hasBearer && (!logoutOrigins.has(req.headers.origin) || req.headers["x-reposcope"] !== "1")) {
+        return res.writeHead(403, {"Content-Type":"application/json; charset=utf-8"}).end(JSON.stringify({error:"Недопустимый запрос."}));
+      }
+      const authUser = await login.verifyRequestSession?.(req);
+      return await profileSync.handle(req, res, url, authUser);
+    }
     if (url.pathname.startsWith("/auth/")) return await login(req, res, url);
+    if (url.pathname.startsWith("/badge/")) return await badge.handle(req, res, url);
     if (url.pathname.startsWith("/downloads/")) {
       await serveDownload(req, res, url.pathname);
       return;
@@ -85,6 +99,9 @@ server.setTimeout(60000);
 server.on("error", error => {
   console.error("Server error", error.code || error.name);
   personal.close();
+  login.close?.();
+  badge.close?.();
+  profileSync.close?.();
   process.exitCode = 1;
 });
 let shuttingDown = false;
@@ -92,6 +109,9 @@ function shutdown() {
   if (shuttingDown) return;
   shuttingDown = true;
   personal.close();
+  login.close?.();
+  badge.close?.();
+  profileSync.close?.();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(0), 5000).unref();
 }

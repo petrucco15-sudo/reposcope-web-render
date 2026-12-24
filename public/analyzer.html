@@ -13,12 +13,14 @@
   <link rel="stylesheet" href="/history.css">
   <link rel="stylesheet" href="/theme-light.css">
   <link rel="stylesheet" href="/animations.css">
+  <link rel="stylesheet" href="/extras.css">
   <script type="module" src="/app.mjs"></script>
 </head>
 <body class="workspace">
   <div id="page-scroll"><div id="top"></div>
   <!-- masthead -->
   <main class="shell">
+    <div id="offline-banner" class="offline-banner" role="status" aria-live="polite" hidden></div>
     <section id="analysis" class="intro" aria-labelledby="heading">
       <div class="workspace-head">
         <h1 id="heading">Анализатор репозиториев GitHub</h1>
@@ -197,6 +199,7 @@
               <div class="score-ring" id="score-ring" aria-hidden="true"><span id="score-number"></span></div>
               <div><span id="ai-mention" hidden><span class="ai-badge" title="Справочная метка, не влияет на Health Score. Показывает ИИ-агентов среди участников и соавторов последних коммитов, а также явные заявления в README.">Разработка с участием ИИ</span><small id="ai-source"></small></span><p id="score-caption"></p></div>
             </div>
+            <div id="score-trend" class="score-trend" hidden></div>
             <ul id="score-breakdown" class="data-list"></ul>
             <details id="criteria-panel" class="criteria-panel">
               <summary>Настроить критерии и веса</summary>
@@ -242,6 +245,7 @@
             <h3 id="releases-heading">Последние релизы</h3>
             <ul id="releases" class="data-list"></ul>
           </section>
+          <section id="badge-embed" class="panel badge-embed" aria-label="Бейдж для README" hidden></section>
         </div>
       </div>
       <details class="panel readme">
@@ -292,7 +296,7 @@
     </section>
     </div>
   </main>
-  <footer class="shell footer"><span>RepoScope · Данные из GitHub REST API</span><a href="#top">Наверх ↑</a></footer>
+  <footer class="shell footer"><span>RepoScope · Данные из GitHub REST API · <a href="/privacy">Конфиденциальность</a></span><a href="#top">Наверх ↑</a></footer>
   </div>
   <div id="chat-dock" hidden>
     <button id="chat-open" type="button" aria-controls="chat-panel" aria-expanded="false">

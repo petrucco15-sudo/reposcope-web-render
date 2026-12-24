@@ -16,13 +16,17 @@ const files = [
   ["history.css", "text/css; charset=utf-8"],
   ["theme-light.css", "text/css; charset=utf-8"],
   ["animations.css", "text/css; charset=utf-8"],
+  ["extras.css", "text/css; charset=utf-8"],
   ["index.html", "text/html; charset=utf-8"],
+  ["privacy.html", "text/html; charset=utf-8"],
   ["style.css", "text/css; charset=utf-8"],
   ["theme.mjs", "text/javascript; charset=utf-8"],
+  ["i18n.mjs", "text/javascript; charset=utf-8"],
   ["motion.mjs", "text/javascript; charset=utf-8"],
   ["contributors.mjs", "text/javascript; charset=utf-8"],
   ["insights.mjs", "text/javascript; charset=utf-8"],
   ["criteria.mjs", "text/javascript; charset=utf-8"],
+  ["extras.mjs", "text/javascript; charset=utf-8"],
   ["markdown.mjs", "text/javascript; charset=utf-8"],
   ["history.mjs", "text/javascript; charset=utf-8"],
   ["connections.mjs", "text/javascript; charset=utf-8"],
@@ -51,8 +55,8 @@ for (const [file, type, binary] of files) {
   const source = await readFile(path, binary ? "base64" : "utf8");
   let content = source;
   if (file.endsWith(".html")) {
-    const active = file === "index.html" ? "/" : "/analyzer";
-    const navigation = header.replace(`<a href="${active}">`, `<a href="${active}" aria-current="page">`);
+    const active = file === "index.html" ? "/" : file === "analyzer.html" ? "/analyzer" : "";
+    const navigation = active ? header.replace(`<a href="${active}">`, `<a href="${active}" aria-current="page">`) : header;
     content = source.replaceAll("__SITE_ROOT__", siteRoot).replace("  <!-- masthead -->", navigation.trimEnd())
       .replace("    <!-- projects -->", projects.trimEnd());
   }
@@ -62,7 +66,7 @@ for (const [file, type, binary] of files) {
 }
 const sitemap = '<?xml version="1.0" encoding="UTF-8"?>\n' +
   '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>' +
-  siteRoot + '</loc></url><url><loc>' + siteRoot + 'analyzer</loc></url></urlset>\n';
+  siteRoot + '</loc></url><url><loc>' + siteRoot + 'analyzer</loc></url><url><loc>' + siteRoot + 'privacy</loc></url></urlset>\n';
 const robots = "User-agent: *\nDisallow: /api/\nSitemap: " + siteRoot + "sitemap.xml\n";
 for (const [file, type, content] of [
   ["robots.txt", "text/plain; charset=utf-8", robots],
@@ -72,6 +76,7 @@ for (const [file, type, content] of [
   await writeFile("dist/" + file, content);
 }
 assets["/analyzer"] = assets["/analyzer.html"];
+assets["/privacy"] = assets["/privacy.html"];
 assets["/"] = assets["/index.html"];
 const IMPORT_RE = /^[ \t]*import\s+(?:(?:[\w$*,\s{}]+?)\s+from\s+)?["'][^"'\r\n]+["']\s*;?[ \t]*(?:\r?\n|$)/gm;
 const worker = await readFile("server/worker.mjs", "utf8");
@@ -92,8 +97,8 @@ const inline = (file) => {
   return entry[1];
 };
 for (const [page, output, modules] of [
-  ["index.html", "RepoScope.html", ["theme.mjs", "motion.mjs", "chart.mjs", "home.mjs"]],
-  ["analyzer.html", "Analyzer.html", ["theme.mjs", "motion.mjs", "github.mjs", "chart.mjs", "markdown.mjs", "history.mjs", "connections.mjs", "ai-panel.mjs", "contributors.mjs", "insights.mjs", "criteria.mjs", "app.mjs"]],
+  ["index.html", "RepoScope.html", ["theme.mjs", "i18n.mjs", "motion.mjs", "chart.mjs", "home.mjs"]],
+  ["analyzer.html", "Analyzer.html", ["theme.mjs", "i18n.mjs", "motion.mjs", "github.mjs", "chart.mjs", "markdown.mjs", "history.mjs", "connections.mjs", "ai-panel.mjs", "contributors.mjs", "insights.mjs", "criteria.mjs", "extras.mjs", "app.mjs"]],
 ]) {
   const embedded = modules
     .map(file => inline(file).replace(IMPORT_RE, ""))
