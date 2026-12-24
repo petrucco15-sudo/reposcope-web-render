@@ -194,6 +194,113 @@ function parseBadgePath(pathname) {
   }
 }
 
+function summarizeCiRuns(data) {
+  const runs = data?.workflow_runs;
+  if (!Array.isArray(runs)) return null;
+  const completed = runs.filter(
+    run => run?.status === "completed" &&
+      ["success", "failure", "timed_out", "action_required", "startup_failure"].includes(run.conclusion),
+  );
+  const latest = runs[0];
+  return {
+    checked: completed.length,
+    passed: completed.filter(run => run.conclusion === "success").length,
+    latest: latest?.conclusion ?? latest?.status ?? null,
+  };
+}
+
+function detectHasTests(tree) {
+  if (!Array.isArray(tree?.tree)) return null;
+  const found = tree.tree.some(
+    file => file?.type === "blob" &&
+      typeof file.path === "string" &&
+      !/(^|\/)(vendor|node_modules|dist|build|\.venv)\//i.test(file.path) &&
+      /\.(?:[cm]?[jt]sx?|py|go|rs|rb|php|java|kt|cs|cpp|swift|scala)$/i.test(file.path) &&
+      (/(^|\/)(tests?|__tests__|spec)\//i.test(file.path) ||
+        /(?:^|\/)test_|[._](?:test|spec)\.|Tests?\.(?:java|kt|cs|php|swift|scala)$/.test(file.path)),
+  );
+  return found ? true : tree.truncated ? null : false;
+}
+
+async function fetchGitHubJson(path, signal) {
+  const response = await fetch("https://api.github.com" + path, {
+    method: "GET",
+    headers: { Accept: "application/vnd.github+json", "User-Agent": "RepoScope" },
+    credentials: "omit",
+    referrerPolicy: "no-referrer",
+    redirect: "follow",
+    cache: "no-store",
+    signal,
+  });
+  if (response.url && !response.url.startsWith("https://api.github.com/")) {
+    throw new Error("Unexpected redirect");
+  }
+  if (!response.ok) {
+    const status = response.status;
+    const rateLimited = status === 429 ||
+      (status === 403 && (response.headers?.get("x-ratelimit-remaining") === "0" || response.headers?.has("retry-after")));
+    throw Object.assign(new Error("GitHub"), { status, rateLimited });
+  }
+  if (response.status === 204) return null;
+  const text = await response.text();
+  if (Buffer.byteLength(text, "utf8") > 5 * 1024 * 1024) {
+    throw new Error("Response too large");
+  }
+  return JSON.parse(text);
+}
+
+function canonicalTarget(repo, fallback) {
+  if (typeof repo?.full_name === "string") {
+    try {
+      const parsed = parseTarget(repo.full_name);
+      if (parsed.repo) return parsed;
+    } catch { /* Fall back to requested target. */ }
+  }
+  return fallback;
+}
+
+async function fetchLightCi(target, signal) {
+  const repo = await fetchGitHubJson(`/repos/${target.owner}/${target.repo}`, signal);
+  if (!repo || repo.private !== false || repo.visibility === "internal") {
+    return { ok: false, reason: "not_found" };
+  }
+  const branch = repo.default_branch;
+  if (!branch) return { ok: true, ci: null };
+  const canonical = canonicalTarget(repo, target);
+  try {
+    const data = await fetchGitHubJson(
+      `/repos/${canonical.owner}/${canonical.repo}/actions/runs?branch=${encodeURIComponent(branch)}&event=push&per_page=5`,
+      signal,
+    );
+    return { ok: true, ci: summarizeCiRuns(data) };
+  } catch (error) {
+    if (error?.rateLimited || error?.status === 429) {
+      return { ok: false, reason: "rate_limited" };
+    }
+    return { ok: true, ci: null };
+  }
+}
+
+async function fetchLightTests(target, signal) {
+  const repo = await fetchGitHubJson(`/repos/${target.owner}/${target.repo}`, signal);
+  if (!repo || repo.private !== false || repo.visibility === "internal") {
+    return { ok: false, reason: "not_found" };
+  }
+  const canonical = canonicalTarget(repo, target);
+  try {
+    const data = await fetchGitHubJson(
+      `/repos/${canonical.owner}/${canonical.repo}/git/trees/HEAD?recursive=1`,
+      signal,
+    );
+    return { ok: true, hasTests: detectHasTests(data) };
+  } catch (error) {
+    if (error?.rateLimited || error?.status === 429) {
+      return { ok: false, reason: "rate_limited" };
+    }
+    return { ok: true, hasTests: null };
+  }
+}
+
 function summarizeReport(report) {
   if (!report?.repository || report.repository.private || report.repository.visibility === "internal") {
     return { ok: false, reason: "not_found" };
@@ -359,29 +466,57 @@ export function createBadgeHandler(env = {}) {
     }
   }
 
-  async function resolveRepo(target) {
-    const key = `${target.owner}/${target.repo}`.toLowerCase();
-    const cached = await readCache(key);
-    if (cached) return cached;
+  async function resolveRepo(target, metric = "score") {
+    const fullKey = `${target.owner}/${target.repo}`.toLowerCase();
+    const fullCached = await readCache(fullKey);
+    if (fullCached) return fullCached;
 
-    if (inFlight.has(key)) return inFlight.get(key);
+    if (inFlight.has(fullKey)) return inFlight.get(fullKey);
+
+    if (metric === "ci" || metric === "tests") {
+      const lightKey = `${metric}:${fullKey}`;
+      const lightCached = await readCache(lightKey);
+      if (lightCached) return lightCached;
+
+      if (inFlight.has(lightKey)) return inFlight.get(lightKey);
+
+      const pending = (async () => {
+        try {
+          const signal = AbortSignal.timeout(ANALYZE_TIMEOUT_MS);
+          const summary = metric === "ci"
+            ? await fetchLightCi(target, signal)
+            : await fetchLightTests(target, signal);
+          writeCache(lightKey, summary);
+          return summary;
+        } catch (error) {
+          const summary = { ok: false, reason: classifyError(error) };
+          writeCache(lightKey, summary);
+          return summary;
+        } finally {
+          inFlight.delete(lightKey);
+        }
+      })();
+
+      inFlight.set(lightKey, pending);
+      return pending;
+    }
 
     const pending = (async () => {
       try {
         const report = await analyze(target, AbortSignal.timeout(ANALYZE_TIMEOUT_MS), false);
         const summary = summarizeReport(report);
-        writeCache(key, summary);
+        writeCache(fullKey, summary);
         return summary;
       } catch (error) {
         const summary = { ok: false, reason: classifyError(error) };
-        writeCache(key, summary);
+        writeCache(fullKey, summary);
         return summary;
       } finally {
-        inFlight.delete(key);
+        inFlight.delete(fullKey);
       }
     })();
 
-    inFlight.set(key, pending);
+    inFlight.set(fullKey, pending);
     return pending;
   }
 
@@ -435,7 +570,7 @@ export function createBadgeHandler(env = {}) {
     const customLabel = clampText(parsedUrl.searchParams.get("label"), MAX_LABEL_LEN);
     const label = customLabel || DEFAULT_LABELS[metric];
 
-    const summary = await resolveRepo(target);
+    const summary = await resolveRepo(target, metric);
     const { value, color } = formatMetric(summary, metric);
     const svg = renderBadgeSvg({ label, value, color, style });
     const cacheControl = summary.ok

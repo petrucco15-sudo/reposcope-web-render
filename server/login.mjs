@@ -1,11 +1,16 @@
 import { randomBytes, createHash, createCipheriv, createDecipheriv } from "node:crypto";
-import { parseTarget, analyzeSession, listRepos, publicCodeSession } from "../public/github.mjs";
+import { parseTarget, analyzeSession, listRepos } from "../public/github.mjs";
 import { createSessionStore } from "./session-store.mjs";
 
 const SESSION_MAX_AGE = 31536000;
 const REFRESH_DEFAULT_AGE = 15552000;
 const HANDOFF_TTL_SEC = 120;
 const PAIRING_TTL_SEC = 300;
+const SESSION_CACHE_TTL_MS = 60_000;
+const MAX_PUBLIC_CACHE_PER_SESSION = 8;
+const MAX_BLOB_CACHE_ENTRIES = 128;
+const MAX_CACHED_BLOB_CHARS = 100_000;
+const BLOB_SHA_RE = /^[0-9a-f]{40}$/;
 const PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const EXTENSION_ORIGIN_RE = /^(?:chrome|moz)-extension:\/\/[A-Za-z0-9._-]+$/;
 const DESKTOP_STATE_RE = /^[A-Za-z0-9_-]{16,128}$/;
@@ -48,6 +53,34 @@ function makePairingCode() {
     out += PAIRING_ALPHABET[bytes[i] & 31];
   }
   return out;
+}
+
+function readHeader(req, lowerName) {
+  if (!req?.headers) return "";
+  if (lowerName in req.headers) return String(req.headers[lowerName] ?? "");
+  for (const [k, v] of Object.entries(req.headers)) {
+    if (k.toLowerCase() === lowerName) return String(v ?? "");
+  }
+  return "";
+}
+
+function decodeBase64Content(body) {
+  if (typeof body?.content !== "string" || body.encoding !== "base64") return "";
+  try {
+    return Buffer.from(body.content.replace(/\s/g, ""), "base64").toString("utf8");
+  } catch {
+    return "";
+  }
+}
+
+function requirePublicRepo(repository, target) {
+  if (
+    repository?.private !== false ||
+    repository?.visibility !== "public" ||
+    repository?.full_name?.toLowerCase() !== (target.owner + "/" + target.repo).toLowerCase()
+  ) {
+    throw Object.assign(new Error("Выберите приватный режим."), { status: 404 });
+  }
 }
 
 function readBearer(req) {
@@ -114,6 +147,26 @@ export function createLogin(env) {
   const store = createSessionStore(env);
   const pending = new Map();
   const sessions = new Map();
+  const publicBlobCache = new Map();
+
+  function blobLruGet(sha) {
+    if (typeof sha !== "string" || !BLOB_SHA_RE.test(sha) || !publicBlobCache.has(sha)) return null;
+    const value = publicBlobCache.get(sha);
+    publicBlobCache.delete(sha);
+    publicBlobCache.set(sha, value);
+    return value;
+  }
+
+  function blobLruSet(sha, text) {
+    if (typeof sha !== "string" || !BLOB_SHA_RE.test(sha)) return;
+    if (typeof text !== "string" || text.length > MAX_CACHED_BLOB_CHARS) return;
+    if (publicBlobCache.has(sha)) publicBlobCache.delete(sha);
+    publicBlobCache.set(sha, text);
+    while (publicBlobCache.size > MAX_BLOB_CACHE_ENTRIES) {
+      const oldest = publicBlobCache.keys().next().value;
+      publicBlobCache.delete(oldest);
+    }
+  }
 
   const sweep = () => {
     const now = Date.now();
@@ -217,6 +270,8 @@ export function createLogin(env) {
       until,
       busy: false,
       publicReport: null,
+      publicCache: null,
+      projectsCache: null,
     };
   }
 
@@ -367,9 +422,11 @@ export function createLogin(env) {
     return null;
   }
 
-  async function api(path, token) {
+  async function api(path, token, signal) {
+    const timeoutSignal = AbortSignal.timeout(8000);
+    const reqSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
     const response = await fetch("https://api.github.com" + path, {
-      method:"GET", redirect:"error", cache:"no-store", signal:AbortSignal.timeout(8000),
+      method:"GET", redirect:"error", cache:"no-store", signal:reqSignal,
       headers:{Accept:"application/vnd.github+json","User-Agent":"RepoScope",Authorization:"Bearer " + token},
     });
     if (!response.ok) throw Object.assign(new Error("GitHub"),{
@@ -377,6 +434,42 @@ export function createLogin(env) {
       rateLimited:response.status===429 || (response.status===403 && (response.headers.get("x-ratelimit-remaining")==="0" || response.headers.has("retry-after"))),
     });
     return response.json();
+  }
+
+  async function cachedPublicCodeSession(target, files, signal, token) {
+    if (!token || !target.repo || !files?.length) {
+      throw Object.assign(new Error("Нет файлов."), { status: 404 });
+    }
+    const repository = await api("/repos/" + target.owner + "/" + target.repo, token, signal);
+    requirePublicRepo(repository, target);
+    const selected = files.slice(0, 5);
+    const budget = Math.floor(11000 / Math.max(1, selected.length));
+    const encoder = new TextEncoder();
+    const samples = await Promise.all(selected.map(async ({ path: filePath, sha }) => {
+      try {
+        let raw = blobLruGet(sha);
+        if (raw === null) {
+          const body = await api("/repos/" + repository.full_name + "/git/blobs/" + sha, token, signal);
+          raw = decodeBase64Content(body);
+          blobLruSet(sha, raw);
+        }
+        if (!raw.trim() || raw.includes("\0")) return;
+        const lines = raw.split(/\r?\n/);
+        const definition = lines.findIndex(line => /^\s*(?:(?:export|default|public|private|static|async|pub)\s+)*(?:def|function|class|fn|func|impl|struct|interface|enum|trait|const|let|var)\s+\w/.test(line));
+        const start = definition > 8 && encoder.encode(lines.slice(0, definition).join("\n")).length > budget / 3 ? definition : 0;
+        const excerpt = [];
+        let bytes = 0;
+        for (const line of lines.slice(start, start + 200)) {
+          bytes += encoder.encode(JSON.stringify(line)).length;
+          if (bytes > budget) break;
+          excerpt.push(line);
+        }
+        const text = excerpt.join("\n");
+        if (text.trim()) return { path: filePath, startLine: start + 1, endLine: start + excerpt.length, partial: excerpt.length < lines.length, text };
+      } catch { /* Missing blobs do not invalidate the metrics. */ }
+    }));
+    signal?.throwIfAborted?.();
+    return { files: files.map(f => f.path), snippets: samples.filter(Boolean) };
   }
 
   const getRoutes = new Set(["/auth/session", "/auth/github", "/auth/github/callback", "/auth/desktop/connect"]);
@@ -527,6 +620,8 @@ export function createLogin(env) {
           until: Math.max(tokenUntil, refreshUntil),
           busy: false,
           publicReport: null,
+          publicCache: null,
+          projectsCache: null,
         };
         sessions.set(newSession.sid, newSession);
         const cookiesOut = [clear, cookie("reposcope", sealWeb(newSession), SESSION_MAX_AGE)];
@@ -693,26 +788,33 @@ export function createLogin(env) {
       if (fresh.rotated) rotated = true;
 
       let result;
+      const forceRefresh = readHeader(req, "x-reposcope-refresh").trim() === "1";
       if (path === "/auth/projects") {
-        const runProjects = async () => {
-          const {installations} = await api("/user/installations?per_page=100",session.token);
-          const projects = [];
-          for (const app of installations.slice(0,10)) {
-            if (app.suspended_at) continue;
-            const page = await api("/user/installations/"+app.id+"/repositories?per_page=100",session.token);
-            for (const repo of page.repositories) if (repo.private) projects.push(repo.full_name);
-          }
-          return {projects:projects.sort()};
-        };
-        try {
-          result = await runProjects();
-        } catch (e) {
-          if (e?.status === 401 && session.refreshToken && session.refreshUntil > Date.now()) {
-            const retried = await ensureFreshSession(session, true);
-            if (!retried.session) { sessions.delete(session.sid); return expired(); }
-            rotated = true;
+        if (!forceRefresh && session.projectsCache && session.projectsCache.until > Date.now()) {
+          result = { projects: session.projectsCache.projects.slice() };
+        } else {
+          const runProjects = async () => {
+            const {installations} = await api("/user/installations?per_page=100",session.token);
+            const projects = [];
+            for (const app of installations.slice(0,10)) {
+              if (app.suspended_at) continue;
+              const page = await api("/user/installations/"+app.id+"/repositories?per_page=100",session.token);
+              for (const repo of page.repositories) if (repo.private) projects.push(repo.full_name);
+            }
+            const sorted = projects.sort();
+            session.projectsCache = { projects: sorted, until: Date.now() + SESSION_CACHE_TTL_MS };
+            return { projects: sorted.slice() };
+          };
+          try {
             result = await runProjects();
-          } else throw e;
+          } catch (e) {
+            if (e?.status === 401 && session.refreshToken && session.refreshUntil > Date.now()) {
+              const retried = await ensureFreshSession(session, true);
+              if (!retried.session) { sessions.delete(session.sid); return expired(); }
+              rotated = true;
+              result = await runProjects();
+            } else throw e;
+          }
         }
       } else if (["/auth/analyze","/auth/public","/auth/profile","/auth/code"].includes(path)) {
         const controller = new AbortController();
@@ -752,15 +854,51 @@ export function createLogin(env) {
               if (session.publicReport?.name?.toLowerCase() !== name.toLowerCase()) {
                 return send(409,{error:"Сначала обновите публичный отчёт."}, withCookie());
               }
-              runAction = () => publicCodeSession(target, session.publicReport.files, signal, session.token);
+              runAction = () => cachedPublicCodeSession(target, session.publicReport.files, signal, session.token);
             } else {
               const privateMode = path === "/auth/analyze";
+              const key = name.toLowerCase();
               runAction = async () => {
+                if (!privateMode && !forceRefresh && session.publicCache) {
+                  const cached = session.publicCache.get(key);
+                  if (cached && cached.until > Date.now()) {
+                    let repository;
+                    try {
+                      repository = await api("/repos/" + target.owner + "/" + target.repo, session.token, signal);
+                      requirePublicRepo(repository, target);
+                    } catch (err) {
+                      if (err?.status === 404 || err?.status === 403) {
+                        session.publicCache.delete(key);
+                        if (session.publicReport?.name?.toLowerCase() === key) session.publicReport = null;
+                      }
+                      throw err;
+                    }
+                    if (!repository.pushed_at || !cached.pushedAt || repository.pushed_at === cached.pushedAt) {
+                      session.publicReport = { name: cached.report.repository.full_name, files: cached.files };
+                      return cached.report;
+                    }
+                  } else if (cached) {
+                    session.publicCache.delete(key);
+                  }
+                }
                 const report = await analyzeSession(target,signal,session.token,privateMode);
-                session.publicReport = privateMode ? null : {name:report.repository.full_name,files:report.sourceFiles || []};
+                const pushedAt = report.repository?.pushed_at ?? null;
+                const files = report.sourceFiles || [];
+                session.publicReport = privateMode ? null : {name:report.repository.full_name,files};
                 publicFields(report);
                 delete report.sourceFiles;
-                if (!privateMode) report.sourceFiles=session.publicReport.files.map(({path})=>({path}));
+                if (!privateMode) {
+                  report.sourceFiles=files.map(({path})=>({path}));
+                  if (!session.publicCache) session.publicCache = new Map();
+                  const entry = { report, files, pushedAt, until: Date.now() + SESSION_CACHE_TTL_MS };
+                  const canonicalKey = report.repository.full_name.toLowerCase();
+                  session.publicCache.delete(canonicalKey);
+                  session.publicCache.set(canonicalKey, entry);
+                  while (session.publicCache.size > MAX_PUBLIC_CACHE_PER_SESSION) {
+                    const oldest = session.publicCache.keys().next().value;
+                    session.publicCache.delete(oldest);
+                  }
+                }
                 return report;
               };
             }
@@ -802,6 +940,7 @@ export function createLogin(env) {
 
   login.close = () => {
     clearInterval(sweepTimer);
+    publicBlobCache.clear();
     store.close();
   };
   login.verifyRequestSession = verifyRequestSession;

@@ -109,11 +109,14 @@ export function quota(env) {
     return client.withCommandOptions({timeout:2000}).eval(script,{keys,arguments:[now,expiry,amount,LIMIT*MICRO,seed,mode,(hour+1)*3600000+60000].map(String)});
   }
   return {
+    cacheClient: client,
     close(){ if (client?.isOpen) client.destroy(); },
-    async reserve(ip,id,bytes) {
+    async reserve(ip,id,bytes,maxOutputTokens=1350) {
       const now=Date.now(),day=Math.floor(now/DAY);
       const hash=createHmac("sha256",env.FREE_CF_TOKEN).update("rs:quota:"+day+":"+network(ip)).digest("hex").slice(0,32);
-      const held=cost(id,bytes+512,2100);
+      const rawOut=maxOutputTokens==null ? 1350 : Number(maxOutputTokens);
+      const outCap=Math.min(2100,Math.max(128,Number.isFinite(rawOut) ? Math.ceil(rawOut) : 1350));
+      const held=cost(id,bytes+256,outCap);
       const result=await run("reserve",now,hash,held);
       const [wait,reason]=Array.isArray(result) ? [Number(result[0]),String(result[1]||"")] : [Number(result||0),""];
       if (wait>0) return {retry:Math.ceil(wait/1000),...(reason?{reason}:{})};

@@ -83,9 +83,112 @@ function waitDelay(ms, signal) {
   });
 }
 
-async function github(path, signal, token, retries = token ? 0 : 2) {
+const gh_CACHE_MAX = 200;
+const gh_BLOB_CACHE_MAX = 128;
+const gh_TTL_MS = 90_000;
+const gh_BLOB_TTL_MS = 300_000;
+const gh_BLOB_RE = /^\/repos\/[^/]+\/[^/]+\/git\/blobs\/([0-9a-f]{40})$/i;
+
+const gh_cache = new Map();
+const gh_blobCache = new Map();
+const gh_inflight = new Map();
+let gh_lastFetchRef = null;
+let gh_guestRemaining = null;
+
+export function clearGithubCache() {
+  gh_cache.clear();
+  gh_blobCache.clear();
+  gh_inflight.clear();
+  gh_guestRemaining = null;
+}
+
+function gh_syncFetchRef() {
+  if (globalThis.fetch !== gh_lastFetchRef) {
+    gh_lastFetchRef = globalThis.fetch;
+    clearGithubCache();
+  }
+}
+
+function gh_lruGet(map, key) {
+  const entry = map.get(key);
+  if (!entry) return undefined;
+  map.delete(key);
+  map.set(key, entry);
+  return entry;
+}
+
+function gh_lruSet(map, key, value, max) {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > max) {
+    map.delete(map.keys().next().value);
+  }
+}
+
+function gh_noteGuestRateLimit(path, response) {
+  if (path.startsWith("/search/") || response.headers.get("x-ratelimit-resource") === "search") return;
+  const raw = response.headers.get("x-ratelimit-remaining");
+  if (raw === null || raw === "") return;
+  const remaining = Number(raw);
+  if (Number.isInteger(remaining) && remaining >= 0) gh_guestRemaining = remaining;
+}
+
+function gh_canCacheResponse(response, isBlob) {
+  const cc = response.headers.get("cache-control") ?? "";
+  if (/\bno-store\b/i.test(cc)) return false;
+  if (isBlob) return true;
+  return Boolean(
+    (response.url && response.url.startsWith(API + "/")) ||
+    response.headers.get("etag") ||
+    response.headers.get("last-modified") ||
+    response.headers.get("x-ratelimit-remaining") !== null ||
+    response.headers.get("x-ratelimit-limit") !== null ||
+    response.headers.get("x-github-request-id") ||
+    cc
+  );
+}
+
+function gh_raceAbort(promise, signal, onAbort) {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    onAbort?.();
+    return Promise.reject(signal.reason);
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const handleAbort = () => {
+      if (settled) return;
+      settled = true;
+      onAbort?.();
+      reject(signal.reason);
+    };
+    signal.addEventListener("abort", handleAbort, { once: true });
+    promise.then(
+      value => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", handleAbort);
+        resolve(value);
+      },
+      error => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", handleAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+function gh_releaseInflight(entry, signal) {
+  entry.waiters = Math.max(0, entry.waiters - 1);
+  if (entry.waiters === 0) entry.controller.abort(signal?.reason);
+}
+
+async function gh_fetchRaw(path, signal, token, retries, staleEntry) {
   const headers = { Accept: "application/vnd.github+json" };
   if (token) headers.Authorization = "Bearer " + token;
+  else if (staleEntry?.etag) headers["If-None-Match"] = staleEntry.etag;
   let response;
   let lastTimedOut = false;
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -124,8 +227,11 @@ async function github(path, signal, token, retries = token ? 0 : 2) {
     }
     throw new Error("Не удалось связаться с GitHub (api.github.com). Возможно, соединение сброшено сетью, VPN или расширением браузера — попробуйте повторить запрос.");
   }
+  if (!token && response.status === 304 && staleEntry) {
+    return { response, result: { body: staleEntry.body, link: staleEntry.link }, notModified: true };
+  }
   if (!response.ok) throw new GitHubError(response);
-  if (response.status === 204) return { body: [], link: "" };
+  if (response.status === 204) return { response, result: { body: [], link: "" }, notModified: false };
   const link = response.headers.get("link") ?? "";
   // Limit decompressed bytes, even if the upstream does not send Content-Length.
   if (response.body?.pipeThrough && typeof TransformStream === "function") {
@@ -137,11 +243,76 @@ async function github(path, signal, token, retries = token ? 0 : 2) {
         controller.enqueue(chunk);
       },
     }));
-    return { body: await new Response(stream).json(), link };
+    return { response, result: { body: await new Response(stream).json(), link }, notModified: false };
   }
   const text = await response.text();
   if (new TextEncoder().encode(text).length > 5 * 1024 * 1024) throw new Error("Слишком большой ответ GitHub.");
-  return { body: JSON.parse(text), link };
+  return { response, result: { body: JSON.parse(text), link }, notModified: false };
+}
+
+async function github(path, signal, token, retries = token ? 0 : 2) {
+  if (token) {
+    const { result } = await gh_fetchRaw(path, signal, token, retries, null);
+    return result;
+  }
+  gh_syncFetchRef();
+  if (signal?.aborted) throw signal.reason;
+
+  const fetchRef = globalThis.fetch;
+  const blobMatch = gh_BLOB_RE.exec(path);
+  const blobKey = blobMatch ? blobMatch[1].toLowerCase() : null;
+  const cacheMap = blobKey ? gh_blobCache : gh_cache;
+  const cacheKey = blobKey ?? path;
+  const cacheMax = blobKey ? gh_BLOB_CACHE_MAX : gh_CACHE_MAX;
+  const ttlMs = blobKey ? gh_BLOB_TTL_MS : gh_TTL_MS;
+
+  const cached = gh_lruGet(cacheMap, cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { body: cached.body, link: cached.link };
+  }
+
+  const existing = gh_inflight.get(cacheKey);
+  if (existing) {
+    existing.waiters += 1;
+    return gh_raceAbort(existing.promise, signal, () => gh_releaseInflight(existing, signal));
+  }
+
+  const controller = new AbortController();
+  const entry = { controller, waiters: 1, promise: null };
+  entry.promise = (async () => {
+    try {
+      const { response, result, notModified } = await gh_fetchRaw(path, controller.signal, undefined, retries, cached);
+      if (globalThis.fetch === fetchRef && gh_lastFetchRef === fetchRef) {
+        gh_noteGuestRateLimit(path, response);
+        if (notModified && cached) {
+          gh_lruSet(cacheMap, cacheKey, {
+            body: cached.body,
+            link: cached.link,
+            etag: response.headers.get("etag") || cached.etag,
+            expiresAt: Date.now() + ttlMs,
+          }, cacheMax);
+        } else if (gh_canCacheResponse(response, Boolean(blobKey))) {
+          gh_lruSet(cacheMap, cacheKey, {
+            body: result.body,
+            link: result.link,
+            etag: response.headers.get("etag") || null,
+            expiresAt: Date.now() + ttlMs,
+          }, cacheMax);
+        }
+      }
+      return result;
+    } catch (error) {
+      if (error?.status === 404 && globalThis.fetch === fetchRef && gh_lastFetchRef === fetchRef) {
+        cacheMap.delete(cacheKey);
+      }
+      throw error;
+    }
+  })().finally(() => {
+    if (gh_inflight.get(cacheKey) === entry) gh_inflight.delete(cacheKey);
+  });
+  entry.promise.catch(() => {});
+  gh_inflight.set(cacheKey, entry);
+  return gh_raceAbort(entry.promise, signal, () => gh_releaseInflight(entry, signal));
 }
 
 export async function listRepos(owner, page, signal, token) {
@@ -649,13 +820,13 @@ export function healthScore(report, now = Date.now()) {
   return { version: "web-3", total, coverage, preliminary: coverage < 100, breakdown, warnings };
 }
 
-export async function analyze(target, signal, withActivity = false) {
-  return assess(target, signal, withActivity, (path, deadline = signal) => github(path, deadline));
+export async function analyze(target, signal, withActivity = false, options = {}) {
+  return assess(target, signal, withActivity, (path, deadline = signal) => github(path, deadline), false, false, options);
 }
 
-export function analyzeSession(target, signal, token, privateMode = true) {
+export function analyzeSession(target, signal, token, privateMode = true, options = {}) {
   if (!token || !target.repo) throw new Error("Нет доступа к проекту.");
-  return assess(target, signal, true, (path, deadline = signal) => github(path, deadline, token), privateMode, true);
+  return assess(target, signal, true, (path, deadline = signal) => github(path, deadline, token), privateMode, true, options);
 }
 
 function requirePublic(repository, target) {
@@ -672,7 +843,8 @@ export async function publicCodeSession(target, files, signal, token) {
   return codeContext({repository:body, sourceFiles:files},signal,token);
 }
 
-async function assess(target, signal, withActivity, get, privateMode = false, authenticated = false) {
+async function assess(target, signal, withActivity, get, privateMode = false, authenticated = false, options = {}) {
+  const lightweight = Boolean(options?.lightweight);
   const { body: repository } = await get("/repos/" + target.owner + "/" + target.repo);
   if (authenticated && !privateMode) requirePublic(repository,target);
   if (!privateMode && (repository.private || repository.visibility === "internal")) {
@@ -683,6 +855,12 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
   const search = type => "/search/issues?per_page=1&q=" +
     encodeURIComponent("repo:" + repository.full_name + " is:open is:" + type);
   const branch = repository.default_branch;
+  const isEmptyRepo = repository.size === 0;
+  const openTotal = Number.isSafeInteger(repository.open_issues_count) && repository.open_issues_count >= 0
+    ? repository.open_issues_count
+    : null;
+  const skipBothSearch = openTotal === 0;
+  const skipPrSearch = skipBothSearch || (repository.has_issues === false && openTotal !== null);
   let rateLimited = false;
   async function optional(promise, missing = {}) {
     try {
@@ -693,18 +871,22 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
     }
   }
   const [commits, languages, contributors, releases, readme, issues, pulls, runs, tree] = await Promise.all([
-    withActivity
-      ? optional(get(base + "/commits?per_page=100"), {409: []})
-          .then(async page => page || rateLimited || signal.aborted ? page : { ...await optional(get(base + "/commits?per_page=1"), {409: []}), partial: true })
-      : optional(get(base + "/commits?per_page=1"), {409: []}),
-    optional(get(base + "/languages")),
+    isEmptyRepo
+      ? { body: [], link: "" }
+      : withActivity
+        ? optional(get(base + "/commits?per_page=100"), {409: []})
+            .then(async page => page || rateLimited || signal.aborted ? page : { ...await optional(get(base + "/commits?per_page=1"), {409: []}), partial: true })
+        : optional(get(base + "/commits?per_page=1"), {409: []}),
+    isEmptyRepo ? { body: {}, link: "" } : optional(get(base + "/languages")),
     optional(get(base + "/contributors?anon=1&per_page=100")),
     optional(get(base + "/releases?per_page=5")),
-    optional(get(base + "/readme"), {404: null}),
-    repository.has_issues ? optional(get(search("issue"))) : null,
-    optional(get(search("pr"))),
-    branch ? optional(get(base + "/actions/runs?branch=" + encodeURIComponent(branch) + "&event=push&per_page=5")) : null,
-    optional(get(base + "/git/trees/HEAD?recursive=1")),
+    isEmptyRepo ? { body: null, link: "" } : optional(get(base + "/readme"), {404: null}),
+    skipBothSearch ? null : (repository.has_issues ? optional(get(search("issue"))) : null),
+    skipPrSearch ? null : optional(get(search("pr"))),
+    isEmptyRepo
+      ? { body: { workflow_runs: [] }, link: "" }
+      : branch ? optional(get(base + "/actions/runs?branch=" + encodeURIComponent(branch) + "&event=push&per_page=5")) : null,
+    isEmptyRepo ? null : optional(get(base + "/git/trees/HEAD?recursive=1")),
   ]);
   if (signal.aborted) throw signal.reason;
   const head = commits?.body?.[0];
@@ -712,13 +894,15 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
   // Extra contributor pages are optional and must never invalidate a completed assessment.
   const contributorList = Array.isArray(contributors?.body) ? contributors.body.slice() : null;
   let contributorsTruncated = false;
+  const lowGuestQuota = !authenticated && gh_guestRemaining !== null && gh_guestRemaining < 15;
   if (contributorList && contributors.link?.includes('rel="next"')) {
     contributorsTruncated = true;
-    if (!rateLimited && !signal.aborted) {
+    if (!rateLimited && !signal.aborted && !lowGuestQuota && !lightweight) {
       const scanGuard = githubSignal(signal, 9000);
       try {
         let link = contributors.link;
         for (let page = 2; page <= 3 && link.includes('rel="next"'); page++) {
+          if (!authenticated && gh_guestRemaining !== null && gh_guestRemaining < 15) break;
           const extra = await optional(get(base + "/contributors?anon=1&per_page=100&page=" + page, scanGuard.signal));
           if (!Array.isArray(extra?.body)) break;
           contributorList.push(...extra.body);
@@ -759,8 +943,8 @@ async function assess(target, signal, withActivity, get, privateMode = false, au
     aiCommitSample: ai.sample,
     releaseCount: releases?.body?.length,
     releases: releases?.body,
-    issueCount: searchCount(issues),
-    pullCount: searchCount(pulls),
+    issueCount: skipBothSearch ? 0 : searchCount(issues),
+    pullCount: skipBothSearch ? 0 : (skipPrSearch ? openTotal : searchCount(pulls)),
     hasReadme: readme ? Boolean(readme.body) : undefined,
     readme: readmeText.slice(0, 16000),
     aiMentions: mentions,

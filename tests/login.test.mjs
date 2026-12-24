@@ -424,3 +424,151 @@ test("extension sync CORS, client=extension redirect, client refresh, and client
   assert.equal((await send("client/refresh", "", "POST", "", extOrigin, { authorization: "Bearer " + syncToken2 })).status, 401);
   assert.equal((await send("session", webCookie)).data.login, undefined);
 });
+
+test("/auth/projects caches for 60s and bypasses on X-RepoScope-Refresh: 1", async t => {
+  const send = harness();
+  let now = 1_750_000_000_000;
+  t.mock.method(Date, "now", () => now);
+
+  let apiPaths = [];
+  let repoList = [{ private: true, full_name: "carol/alpha" }];
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url === "https://github.com/login/oauth/access_token") {
+      return Response.json({ access_token: "ghu_carol", token_type: "bearer" });
+    }
+    const p = new URL(url).pathname;
+    apiPaths.push(p);
+    if (p === "/user") return Response.json({ login: "carol" });
+    if (p === "/user/installations") return Response.json({ installations: [{ id: 11 }] });
+    if (p === "/user/installations/11/repositories") return Response.json({ repositories: repoList });
+    return Response.json([]);
+  });
+
+  const start = await send("github");
+  const state = new URL(start.headers.Location).searchParams.get("state");
+  const done = await send("github/callback?code=c1&state=" + state, start.headers["Set-Cookie"].split(";")[0]);
+  const sid = done.headers["Set-Cookie"][1].split(";")[0];
+
+  // 1st call fetches installations + repositories
+  apiPaths = [];
+  const p1 = await send("projects", sid, "POST");
+  assert.equal(p1.status, 200);
+  assert.deepEqual(p1.data.projects, ["carol/alpha"]);
+  assert.equal(apiPaths.length, 2);
+
+  // 2nd call within 60s hits per-session cache with 0 GitHub calls
+  now += 30_000;
+  apiPaths = [];
+  repoList = [{ private: true, full_name: "carol/alpha" }, { private: true, full_name: "carol/beta" }];
+  const p2 = await send("projects", sid, "POST");
+  assert.equal(p2.status, 200);
+  assert.deepEqual(p2.data.projects, ["carol/alpha"]);
+  assert.equal(apiPaths.length, 0);
+
+  // X-RepoScope-Refresh: 1 bypasses cache immediately
+  apiPaths = [];
+  const p3 = await send("projects", sid, "POST", "", origin, { "X-RepoScope-Refresh": "1" });
+  assert.equal(p3.status, 200);
+  assert.deepEqual(p3.data.projects, ["carol/alpha", "carol/beta"]);
+  assert.equal(apiPaths.length, 2);
+
+  // After 60s TTL expires, cache refreshes automatically
+  now += 61_000;
+  apiPaths = [];
+  repoList = [{ private: true, full_name: "carol/gamma" }];
+  const p4 = await send("projects", sid, "POST");
+  assert.equal(p4.status, 200);
+  assert.deepEqual(p4.data.projects, ["carol/gamma"]);
+  assert.equal(apiPaths.length, 2);
+});
+
+test("/auth/code caches immutable blob SHAs and /auth/public caches report while enforcing fresh public visibility", async t => {
+  const send = harness();
+  let now = 1_760_000_000_000;
+  t.mock.method(Date, "now", () => now);
+
+  let hidden = false;
+  let apiPaths = [];
+  const shas = ["1", "2", "3", "4", "5"].map(ch => ch.repeat(40));
+  t.mock.method(globalThis, "fetch", async url => {
+    if (url === "https://github.com/login/oauth/access_token") {
+      return Response.json({ access_token: "ghu_dave", token_type: "bearer" });
+    }
+    const p = new URL(url).pathname;
+    apiPaths.push(p);
+    if (p === "/user") return Response.json({ login: "dave" });
+    if (p === "/repos/org/sample") {
+      return Response.json({
+        full_name: "org/sample",
+        private: hidden,
+        visibility: hidden ? "private" : "public",
+        default_branch: "main",
+        pushed_at: "2026-12-24T00:00:00Z",
+      });
+    }
+    if (p === "/repos/org/sample/git/trees/HEAD") {
+      return Response.json({
+        tree: shas.map((sha, idx) => ({
+          type: "blob",
+          size: 40,
+          path: `src/file${idx + 1}.js`,
+          sha,
+        })),
+      });
+    }
+    if (p.startsWith("/repos/org/sample/git/blobs/")) {
+      const sha = p.split("/").pop();
+      return Response.json({ encoding: "base64", content: btoa(`export const id = "${sha.slice(0, 6)}";`) });
+    }
+    return Response.json([]);
+  });
+
+  const start = await send("github?mode=public");
+  const state = new URL(start.headers.Location).searchParams.get("state");
+  const done = await send("github/callback?code=c1&state=" + state, start.headers["Set-Cookie"].split(";")[0]);
+  const sid = done.headers["Set-Cookie"][1].split(";")[0];
+
+  // 1st /auth/public does full analysis (~10 calls)
+  apiPaths = [];
+  const pub1 = await send("public", sid, "POST", "org/sample");
+  assert.equal(pub1.status, 200);
+  assert.ok(apiPaths.length >= 6, `expected full analysis calls, got ${apiPaths.length}`);
+
+  // 2nd /auth/public within 60s only makes 1 fresh visibility check (instead of ~10 calls)
+  now += 15_000;
+  apiPaths = [];
+  const pub2 = await send("public", sid, "POST", "org/sample");
+  assert.equal(pub2.status, 200);
+  assert.deepEqual(apiPaths, ["/repos/org/sample"]);
+
+  // X-RepoScope-Refresh: 1 forces full refresh on /auth/public
+  apiPaths = [];
+  const pub3 = await send("public", sid, "POST", "org/sample", origin, { "X-RepoScope-Refresh": "1" });
+  assert.equal(pub3.status, 200);
+  assert.ok(apiPaths.length >= 6);
+
+  // 1st /auth/code fetches 1 visibility check + 5 immutable blobs = 6 GitHub calls
+  apiPaths = [];
+  const code1 = await send("code", sid, "POST", "org/sample");
+  assert.equal(code1.status, 200);
+  assert.equal(code1.data.snippets.length, 5);
+  assert.equal(apiPaths.length, 6);
+  assert.equal(apiPaths.filter(p => p.includes("/git/blobs/")).length, 5);
+
+  // 2nd /auth/code reuses all 5 immutable blob SHAs -> ONLY 1 visibility check, 0 blob calls!
+  apiPaths = [];
+  const code2 = await send("code", sid, "POST", "org/sample");
+  assert.equal(code2.status, 200);
+  assert.deepEqual(code2.data, code1.data);
+  assert.deepEqual(apiPaths, ["/repos/org/sample"]);
+
+  // If repo flips to private, BOTH /auth/code and /auth/public MUST return 404 immediately (1 check each, 0 blobs)
+  hidden = true;
+  apiPaths = [];
+  assert.equal((await send("code", sid, "POST", "org/sample")).status, 404);
+  assert.deepEqual(apiPaths, ["/repos/org/sample"]);
+
+  apiPaths = [];
+  assert.equal((await send("public", sid, "POST", "org/sample")).status, 404);
+  assert.deepEqual(apiPaths, ["/repos/org/sample"]);
+});

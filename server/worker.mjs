@@ -39,6 +39,104 @@ function busy(seconds) {
 const aiBudget = budget(10);
 let activeAi = 0;
 
+const AI_CACHE_LIMIT = 128;
+const AI_CACHE_TTL_MS = 3_600_000;
+const AI_CACHE_TTL_SECONDS = 3600;
+const AI_SHARED_CACHE_TIMEOUT_MS = 800;
+const AI_SHARED_CACHE_PREFIX = "rs:ai:v1:";
+
+const sharedCacheClients = new Map();
+
+function setLocalCache(aiResults, fingerprint, answer, analyzedFiles, now = Date.now()) {
+  for (const [k, v] of aiResults) if (v.until <= now) aiResults.delete(k);
+  if (aiResults.has(fingerprint)) aiResults.delete(fingerprint);
+  while (aiResults.size >= AI_CACHE_LIMIT) aiResults.delete(aiResults.keys().next().value);
+  aiResults.set(fingerprint, { answer, analyzedFiles, until: now + AI_CACHE_TTL_MS });
+}
+
+function getSyncSharedCacheClient(env, pool) {
+  if (env?.__aiCacheClient) return env.__aiCacheClient;
+  if (pool?.cacheClient) return pool.cacheClient;
+  return null;
+}
+
+async function resolveSharedCacheClient(env, pool) {
+  const direct = getSyncSharedCacheClient(env, pool);
+  if (direct) return direct;
+  const url = typeof env?.QUOTA_URL === "string" ? env.QUOTA_URL.trim() : "";
+  if (!url) return null;
+  if (!sharedCacheClients.has(url)) {
+    const promise = import("@redis/client")
+      .then(({ createClient }) => {
+        const client = createClient({
+          ...(url.startsWith("unix:") ? {} : { url }),
+          disableOfflineQueue: true,
+          commandsQueueMaxLength: 100,
+          socket: {
+            ...(url.startsWith("unix:") ? { path: url.slice(5) } : {}),
+            connectTimeout: AI_SHARED_CACHE_TIMEOUT_MS,
+            reconnectStrategy: n => Math.min(1000 + n * 500, 15000),
+          },
+        });
+        client.on("error", () => {});
+        client.connect().catch(() => {});
+        return client;
+      })
+      .catch(() => null);
+    sharedCacheClients.set(url, promise);
+  }
+  return sharedCacheClients.get(url);
+}
+
+function withTimeout(promise, ms) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("timeout")), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+async function readSharedCache(env, pool, cacheKey) {
+  try {
+    const client = getSyncSharedCacheClient(env, pool) ?? await resolveSharedCacheClient(env, pool);
+    if (!client || client.isReady === false || typeof client.get !== "function") return null;
+    const raw = await withTimeout(
+      typeof client.withCommandOptions === "function"
+        ? client.withCommandOptions({ timeout: AI_SHARED_CACHE_TIMEOUT_MS }).get(cacheKey)
+        : client.get(cacheKey),
+      AI_SHARED_CACHE_TIMEOUT_MS
+    );
+    if (typeof raw !== "string" || !raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.answer !== "string" || !parsed.answer || hasSecret(parsed.answer)) return null;
+    const analyzedFiles = Array.isArray(parsed.analyzedFiles) ? sanitizeAnalyzedFiles(parsed.analyzedFiles) : [];
+    return { answer: parsed.answer, analyzedFiles };
+  } catch {
+    return null;
+  }
+}
+
+async function writeSharedCache(env, pool, cacheKey, value) {
+  try {
+    const client = getSyncSharedCacheClient(env, pool) ?? await resolveSharedCacheClient(env, pool);
+    if (!client || client.isReady === false || typeof client.set !== "function") return;
+    const payload = JSON.stringify({
+      answer: value.answer,
+      ...(value.analyzedFiles?.length ? { analyzedFiles: value.analyzedFiles } : {}),
+    });
+    if (payload.length > 64 * 1024) return;
+    await withTimeout(
+      typeof client.withCommandOptions === "function"
+        ? client.withCommandOptions({ timeout: AI_SHARED_CACHE_TIMEOUT_MS }).set(cacheKey, payload, { EX: AI_CACHE_TTL_SECONDS })
+        : client.set(cacheKey, payload, { EX: AI_CACHE_TTL_SECONDS }),
+      AI_SHARED_CACHE_TIMEOUT_MS
+    );
+  } catch {
+    // Best-effort cache write; silently ignore errors.
+  }
+}
+
 const states = new WeakMap();
 function stateFor(keys) {
   if (!states.has(keys)) {
@@ -103,7 +201,7 @@ function sanitizeAnalyzedFiles(snippets) {
   return files;
 }
 
-async function modelAnswer(choice, source, question, context, state, pool, address, requestSignal, mode = "audit") {
+async function modelAnswer(choice, source, question, context, state, pool, address, requestSignal, mode = "audit", env = {}) {
   const { aiResults, aiPending, pausedModels, providerLimits } = state;
   const { provider, model, task, id, code } = choice;
   const activeMode = resolveAnalysisMode(mode);
@@ -135,18 +233,80 @@ async function modelAnswer(choice, source, question, context, state, pool, addre
   if (secretSection) {
     return json({ error: `Обнаружен возможный секрет в ${secretSection}. Запрос к ИИ не отправлен.` }, 400);
   }
+  const trimmedQuestion = question.trim();
   const defaultQuestion = activeMode === "audit" ? task : ANALYSIS_MODES[activeMode].task;
-  const serialized = serializeSafePayload({ context: compact, question: question.trim() || defaultQuestion });
+  const effectiveQuestion = trimmedQuestion || defaultQuestion;
+  const serialized = serializeSafePayload({ context: compact, question: effectiveQuestion });
   if (serialized.error) return json({ error: serialized.error }, 400);
   if (new TextEncoder().encode(serialized.text).length > 26000) return json({ error: "Слишком большой контекст." }, 413);
 
-  // Narrow the context only after every input field has passed the secret scan.
-  const { evidence, input } = narrowEvidenceContext(question, compact, serialized.text);
+  // Narrow and compact the context only after every input field has passed the secret scan.
+  const { evidence } = narrowEvidenceContext(question, compact, serialized.text);
+  if (compact.conversation?.length && !/readme|документ|установк|лиценз/i.test(question)) {
+    delete compact.readme;
+  }
+  if (evidence.length === 0 && trimmedQuestion && Array.isArray(compact.snippets)) {
+    const matched = compact.snippets.filter(f => typeof f?.path === "string" && f.path && trimmedQuestion.includes(f.path));
+    if (matched.length > 0 && matched.length < compact.snippets.length) {
+      delete compact.snippets;
+      compact.snippets = matched;
+    }
+  }
+  if (Array.isArray(compact.snippets)) {
+    compact.snippets = compact.snippets.map(file =>
+      typeof file?.text === "string"
+        ? { ...file, text: file.text.replace(/[ \t]+(\r?)(?=\n|$)/g, "$1") }
+        : file
+    );
+  }
+  for (const [k, v] of Object.entries(compact)) {
+    if (
+      v === null ||
+      v === undefined ||
+      v === "" ||
+      (Array.isArray(v) && v.length === 0) ||
+      (typeof v === "object" && !Array.isArray(v) && Object.keys(v).length === 0)
+    ) {
+      delete compact[k];
+    }
+  }
+
   const analyzedFiles = sanitizeAnalyzedFiles(compact.snippets);
   const exact = evidence.length > 0;
+  const isFollowUp = Array.isArray(compact.conversation) && compact.conversation.length > 0;
+  const maxTokens = exact
+    ? 260
+    : isFollowUp
+      ? (provider === "CLODEX" ? 800 : 900)
+      : trimmedQuestion.length > 0 && trimmedQuestion.length <= 160
+        ? (provider === "CLODEX" ? 950 : 1100)
+        : (provider === "CLODEX" ? 1200 : 1350);
+
+  let input;
+  if (exact) {
+    input = JSON.stringify({ context: compact, evidenceRefs: evidence.map(row => row.ref), question: trimmedQuestion });
+    if (new TextEncoder().encode(input).length > 26000) {
+      input = JSON.stringify({ context: compact, question: trimmedQuestion });
+    }
+  } else {
+    input = JSON.stringify({ context: compact, question: effectiveQuestion });
+  }
+
   const systemPrompt = reviewPrompt(id, exact, activeMode);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode([id, provider, model, activeMode, exact ? "1" : "0", input].join("\n")));
-  const fingerprint = btoa(String.fromCharCode(...new Uint8Array(digest)));
+  const normalizedQuestion = trimmedQuestion.replace(/\s+/g, " ").toLowerCase();
+  const cachePayload = exact
+    ? { context: compact, evidenceRefs: evidence.map(row => row.ref), question: normalizedQuestion }
+    : { context: compact, question: normalizedQuestion || defaultQuestion };
+  const digestBytes = new Uint8Array(
+    await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode([id, provider, model, activeMode, exact ? "1" : "0", JSON.stringify(cachePayload)].join("\n"))
+    )
+  );
+  const fingerprint = btoa(String.fromCharCode(...digestBytes));
+  const fingerprintHex = Array.from(digestBytes, b => b.toString(16).padStart(2, "0")).join("");
+  const sharedCacheKey = AI_SHARED_CACHE_PREFIX + fingerprintHex;
+
   const now = Date.now();
   for (const [k, v] of aiResults) if (v.until <= now) aiResults.delete(k);
   const hit = aiResults.get(fingerprint);
@@ -160,45 +320,56 @@ async function modelAnswer(choice, source, question, context, state, pool, addre
     });
   }
 
-  let ticket;
-  if (pool) {
-    const bytes = new TextEncoder().encode(input + systemPrompt).length;
-    try { ticket = await pool.reserve(address, id, bytes); }
-    catch { return json({ error: "Счётчик квоты недоступен. Запрос модели не отправлен." }, 503); }
-    if (ticket.retry) {
-      return finishModel({
-        status: 429,
-        retry: ticket.retry,
-        ...(ticket.reason ? { reason: ticket.reason } : {}),
-        error: `Достигнут лимит бесплатных запросов. Повторите через ${ticket.retry} с. или подключите личный ключ.`,
+  if (aiPending.has(fingerprint)) {
+    return finishModel(await joinPending(aiPending.get(fingerprint), requestSignal));
+  }
+
+  const hasSharedCache = Boolean(env?.__aiCacheClient || pool?.cacheClient || env?.QUOTA_URL);
+  if (hasSharedCache) {
+    const sharedHit = await readSharedCache(env, pool, sharedCacheKey);
+    if (sharedHit) {
+      setLocalCache(aiResults, fingerprint, sharedHit.answer, sharedHit.analyzedFiles);
+      return json({
+        answer: sharedHit.answer,
+        cached: true,
+        ...(sharedHit.analyzedFiles?.length ? { analyzedFiles: sharedHit.analyzedFiles } : {}),
       });
+    }
+    if (aiPending.has(fingerprint)) {
+      return finishModel(await joinPending(aiPending.get(fingerprint), requestSignal));
     }
   }
 
-  if (aiPending.has(fingerprint)) {
-    await ticket?.record({ prompt_tokens: 0, completion_tokens: 0 });
-    return finishModel(await joinPending(aiPending.get(fingerprint), requestSignal));
-  }
-  if (provider === "CLODEX" && state.clodexActive >= 2) {
-    await ticket?.record({ prompt_tokens: 0, completion_tokens: 0 });
-    return busy(3);
-  }
-  if (aiPending.size >= 12) {
-    await ticket?.record({ prompt_tokens: 0, completion_tokens: 0 });
-    return busy(5);
-  }
-  if (pausedModels.get(id) > Date.now()) {
-    await ticket?.record({ prompt_tokens: 0, completion_tokens: 0 });
-    return busy(Math.ceil((pausedModels.get(id) - Date.now()) / 1000));
-  }
-  const retry = providerLimits[provider]();
-  if (retry) {
-    await ticket?.record({ prompt_tokens: 0, completion_tokens: 0 });
-    return busy(retry);
-  }
+  if (provider === "CLODEX" && state.clodexActive >= 2) return busy(3);
+  if (aiPending.size >= 12) return busy(5);
+  if (pausedModels.get(id) > Date.now()) return busy(Math.ceil((pausedModels.get(id) - Date.now()) / 1000));
 
   const controller = new AbortController();
   const call = async () => {
+    let ticket;
+    if (pool) {
+      const bytes = new TextEncoder().encode(input + systemPrompt).length;
+      try { ticket = await pool.reserve(address, id, bytes, maxTokens); }
+      catch { return { status: 503, error: "Счётчик квоты недоступен. Запрос модели не отправлен." }; }
+      if (ticket.retry) {
+        return {
+          status: 429,
+          retry: ticket.retry,
+          ...(ticket.reason ? { reason: ticket.reason } : {}),
+          error: `Достигнут лимит бесплатных запросов. Повторите через ${ticket.retry} с. или подключите личный ключ.`,
+        };
+      }
+      if (controller.signal.aborted) {
+        await ticket.record({ prompt_tokens: 0, completion_tokens: 0 });
+        return { status: 499, error: "Запрос отменён." };
+      }
+    }
+    const retry = providerLimits[provider]();
+    if (retry) {
+      await ticket?.record({ prompt_tokens: 0, completion_tokens: 0 });
+      const wait = Math.max(1, Number(retry) || 1);
+      return { status: 429, retry: wait, error: `Слишком много запросов. Повторите через ${wait} с.` };
+    }
     const timeoutSignal = AbortSignal.timeout(45000);
     const signal = AbortSignal.any([controller.signal, timeoutSignal]);
     try {
@@ -209,7 +380,7 @@ async function modelAnswer(choice, source, question, context, state, pool, addre
         headers: { "Content-Type": "application/json", Authorization: "Bearer " + key },
         body: JSON.stringify({
           model,
-          max_tokens: provider === "CLODEX" ? 1500 : 2100,
+          max_tokens: maxTokens,
           ...(provider === "Cloudflare" ? { temperature: 0.1, chat_template_kwargs: { enable_thinking: false } } : {}),
           ...(id === "deep" ? { reasoning_effort: "low" } : {}),
           ...(id === "architecture" ? { reasoning_effort: "low", reasoning_format: "hidden" } : {}),
@@ -252,9 +423,19 @@ async function modelAnswer(choice, source, question, context, state, pool, addre
         throw new Error();
       }
       const result = JSON.parse(new TextDecoder().decode(await readLimited(response, 256 * 1024)));
-      await ticket?.record(result.usage);
       const item = result.choices?.[0];
       const answer = checkEvidence(finalText(item?.message?.content), evidence);
+      const usage = result.usage;
+      const hasUsage = Number.isSafeInteger(usage?.prompt_tokens) && usage.prompt_tokens >= 0 && usage.prompt_tokens < 1000000 &&
+        Number.isSafeInteger(usage?.completion_tokens) && usage.completion_tokens >= 0 && usage.completion_tokens < 1000000;
+      if (hasUsage) {
+        await ticket?.record(usage);
+      } else if (answer) {
+        await ticket?.record({
+          prompt_tokens: Math.ceil((input.length + systemPrompt.length) / 3.5),
+          completion_tokens: Math.ceil(answer.length / 3),
+        });
+      }
       if (answer && hasSecret(answer)) return { status: 502, error: "Ответ скрыт, так как может содержать секрет." };
       if (!answer) {
         console.warn("AI empty", id);
@@ -267,10 +448,10 @@ async function modelAnswer(choice, source, question, context, state, pool, addre
           ...(analyzedFiles.length ? { analyzedFiles } : {}),
         };
       }
-      const cacheNow = Date.now();
-      for (const [k, v] of aiResults) if (v.until <= cacheNow) aiResults.delete(k);
-      if (aiResults.size >= 8) aiResults.delete(aiResults.keys().next().value);
-      aiResults.set(fingerprint, { answer, analyzedFiles, until: cacheNow + 900000 });
+      setLocalCache(aiResults, fingerprint, answer, analyzedFiles);
+      if (hasSharedCache) {
+        await writeSharedCache(env, pool, sharedCacheKey, { answer, analyzedFiles });
+      }
       return {
         answer,
         remaining: state.remaining[provider],
@@ -316,7 +497,7 @@ async function handleAi(request, env, address) {
         typeof context.repo !== "string" || !/^[\w.-]{1,39}\/[\w.-]{1,100}$/.test(context.repo)) {
       return json({ error: "Выберите доступную модель и публичный проект." }, 400);
     }
-    return modelAnswer(choice, sources[choice.provider], question, context, state, choice.provider === "Cloudflare" ? env.freePool : null, address, request.signal, mode);
+    return modelAnswer(choice, sources[choice.provider], question, context, state, choice.provider === "Cloudflare" ? env.freePool : null, address, request.signal, mode, env);
   }
   const config = aiConfig(env);
   if (request.method === "GET") return json({ enabled: Boolean(config) });

@@ -426,3 +426,65 @@ test("handle() falls back silently to memory when QUOTA_URL is unavailable", asy
   assert.equal(second.status, 200);
   assert.equal(api.getCalls(), count);
 });
+
+test("handle() uses minimal targeted GitHub fetches (<=2 calls) for uncached ci and tests badges", async t => {
+  const ciPaths = [];
+  const ciApi = mockGitHubApi({ owner: "light", repo: "ci-only" });
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    ciPaths.push(new URL(String(url)).pathname);
+    return ciApi.fn(url, opts);
+  });
+
+  const handler = createBadgeHandler({});
+  t.after(() => handler.close());
+
+  const ciFirst = await invoke(handler, "/badge/light/ci-only.svg?metric=ci");
+  assert.equal(ciFirst.status, 200);
+  assert.ok(ciFirst.body.includes(">CI</text>"));
+  assert.ok(ciFirst.body.includes(">Actions: 4/5</text>"));
+  assert.ok(ciApi.getCalls() <= 2, `expected <=2 GitHub calls for ?metric=ci, got ${ciApi.getCalls()}`);
+  assert.deepEqual(ciPaths, ["/repos/light/ci-only", "/repos/light/ci-only/actions/runs"]);
+
+  // Repeat ?metric=ci hits dedicated ci:<repo> cache with 0 extra GitHub calls
+  const ciSecond = await invoke(handler, "/badge/LIGHT/CI-ONLY.svg?metric=ci");
+  assert.equal(ciSecond.status, 200);
+  assert.equal(ciSecond.body, ciFirst.body);
+  assert.equal(ciApi.getCalls(), 2);
+
+  // Uncached ?metric=tests makes at most 2 GitHub calls (/repos + /git/trees/HEAD)
+  const testPaths = [];
+  const testsApi = mockGitHubApi({ owner: "light", repo: "tests-only" });
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    testPaths.push(new URL(String(url)).pathname);
+    return testsApi.fn(url, opts);
+  });
+
+  const testsFirst = await invoke(handler, "/badge/light/tests-only.svg?metric=tests");
+  assert.equal(testsFirst.status, 200);
+  assert.ok(testsFirst.body.includes(">Tests</text>"));
+  assert.ok(testsFirst.body.includes(">found</text>"));
+  assert.ok(testsFirst.body.includes('fill="#238636"'));
+  assert.ok(testsApi.getCalls() <= 2, `expected <=2 GitHub calls for ?metric=tests, got ${testsApi.getCalls()}`);
+  assert.deepEqual(testPaths, ["/repos/light/tests-only", "/repos/light/tests-only/git/trees/HEAD"]);
+
+  // Repeat ?metric=tests hits dedicated tests:<repo> cache with 0 extra GitHub calls
+  const testsSecond = await invoke(handler, "/badge/light/tests-only.svg?metric=tests");
+  assert.equal(testsSecond.status, 200);
+  assert.equal(testsSecond.body, testsFirst.body);
+  assert.equal(testsApi.getCalls(), 2);
+
+  // Private repo for ?metric=ci or ?metric=tests stops after 1 call and renders muted "not found"
+  const privPaths = [];
+  const privApi = mockGitHubApi({ owner: "corp", repo: "hidden-ci", isPrivate: true });
+  t.mock.method(globalThis, "fetch", async (url, opts) => {
+    privPaths.push(new URL(String(url)).pathname);
+    return privApi.fn(url, opts);
+  });
+
+  const privCi = await invoke(handler, "/badge/corp/hidden-ci.svg?metric=ci");
+  assert.equal(privCi.status, 200);
+  assert.ok(privCi.body.includes(">not found</text>"));
+  assert.ok(privCi.body.includes('fill="#6e7681"'));
+  assert.equal(privApi.getCalls(), 1);
+  assert.deepEqual(privPaths, ["/repos/corp/hidden-ci"]);
+});

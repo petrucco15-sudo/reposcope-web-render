@@ -1,8 +1,13 @@
 from __future__ import annotations
 
 import base64
+from collections import OrderedDict
+import copy
+from dataclasses import dataclass
+import hashlib
 import os
 import re
+import threading
 from datetime import datetime, timedelta, timezone
 from time import monotonic, sleep
 from typing import TYPE_CHECKING, Any, Callable
@@ -69,6 +74,13 @@ ProgressCallback = Callable[[str], None]
 CancelCallback = Callable[[], bool]
 
 
+@dataclass
+class _CacheEntry:
+    data: Any
+    etag: str | None
+    expires_at: float
+
+
 def parse_repository(value: str) -> tuple[str, str]:
     value = value.strip().rstrip("/")
     match = re.fullmatch(r"(?:https?://(?:www\.)?github\.com/)?([\w.-]+)/([\w.-]+)(?:\.git)?", value)
@@ -93,6 +105,10 @@ class GitHubService:
     MAX_ATTEMPTS = 3
     RETRY_DELAYS = (1.0, 2.0)
     RETRYABLE_STATUS_CODES = {408, 500, 502, 503, 504}
+    CACHE_MAX_ENTRIES = 256
+    CACHE_TTL_SECONDS = 120.0
+    _CACHE_LOCK = threading.Lock()
+    _RESPONSE_CACHE: OrderedDict[tuple[str, str], _CacheEntry] = OrderedDict()
     PAGE_SIZES = {
         "contributors": 20,
         "issues": 30,
@@ -105,10 +121,13 @@ class GitHubService:
         token: str | None = None,
         session: requests.Session | None = None,
         auth_store: AuthStore | None = None,
+        use_cache: bool | None = None,
     ) -> None:
         self.session = session or requests.Session()
         self._auth_store = auth_store
         self._retried_auth = False
+        self._use_cache = (session is None) if use_cache is None else bool(use_cache)
+        self.rate_limit_remaining: int | None = None
         if token is None:
             stored = auth_store.get_valid_token() if auth_store is not None else None
             token = stored if stored else os.getenv("GITHUB_TOKEN")
@@ -120,6 +139,54 @@ class GitHubService:
         if token:
             self.headers["Authorization"] = f"Bearer {token}"
         self.has_token = bool(token)
+        self._auth_fingerprint = self._token_fingerprint(token)
+
+    @classmethod
+    def clear_cache(cls) -> None:
+        """Clear the process-wide GitHub response & ETag cache."""
+        with cls._CACHE_LOCK:
+            cls._RESPONSE_CACHE.clear()
+
+    @staticmethod
+    def _token_fingerprint(token: str | None) -> str:
+        if not token:
+            return "guest"
+        return hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+
+    @staticmethod
+    def _get_header(headers: Any, name: str) -> str | None:
+        if not headers or not hasattr(headers, "get"):
+            return None
+        value = headers.get(name)
+        if value is not None:
+            return value if isinstance(value, str) else str(value)
+        lowered = name.lower()
+        if isinstance(headers, dict):
+            for key, item in headers.items():
+                if isinstance(key, str) and key.lower() == lowered and item is not None:
+                    return item if isinstance(item, str) else str(item)
+        return None
+
+    def _record_rate_limit(self, response: Any) -> None:
+        raw_remaining = self._get_header(getattr(response, "headers", None), "X-RateLimit-Remaining")
+        if raw_remaining is not None:
+            try:
+                self.rate_limit_remaining = int(raw_remaining)
+            except (TypeError, ValueError):
+                pass
+
+    @classmethod
+    def _store_cache_entry(cls, key: tuple[str, str], entry: _CacheEntry) -> None:
+        with cls._CACHE_LOCK:
+            cls._RESPONSE_CACHE[key] = entry
+            cls._RESPONSE_CACHE.move_to_end(key)
+            while len(cls._RESPONSE_CACHE) > cls.CACHE_MAX_ENTRIES:
+                cls._RESPONSE_CACHE.popitem(last=False)
+
+    @classmethod
+    def _evict_cache_entry(cls, key: tuple[str, str]) -> None:
+        with cls._CACHE_LOCK:
+            cls._RESPONSE_CACHE.pop(key, None)
 
     def _get(
         self,
@@ -132,6 +199,29 @@ class GitHubService:
         deadline: float | None = None,
     ) -> Any:
         deadline = deadline or monotonic() + self.ANALYSIS_TIMEOUT_SECONDS
+        self._check_operation(is_cancelled, deadline)
+
+        cache_key: tuple[str, str] | None = None
+        cached_entry: _CacheEntry | None = None
+        if self._use_cache:
+            cache_key = (self._auth_fingerprint, path)
+            now = monotonic()
+            with self._CACHE_LOCK:
+                entry = self._RESPONSE_CACHE.get(cache_key)
+                if entry is not None:
+                    self._RESPONSE_CACHE.move_to_end(cache_key)
+                    if entry.expires_at > now:
+                        cached_data = copy.deepcopy(entry.data)
+                        if expected_type is not None and not isinstance(cached_data, expected_type):
+                            raise InvalidResponseError("GitHub API вернул неожиданный формат данных.")
+                        return cached_data
+                    cached_entry = entry
+
+        request_headers = self.headers
+        if cached_entry is not None and cached_entry.etag:
+            request_headers = dict(self.headers)
+            request_headers["If-None-Match"] = cached_entry.etag
+
         last_network_error: requests.RequestException | None = None
         for attempt in range(1, self.MAX_ATTEMPTS + 1):
             self._check_operation(is_cancelled, deadline)
@@ -140,9 +230,24 @@ class GitHubService:
             try:
                 response = self.session.get(
                     f"{self.BASE_URL}{path}",
-                    headers=self.headers,
+                    headers=request_headers,
                     timeout=request_timeout, allow_redirects=False, stream=True,
                 )
+                self._record_rate_limit(response)
+                if response.status_code == 304 and cached_entry is not None:
+                    response.close()
+                    refreshed_etag = self._get_header(response.headers, "ETag") or cached_entry.etag
+                    refreshed_entry = _CacheEntry(
+                        data=cached_entry.data,
+                        etag=refreshed_etag,
+                        expires_at=monotonic() + self.CACHE_TTL_SECONDS,
+                    )
+                    if cache_key is not None:
+                        self._store_cache_entry(cache_key, refreshed_entry)
+                    cached_data = copy.deepcopy(refreshed_entry.data)
+                    if expected_type is not None and not isinstance(cached_data, expected_type):
+                        raise InvalidResponseError("GitHub API вернул неожиданный формат данных.")
+                    return cached_data
                 if 300 <= response.status_code < 400:
                     response.close()
                     raise InvalidResponseError("GitHub перенаправил запрос. Проверьте актуальную ссылку проекта.")
@@ -174,6 +279,7 @@ class GitHubService:
                 if fresh:
                     self.headers["Authorization"] = f"Bearer {fresh}"
                     self.has_token = True
+                    self._auth_fingerprint = self._token_fingerprint(fresh)
                     return self._get(
                         path,
                         optional=optional,
@@ -191,7 +297,27 @@ class GitHubService:
                 self._retry_delay(attempt, progress, is_cancelled, deadline)
                 continue
 
-            return self._parse_response(response, optional=optional, expected_type=expected_type)
+            if cache_key is not None and response.status_code in {404, 410}:
+                self._evict_cache_entry(cache_key)
+
+            data = self._parse_response(response, optional=optional, expected_type=expected_type)
+            if (
+                self._use_cache
+                and cache_key is not None
+                and response.ok
+                and response.status_code != 204
+                and data is not None
+            ):
+                etag = self._get_header(response.headers, "ETag")
+                self._store_cache_entry(
+                    cache_key,
+                    _CacheEntry(
+                        data=copy.deepcopy(data),
+                        etag=etag,
+                        expires_at=monotonic() + self.CACHE_TTL_SECONDS,
+                    ),
+                )
+            return data
 
         self._check_operation(is_cancelled, deadline)
         raise NetworkError(
@@ -430,7 +556,10 @@ class GitHubService:
         progress: ProgressCallback | None,
         is_cancelled: CancelCallback | None,
         deadline: float,
+        require_auth: bool = False,
     ) -> tuple[str, Any]:
+        if require_auth and not self.has_token:
+            return "permission_required", None
         try:
             data = self._get(
                 path,
@@ -540,6 +669,10 @@ class GitHubService:
         )
         if not all(isinstance(language, str) and isinstance(size, int) for language, size in languages.items()):
             raise InvalidResponseError("GitHub вернул неожиданный формат списка языков.")
+        repo_open_total = repo.get("open_issues_count")
+        has_repo_open_total = isinstance(repo_open_total, int)
+        zero_open_items = has_repo_open_total and repo_open_total == 0
+
         pages: dict[str, RepositoryPage] = {}
         labels = {
             "contributors": "contributors",
@@ -548,6 +681,9 @@ class GitHubService:
             "releases": "releases",
         }
         for category, label in labels.items():
+            if zero_open_items and category in {"issues", "pull_requests"}:
+                pages[category] = RepositoryPage(category=category, page=1)
+                continue
             self._report(progress, f"Загрузка {label}…")
             pages[category] = self.load_page(
                 repository,
@@ -674,27 +810,39 @@ class GitHubService:
 
         self._report(progress, "Подсчёт открытых issues и pull requests…")
         repository_query = f"repo:{owner}/{name}"
-        open_issue_count = self._optional_search_count(
-            f"{repository_query} type:issue state:open",
-            progress=progress, is_cancelled=is_cancelled, deadline=deadline,
-        )
-        open_pull_request_count = self._optional_search_count(
-            f"{repository_query} type:pr state:open",
-            progress=progress, is_cancelled=is_cancelled, deadline=deadline,
-        )
+        if zero_open_items:
+            open_issue_count: int | None = 0
+            open_pull_request_count: int | None = 0
+        else:
+            if not pages["issues"].has_more and (has_repo_open_total or pages["issues"].items):
+                open_issue_count = len(pages["issues"].items)
+            else:
+                open_issue_count = self._optional_search_count(
+                    f"{repository_query} type:issue state:open",
+                    progress=progress, is_cancelled=is_cancelled, deadline=deadline,
+                )
+            if not pages["pull_requests"].has_more and (has_repo_open_total or pages["pull_requests"].items):
+                open_pull_request_count = len(pages["pull_requests"].items)
+            else:
+                open_pull_request_count = self._optional_search_count(
+                    f"{repository_query} type:pr state:open",
+                    progress=progress, is_cancelled=is_cancelled, deadline=deadline,
+                )
         if open_issue_count is None:
             open_issue_count = len(pages["issues"].items)
         if open_pull_request_count is None:
             open_pull_request_count = len(pages["pull_requests"].items)
 
         self._report(progress, "Проверка GitHub Actions…")
-        _, workflow_data = self._permission_optional_get(
-            f"{base}/actions/runs?status=success&per_page=1",
-            expected_type=dict,
-            progress=progress,
-            is_cancelled=is_cancelled,
-            deadline=deadline,
-        )
+        workflow_data = None
+        if has_actions or tree_data is None or bool(tree_data.get("truncated")):
+            _, workflow_data = self._permission_optional_get(
+                f"{base}/actions/runs?status=success&per_page=1",
+                expected_type=dict,
+                progress=progress,
+                is_cancelled=is_cancelled,
+                deadline=deadline,
+            )
         last_successful_workflow = None
         if isinstance(workflow_data, dict):
             runs = workflow_data.get("workflow_runs", [])
@@ -732,16 +880,20 @@ class GitHubService:
                 dependencies = dependencies[:50]
 
         self._report(progress, "Проверка Dependabot и уязвимостей…")
-        dependabot_update_count = self._optional_search_count(
-            f"{repository_query} is:pr is:open author:app/dependabot",
-            progress=progress, is_cancelled=is_cancelled, deadline=deadline,
-        )
+        if open_pull_request_count == 0:
+            dependabot_update_count: int | None = 0
+        else:
+            dependabot_update_count = self._optional_search_count(
+                f"{repository_query} is:pr is:open author:app/dependabot",
+                progress=progress, is_cancelled=is_cancelled, deadline=deadline,
+            )
         dependabot_status, alerts_data = self._permission_optional_get(
             f"{base}/dependabot/alerts?state=open&per_page=100",
             expected_type=list,
             progress=progress,
             is_cancelled=is_cancelled,
             deadline=deadline,
+            require_auth=True,
         )
         dependabot_alerts: list[dict[str, Any]] = []
         if isinstance(alerts_data, list):

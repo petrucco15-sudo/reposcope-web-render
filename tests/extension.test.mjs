@@ -405,6 +405,251 @@ test('popup supports manual pairing code exchange and logout via backend endpoin
   assert.ok(githubAuthSeen.length > 0 && githubAuthSeen.every(h => h === null));
 });
 
+test('popup serves fresh public repo report from 10-minute storage.local cache with 0 GitHub calls, respects LRU max 25, and bypasses on #refresh', async t => {
+  const { els, loadPopup } = await setupPopupEnv(t);
+  const mem = makeMemoryStorage();
+  let githubCalls = 0;
+  let stars = 120;
+
+  globalThis.chrome = {
+    tabs: { query: async () => [{ url: 'https://github.com/Org/Demo/tree/main' }] },
+    storage: { local: mem.local },
+  };
+  globalThis.fetch = async (input) => {
+    const path = new URL(input);
+    if (path.origin === SITE_ORIGIN && path.pathname === '/auth/sync/extension') {
+      return Response.json({ error: 'unauthorized' }, { status: 401 });
+    }
+    assert.equal(path.origin, 'https://api.github.com');
+    githubCalls++;
+    if (path.pathname === '/repos/Org/Demo' || path.pathname === '/repos/org/demo') {
+      return Response.json({
+        full_name: 'Org/Demo',
+        private: false,
+        visibility: 'public',
+        default_branch: 'main',
+        stargazers_count: stars,
+        forks_count: 15,
+        has_issues: false,
+        license: { spdx_id: 'MIT', name: 'MIT License' },
+      });
+    }
+    if (path.pathname === '/repos/Org/Demo/actions/runs') {
+      return Response.json({ workflow_runs: [] });
+    }
+    if (path.pathname === '/repos/Org/Demo/readme') {
+      return Response.json({ content: Buffer.from('# Demo\n').toString('base64'), encoding: 'base64' });
+    }
+    return mockRepoResponse(path, { fullName: 'Org/Demo' });
+  };
+
+  // 1st popup open: fetches from GitHub and populates bounded cache
+  await loadPopup();
+  assert.ok(githubCalls > 0);
+  assert.equal(els.report.hidden, false);
+  assert.equal(els.name.textContent, 'Org/Demo');
+  const cacheMap = mem.store.get('reposcope_report_cache_v1');
+  assert.ok(cacheMap && cacheMap['guest:org/demo'], 'public report should be cached under lowercase guest scope');
+
+  // 2nd popup open within 10 minutes: 0 GitHub API calls and shows Russian cache freshness label
+  const callsAfterFirst = githubCalls;
+  await loadPopup();
+  assert.equal(githubCalls, callsAfterFirst, 'second popup open must make 0 GitHub API calls');
+  assert.equal(els.report.hidden, false);
+  assert.equal(els.name.textContent, 'Org/Demo');
+  assert.equal(els.status.textContent, 'Из кэша · только что');
+
+  // Backdate cachedAt by 2 minutes to verify minute-precision freshness label
+  cacheMap['guest:org/demo'].cachedAt = Date.now() - 125_000;
+  await loadPopup();
+  assert.equal(githubCalls, callsAfterFirst);
+  assert.equal(els.status.textContent, 'Из кэша · 2 мин назад');
+
+  // Verify preliminary cached label when cached report is preliminary
+  cacheMap['guest:org/demo'].report.score.preliminary = true;
+  await loadPopup();
+  assert.equal(githubCalls, callsAfterFirst);
+  assert.equal(els.status.textContent, 'Предварительная оценка · из кэша');
+  cacheMap['guest:org/demo'].report.score.preliminary = false;
+
+  // Clicking #refresh bypasses cache and fetches fresh data from GitHub
+  stars = 500;
+  await els.refresh.trigger('click');
+  assert.ok(githubCalls > callsAfterFirst, '#refresh must force a fresh GitHub fetch');
+  assert.equal(els.report.hidden, false);
+  assert.doesNotMatch(els.status.textContent, /Из кэша/i);
+
+  // Verify LRU cap (max 25 entries) and expiry (>10 min)
+  const seeded = {};
+  const now = Date.now();
+  for (let i = 1; i <= 25; i++) {
+    seeded[`guest:org/repo-${i}`] = {
+      cachedAt: now - 30_000,
+      report: {
+        repository: { full_name: `org/repo-${i}`, private: false, visibility: 'public' },
+        score: { total: 80, coverage: 100, preliminary: false, warnings: [], breakdown: [] },
+        lastCommit: null,
+        ci: null,
+        aiMentions: [],
+      },
+    };
+  }
+  mem.store.set('reposcope_report_cache_v1', seeded);
+  await loadPopup(); // guest:org/demo not in seeded -> fetches and evicts oldest (repo-1)
+  const afterEvict = mem.store.get('reposcope_report_cache_v1');
+  assert.equal(Object.keys(afterEvict).length, 25);
+  assert.equal('guest:org/repo-1' in afterEvict, false, 'oldest LRU entry should be evicted');
+  assert.equal('guest:org/demo' in afterEvict, true);
+
+  // Expired entry (>10 minutes) triggers fresh fetch
+  afterEvict['guest:org/demo'].cachedAt = Date.now() - 601_000;
+  const callsBeforeExpiry = githubCalls;
+  await loadPopup();
+  assert.ok(githubCalls > callsBeforeExpiry, 'expired cache entry must trigger fresh GitHub fetch');
+});
+
+test('private repository reports are NEVER persisted to storage.local cache', async t => {
+  const { els, loadPopup } = await setupPopupEnv(t);
+  const authSession = {
+    login: 'alice',
+    avatarUrl: '',
+    syncToken: 'sync-priv',
+    githubToken: 'gho_priv',
+    expiresAt: Date.now() + 3_600_000,
+  };
+  const mem = makeMemoryStorage({ reposcope_auth: authSession });
+  let githubCalls = 0;
+
+  globalThis.chrome = {
+    tabs: { query: async () => [{ url: 'https://github.com/org/secret-repo' }] },
+    storage: { local: mem.local },
+  };
+  globalThis.fetch = async (input) => {
+    const path = new URL(input);
+    assert.equal(path.origin, 'https://api.github.com');
+    githubCalls++;
+    return mockRepoResponse(path, { isPrivate: true, fullName: 'org/secret-repo' });
+  };
+
+  await loadPopup();
+  assert.equal(els.report.hidden, false);
+  assert.equal(els.name.textContent, 'org/secret-repo');
+  assert.equal(mem.store.has('reposcope_report_cache_v1'), false, 'private repo must never be stored in storage.local');
+
+  const callsAfterFirst = githubCalls;
+  await loadPopup();
+  assert.ok(githubCalls > callsAfterFirst, 'private repo must not be served from disk cache');
+  assert.equal(mem.store.has('reposcope_report_cache_v1'), false);
+});
+
+test('60-second negative sync cooldown stops repeated 401 sync requests and clears on #refresh and #ext-login', async t => {
+  const { els, loadPopup } = await setupPopupEnv(t);
+  const mem = makeMemoryStorage();
+  let syncCalls = 0;
+  let signedInOnWebsite = false;
+
+  globalThis.chrome = {
+    tabs: { query: async () => [{ url: 'https://github.com/org/demo' }] },
+    storage: { local: mem.local },
+  };
+  globalThis.fetch = async (input) => {
+    const path = new URL(input);
+    if (path.origin === SITE_ORIGIN && path.pathname === '/auth/sync/extension') {
+      syncCalls++;
+      if (!signedInOnWebsite) {
+        return Response.json({ error: 'unauthorized' }, { status: 401 });
+      }
+      return Response.json({
+        login: 'carol',
+        avatarUrl: '',
+        syncToken: 'sync-carol',
+        githubToken: 'gho_carol',
+        expiresAt: Date.now() + 3_600_000,
+      });
+    }
+    assert.equal(path.origin, 'https://api.github.com');
+    return mockRepoResponse(path);
+  };
+
+  // 1st popup open while signed out: calls /auth/sync/extension once, stores cooldown timestamp
+  await loadPopup();
+  assert.equal(syncCalls, 1);
+  assert.ok(Number.isFinite(mem.store.get('reposcope_sync_miss_at')));
+
+  // 2nd popup open within 60s: cooldown prevents hammering /auth/sync/extension
+  await loadPopup();
+  assert.equal(syncCalls, 1, 'cooldown should skip /auth/sync/extension for 60s');
+
+  // Clicking #ext-login immediately clears cooldown so next open syncs
+  await els['ext-login'].trigger('click');
+  assert.equal(mem.store.has('reposcope_sync_miss_at'), false);
+  await loadPopup();
+  assert.equal(syncCalls, 2);
+  assert.ok(Number.isFinite(mem.store.get('reposcope_sync_miss_at')));
+
+  // Still in cooldown on next open
+  await loadPopup();
+  assert.equal(syncCalls, 2);
+
+  // Manual #refresh clears cooldown immediately and re-syncs from website
+  signedInOnWebsite = true;
+  await els.refresh.trigger('click');
+  assert.equal(syncCalls, 3, 'manual #refresh must clear cooldown and attempt sync');
+  assert.equal(mem.store.has('reposcope_sync_miss_at'), false);
+  assert.equal(els['auth-logged-in'].hidden, false);
+  assert.equal(els['auth-user'].textContent, '@carol');
+});
+
+test('popup deduplicates concurrent expiring-token refresh requests and skips refresh when token is fresh', async t => {
+  const { els, loadPopup } = await setupPopupEnv(t);
+  const expiringSession = {
+    login: 'alice',
+    avatarUrl: '',
+    syncToken: 'sync-expiring',
+    githubToken: 'gho_old',
+    expiresAt: Date.now() + 120_000,
+  };
+  const mem = makeMemoryStorage({ reposcope_auth: expiringSession });
+  let refreshCalls = 0;
+  let resolveRefresh;
+
+  globalThis.browser = {
+    tabs: { query: async () => [{ url: 'https://github.com/org/demo' }] },
+    storage: { local: mem.local },
+  };
+  globalThis.fetch = async (input) => {
+    const path = new URL(input);
+    if (path.origin === SITE_ORIGIN && path.pathname === '/auth/client/refresh') {
+      refreshCalls++;
+      return new Promise(resolve => {
+        resolveRefresh = () => resolve(Response.json({
+          login: 'alice',
+          avatarUrl: '',
+          syncToken: 'sync-next',
+          githubToken: 'gho_next',
+          expiresAt: Date.now() + 3_600_000,
+        }));
+      });
+    }
+    assert.equal(path.origin, 'https://api.github.com');
+    return mockRepoResponse(path);
+  };
+
+  // Start initial load (triggers expiring refresh) and immediately click #refresh while in-flight
+  const initialLoad = loadPopup();
+  while (!resolveRefresh) await new Promise(r => setTimeout(r, 5));
+  const concurrentRefresh = els.refresh.trigger('click');
+  await new Promise(r => setTimeout(r, 10));
+  assert.equal(refreshCalls, 1, 'concurrent refresh attempts for the same syncToken must be deduplicated');
+  resolveRefresh();
+  await Promise.all([initialLoad, concurrentRefresh]);
+  assert.equal(refreshCalls, 1);
+
+  // Subsequent refresh with fresh token (>10 min remaining) makes 0 /auth/client/refresh calls
+  await els.refresh.trigger('click');
+  assert.equal(refreshCalls, 1, 'fresh token must not trigger /auth/client/refresh');
+});
+
 test('extension sources comply with strict CSP, store security rules, and include prominent GitHub login', async () => {
   const popupHtml = await readFile(join(repoRoot, 'extension/popup.html'), 'utf8');
   const popupJs = await readFile(join(repoRoot, 'extension/popup.mjs'), 'utf8');

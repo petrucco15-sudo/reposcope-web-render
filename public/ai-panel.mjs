@@ -96,6 +96,72 @@ function formatAnalyzedFile(file) {
   return String(file?.path ?? "") + range + (file?.partial ? " · фрагмент" : "");
 }
 
+const MAX_CACHE_ENTRIES = 40;
+const AI_STATUS_TTL_MS = 30_000;
+const MAX_HISTORY_Q = 400;
+const MAX_HISTORY_A = 650;
+const COMPACT_HISTORY_CHARS = 240;
+const README_MENTION_RE = /(?:readme|документ|установк|лиценз)/i;
+
+function lruGet(cache, key) {
+  if (!cache.has(key)) return undefined;
+  const value = cache.get(key);
+  cache.delete(key);
+  cache.set(key, value);
+  return value;
+}
+
+function lruSet(cache, key, value, max = MAX_CACHE_ENTRIES) {
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, value);
+  while (cache.size > max) {
+    const oldest = cache.keys().next().value;
+    cache.delete(oldest);
+  }
+}
+
+function normalizeCacheQuestion(question) {
+  return String(question ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function reviewCacheKey(report, selected, mode, question) {
+  return [
+    String(report?.repository?.full_name ?? "").toLowerCase(),
+    report?.commitSha || "",
+    selected?.id || "legacy",
+    mode,
+    normalizeCacheQuestion(question),
+  ].join("|");
+}
+
+function chatCacheKey(report, selected, question) {
+  return [
+    String(report?.repository?.full_name ?? "").toLowerCase(),
+    report?.commitSha || "",
+    selected?.id || "",
+    normalizeCacheQuestion(question),
+  ].join("|");
+}
+
+function stripEmptyFields(obj) {
+  const clean = {};
+  for (const [key, value] of Object.entries(obj)) {
+    if (value === null || value === undefined || value === "") continue;
+    clean[key] = value;
+  }
+  return clean;
+}
+
+function trimConversation(history) {
+  if (!Array.isArray(history) || !history.length) return [];
+  const recent = history.slice(-3).map(turn => ({
+    question: String(turn?.question ?? "").slice(0, MAX_HISTORY_Q),
+    answer: String(turn?.answer ?? "").slice(0, MAX_HISTORY_A),
+  }));
+  const chars = recent.reduce((sum, turn) => sum + turn.question.length + turn.answer.length, 0);
+  return recent.length > 2 && chars > COMPACT_HISTORY_CHARS ? recent.slice(-2) : recent;
+}
+
 function buildChatChips(report) {
   const chips = [...DEFAULT_CHAT_CHIPS];
   if (!report) return chips;
@@ -129,16 +195,32 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
   const chatScroll = element("chat-scroll");
   const chatOpen = element("chat-open");
 
-  let aiRequest;
+  let aiRequest = null;
   let markdown = "";
   let aiModels = [];
   let activeMode = "audit";
   let copyMdTimer = null;
   let lastChipKey = "";
+  let cachedAiStatus = null;
+  const reviewCache = new Map();
+  const chatCache = new Map();
   const codeSamples = new WeakMap();
   const turns = [];
   const chatTranscript = [];
   let chatRequest = null;
+
+  const refreshModelsBtn = element("refresh-models");
+  if (refreshModelsBtn) {
+    const prevRefreshClick = refreshModelsBtn.onclick;
+    if (typeof prevRefreshClick === "function") {
+      refreshModelsBtn.onclick = function (...args) {
+        cachedAiStatus = null;
+        return prevRefreshClick.apply(this, args);
+      };
+    } else {
+      refreshModelsBtn.addEventListener?.("click", () => { cachedAiStatus = null; });
+    }
+  }
 
   // Ensure the analyzed-files transparency bar carries the semantic class without relying on classList.
   if (reviewFiles) {
@@ -393,37 +475,64 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     syncChat();
   }
 
-  async function loadAiStatus(message = "", isError = false) {
+  function applyAiConfig(config, msg, isError) {
+    renderConnections(config);
+    aiModels = config.models ?? [];
+    const previous = chatModel.value;
+    chatModel.replaceChildren(...aiModels.map(m => new Option(m.label, m.id)));
+    if (aiModels.some(m => m.id === previous)) chatModel.value = previous;
+    else if (previous) clearChat();
+    syncChat();
+    const previousModel = modelSelect.value;
+    modelSelect.replaceChildren(...aiModels.map(m => new Option(m.label, m.id)));
+    if (aiModels.some(m => m.id === previousModel)) modelSelect.value = previousModel;
+    element("model-picker").hidden = !aiModels.length;
+    element("access-label").hidden = element("access-code").hidden = element("access-code").disabled = !!aiModels.length;
+    modelInfo();
+    aiForm.hidden = !config.enabled;
+    status("ai-status", msg || (config.enabled ? "" : config.connected?.length ? "Модели временно недоступны. Нажмите «Обновить модели» в настройках нейросетей." : "Подключите нейросеть в начале страницы."), isError && Boolean(msg));
+  }
+
+  async function loadAiStatus(message = "", isError = false, forceOrOptions = false) {
+    let msg = message;
+    let err = isError;
+    let force = false;
+    if (message && typeof message === "object") {
+      force = Boolean(message.force);
+      msg = message.message ?? "";
+      err = Boolean(message.isError);
+    } else if (typeof forceOrOptions === "boolean") {
+      force = forceOrOptions;
+    } else if (forceOrOptions && typeof forceOrOptions === "object") {
+      force = Boolean(forceOrOptions.force);
+    }
     aiRequest?.abort();
+    aiRequest = null;
     element("ai-stop").hidden = true;
     modelSelect.disabled = questionField.disabled = regenBtn.disabled = false;
     setModesDisabled(false);
+    clearAnswer();
+    element("ai-run").disabled = false;
+    const now = Date.now();
+    if (!force && cachedAiStatus && cachedAiStatus.fetchFn === globalThis.fetch && (now - cachedAiStatus.fetchedAt) < AI_STATUS_TTL_MS) {
+      applyAiConfig(cachedAiStatus.config, msg, err);
+      return;
+    }
     const controller = new AbortController();
     aiRequest = controller;
-    clearAnswer();
     aiForm.hidden = true;
-    element("ai-run").disabled = false;
     status("ai-status", "Проверяем подключение…");
     try {
       const response = await fetch("/api/ai", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) });
       if (!response.ok) throw new Error();
       const config = await response.json();
       if (controller.signal.aborted) return;
-      renderConnections(config);
-      aiModels = config.models ?? [];
-      const previous = chatModel.value;
-      chatModel.replaceChildren(...aiModels.map(m => new Option(m.label, m.id)));
-      if (aiModels.some(m => m.id === previous)) chatModel.value = previous;
-      else if (previous) clearChat();
-      syncChat();
-      modelSelect.replaceChildren(...aiModels.map(m => new Option(m.label, m.id)));
-      element("model-picker").hidden = !aiModels.length;
-      element("access-label").hidden = element("access-code").hidden = element("access-code").disabled = !!aiModels.length;
-      modelInfo();
-      aiForm.hidden = !config.enabled;
-      status("ai-status", message || (config.enabled ? "" : config.connected?.length ? "Модели временно недоступны. Нажмите «Обновить модели» в настройках нейросетей." : "Подключите нейросеть в начале страницы."), isError && Boolean(message));
+      cachedAiStatus = { config, fetchedAt: Date.now(), fetchFn: globalThis.fetch };
+      applyAiConfig(config, msg, err);
     } catch {
       if (!controller.signal.aborted) status("ai-status", "ИИ сейчас недоступен.", true);
+    } finally {
+      if (aiRequest === controller) aiRequest = null;
     }
   }
 
@@ -440,14 +549,19 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
   }
 
   async function sendQuestion(report, source, selected, question, controller, history = [], mode = undefined) {
+    const trimmedHistory = trimConversation(history);
+    const readmeText = typeof report.readme === "string" ? report.readme : "";
+    const isFollowUp = history.length > 0;
+    const includeReadme = Boolean(readmeText) && (!isFollowUp || README_MENTION_RE.test(String(question ?? "")));
+    const readmeLimit = selected?.code ? 1000 : selected ? 1400 : 6000;
     const payload = {
       model: selected?.id,
       ...(selected && mode ? { mode } : {}),
       accessCode: selected ? undefined : element("access-code").value,
       question,
-      context: {
+      context: stripEmptyFields({
         ...source,
-        ...(history.length ? { conversation: history.slice(-3) } : {}),
+        ...(trimmedHistory.length ? { conversation: trimmedHistory } : {}),
         privateMode: report.privateMode,
         commit: report.commitSha,
         repo: report.repository.full_name,
@@ -463,8 +577,8 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
         issues: report.issueCount,
         pullRequests: report.pullCount,
         lastCommit: report.lastCommit,
-        readme: report.readme.slice(0, selected ? 1400 : 6000),
-      },
+        ...(includeReadme ? { readme: readmeText.slice(0, readmeLimit) } : {}),
+      }),
     };
     // Keep source excerpts intact. Drop secondary metadata first for large Unicode reports.
     const size = () => new TextEncoder().encode(JSON.stringify(payload)).length;
@@ -483,17 +597,35 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     return { response, data };
   }
 
-  async function runReview() {
+  async function runReview(options = {}) {
     const report = getCurrentReport();
-    if (!report || report.privateMode) return;
-    aiRequest?.abort();
+    if (!report || report.privateMode || aiRequest) return;
+    const { bypassCache = false } = options;
+    const selected = modelInfo();
+    const question = questionField.value;
+    const cacheKey = reviewCacheKey(report, selected, activeMode, question);
+    if (!bypassCache) {
+      const cached = lruGet(reviewCache, cacheKey);
+      if (cached) {
+        clearAnswer();
+        if (Array.isArray(cached.analyzedFiles) && cached.analyzedFiles.length) {
+          renderAnalyzedFiles(cached.analyzedFiles, report.sourceFiles?.length, Boolean(cached.filesConfirmed));
+        }
+        markdown = cached.answer;
+        renderMarkdown(answer, markdown);
+        element("review-output").hidden = false;
+        element("review-output").scrollIntoView({ block: "start" });
+        answer.hidden = false;
+        status("ai-status", "Ответ из локального кэша · 0 нейронов");
+        return;
+      }
+    }
     const controller = new AbortController();
     aiRequest = controller;
     const submitBtn = element("ai-run");
     submitBtn.disabled = true;
     regenBtn.disabled = true;
     clearAnswer();
-    const selected = modelInfo();
     questionField.disabled = true;
     modelSelect.disabled = true;
     setModesDisabled(true);
@@ -514,17 +646,23 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
         renderAnalyzedFiles(source.snippets, report.sourceFiles?.length, false);
       }
       timer.setLabel("Анализируем код…");
-      const { response, data } = await sendQuestion(report, source, selected, questionField.value, controller, [], activeMode);
+      const { response, data } = await sendQuestion(report, source, selected, question, controller, [], activeMode);
       timer.stop();
       if (controller.signal.aborted || getCurrentReport() !== report) return;
       if (!response.ok || typeof data?.answer !== "string" || !data.answer.trim()) {
-        if ([401, 403, 404, 429, 503].includes(response.status)) return void loadAiStatus(data?.error, true);
+        if ([401, 403, 404, 429, 503].includes(response.status)) return void loadAiStatus(data?.error, true, true);
         status("ai-status", data?.error || "Не удалось получить ответ. Попробуйте позже.", true);
         return;
       }
-      if (Array.isArray(data.analyzedFiles) && data.analyzedFiles.length) {
+      const hasServerFiles = Array.isArray(data.analyzedFiles) && data.analyzedFiles.length > 0;
+      if (hasServerFiles) {
         renderAnalyzedFiles(data.analyzedFiles, report.sourceFiles?.length, true);
       }
+      lruSet(reviewCache, cacheKey, {
+        answer: data.answer,
+        analyzedFiles: hasServerFiles ? data.analyzedFiles : (source.snippets?.length ? source.snippets : []),
+        filesConfirmed: hasServerFiles,
+      });
       if (Number.isFinite(data.remaining)) element("personal-message").textContent = (selected?.provider ?? "ИИ") + " · Осталось запросов: " + data.remaining;
       markdown = data.answer;
       renderMarkdown(answer, markdown);
@@ -541,7 +679,8 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
       }
     } finally {
       timer.stop();
-      if (aiRequest === controller) {
+      if (aiRequest === controller || aiRequest === null) {
+        if (aiRequest === controller) aiRequest = null;
         submitBtn.disabled = modelSelect.disabled = questionField.disabled = regenBtn.disabled = false;
         setModesDisabled(false);
         element("ai-stop").hidden = true;
@@ -586,8 +725,8 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     }
   });
   regenBtn.addEventListener("click", () => {
-    if (regenBtn.disabled) return;
-    void runReview();
+    if (regenBtn.disabled || aiRequest) return;
+    void runReview({ bypassCache: true });
   });
   modelSelect.addEventListener("change", () => {
     clearAnswer();
@@ -680,11 +819,67 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
     }
   });
 
+  function appendChatReply(question, rawReply, selected) {
+    const reply = document.createElement("article");
+    reply.className = "chat-answer";
+    const replyBody = document.createElement("div");
+    replyBody.className = "chat-answer-body";
+    renderMarkdown(replyBody, rawReply);
+    const copyReplyBtn = textNode("button", "Копировать");
+    copyReplyBtn.type = "button";
+    copyReplyBtn.className = "outline chat-copy";
+    copyReplyBtn.setAttribute("aria-label", "Копировать ответ");
+    if (copyReplyBtn.style) {
+      copyReplyBtn.style.marginTop = ".55rem";
+      copyReplyBtn.style.minHeight = "1.9rem";
+      copyReplyBtn.style.padding = ".22rem .62rem";
+      copyReplyBtn.style.fontSize = ".78rem";
+    }
+    let replyCopyTimer = null;
+    copyReplyBtn.addEventListener("click", async () => {
+      if (await copyText(rawReply)) {
+        copyReplyBtn.textContent = "Скопировано ✓";
+        if (replyCopyTimer) clearTimeout(replyCopyTimer);
+        replyCopyTimer = setTimeout(() => {
+          copyReplyBtn.textContent = "Копировать";
+          replyCopyTimer = null;
+        }, 1800);
+        replyCopyTimer?.unref?.();
+      } else {
+        chatStatus("Браузер запретил копирование.", true);
+      }
+    });
+    reply.append(replyBody, copyReplyBtn);
+    chatLog.append(reply);
+    turns.push({ question: question.slice(0, MAX_HISTORY_Q), answer: rawReply.slice(0, MAX_HISTORY_A) });
+    if (turns.length > 3) turns.shift();
+    chatTranscript.push({ question, answer: rawReply, model: selected.label });
+    while (chatLog.childElementCount > 40) chatLog.firstElementChild.remove();
+  }
+
   async function submitChat() {
     const report = getCurrentReport();
     const question = chatInput.value.trim();
     const selected = aiModels.find(m => m.id === chatModel.value);
     if (!question || !selected || !report || report.privateMode || privateToggle.checked || chatRequest) return;
+    const isFirstTurn = turns.length === 0;
+    const cacheKey = isFirstTurn ? chatCacheKey(report, selected, question) : "";
+    if (isFirstTurn) {
+      const cachedReply = lruGet(chatCache, cacheKey);
+      if (typeof cachedReply === "string" && cachedReply.trim()) {
+        chatInput.value = "";
+        if (chatInput.style) chatInput.style.height = "";
+        const bubble = textNode("p", question);
+        bubble.className = "chat-question";
+        chatLog.append(bubble);
+        appendChatReply(question, cachedReply, selected);
+        status("chat-status", "Из локального кэша · 0 нейронов");
+        chatScroll.scrollTop = bubble.offsetTop - 12;
+        syncChatToolbar();
+        syncChatPrompts();
+        return;
+      }
+    }
     const controller = new AbortController();
     chatRequest = controller;
     chatBusy(true);
@@ -708,42 +903,9 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
       if (!response.ok || typeof data?.answer !== "string" || !data.answer.trim()) {
         throw Object.assign(new Error(data?.error || "Не удалось получить ответ."), { status: response.status });
       }
-      const reply = document.createElement("article");
-      reply.className = "chat-answer";
-      const replyBody = document.createElement("div");
-      replyBody.className = "chat-answer-body";
-      renderMarkdown(replyBody, data.answer);
-      const copyReplyBtn = textNode("button", "Копировать");
-      copyReplyBtn.type = "button";
-      copyReplyBtn.className = "outline chat-copy";
-      copyReplyBtn.setAttribute("aria-label", "Копировать ответ");
-      if (copyReplyBtn.style) {
-        copyReplyBtn.style.marginTop = ".55rem";
-        copyReplyBtn.style.minHeight = "1.9rem";
-        copyReplyBtn.style.padding = ".22rem .62rem";
-        copyReplyBtn.style.fontSize = ".78rem";
-      }
-      let replyCopyTimer = null;
       const rawReply = data.answer;
-      copyReplyBtn.addEventListener("click", async () => {
-        if (await copyText(rawReply)) {
-          copyReplyBtn.textContent = "Скопировано ✓";
-          if (replyCopyTimer) clearTimeout(replyCopyTimer);
-          replyCopyTimer = setTimeout(() => {
-            copyReplyBtn.textContent = "Копировать";
-            replyCopyTimer = null;
-          }, 1800);
-          replyCopyTimer?.unref?.();
-        } else {
-          chatStatus("Браузер запретил копирование.", true);
-        }
-      });
-      reply.append(replyBody, copyReplyBtn);
-      chatLog.append(reply);
-      turns.push({ question, answer: rawReply.slice(0, 900) });
-      if (turns.length > 3) turns.shift();
-      chatTranscript.push({ question, answer: rawReply, model: selected.label });
-      while (chatLog.childElementCount > 40) chatLog.firstElementChild.remove();
+      if (isFirstTurn && cacheKey) lruSet(chatCache, cacheKey, rawReply);
+      appendChatReply(question, rawReply, selected);
       status("chat-status", "");
       chatScroll.scrollTop = bubble.offsetTop - 12;
     } catch (error) {
@@ -774,10 +936,17 @@ export function initAiPanel({ element, textNode, status, getCurrentReport, getAc
   return {
     loadAiStatus,
     clearAnswer,
-    clearChat,
+    clearChat() {
+      cachedAiStatus = null;
+      clearChat();
+    },
     resetChat,
     syncChat,
-    abort() { aiRequest?.abort(); },
+    abort() {
+      const active = aiRequest;
+      aiRequest = null;
+      active?.abort();
+    },
     resetModels() { aiModels = []; },
     closeReview() { if (review.open) review.close(); },
   };
